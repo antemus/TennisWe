@@ -141,7 +141,7 @@ export default function ClubHomePage() {
               )}
               {pendingGuests.length > 0 && (
                 <Link
-                  href={`/c/${slug}/settlements?tab=members`}
+                  href={`/c/${slug}/sessions/${pendingGuests[0].sessionId}`}
                   className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200 transition hover:bg-amber-100/50"
                 >
                   게스트 승인 대기 {pendingGuests.length}건 →

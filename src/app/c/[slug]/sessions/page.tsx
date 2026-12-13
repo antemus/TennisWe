@@ -90,7 +90,7 @@ export default function ClubSessionsPage() {
     );
   }
 
-  const { club, sessions, participants } = snapshot;
+  const { club, sessions, participants, guestRequests } = snapshot;
   const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
     mode,
     role,
@@ -543,7 +543,17 @@ export default function ClubSessionsPage() {
             );
             const confirmed = sessionParticipants.filter((p) => p.status === "confirmed");
             const waitlisted = sessionParticipants.filter((p) => p.status === "waitlisted");
+            const confirmedGuests = confirmed.filter((p) => p.isGuest).length;
+            const waitlistedGuests = waitlisted.filter((p) => p.isGuest).length;
+            const pendingGuestRequests = guestRequests.filter(
+              (g) => g.sessionId === session.id && g.status === "pending"
+            ).length;
             const isFull = confirmed.length >= session.capacity;
+            const showGuestStatus =
+              session.guestRecruit ||
+              confirmedGuests > 0 ||
+              waitlistedGuests > 0 ||
+              (role === "admin" && pendingGuestRequests > 0);
 
             const statusBadge =
               session.status === "completed"
@@ -562,7 +572,7 @@ export default function ClubSessionsPage() {
                 className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800">
                       {formatSessionTypeLabel(session.type)}
                     </span>
@@ -576,7 +586,16 @@ export default function ClubSessionsPage() {
                     </span>
                     {session.guestRecruit && session.status === "open" && (
                       <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
-                        게스트 모집
+                        {session.guestSlots != null
+                          ? `게스트 모집 ${confirmedGuests}/${session.guestSlots}명`
+                          : confirmedGuests > 0
+                            ? `게스트 모집 · 확정 ${confirmedGuests}명`
+                            : "게스트 모집"}
+                      </span>
+                    )}
+                    {role === "admin" && pendingGuestRequests > 0 && (
+                      <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200">
+                        게스트 대기 {pendingGuestRequests}건
                       </span>
                     )}
                     {role === "guest" && allowedSessionIds.has(session.id) && (
@@ -619,6 +638,21 @@ export default function ClubSessionsPage() {
                       {session.maxNtrp != null ? formatNtrp(session.maxNtrp) : "무관"}
                     </span>
                   </p>
+                  {showGuestStatus && (
+                    <p className="flex items-center gap-1.5 text-[11px] font-medium text-amber-900">
+                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500" />
+                      <span>
+                        게스트 현황:{" "}
+                        {session.guestSlots != null
+                          ? `확정 ${confirmedGuests}/${session.guestSlots}명`
+                          : `확정 ${confirmedGuests}명`}
+                        {waitlistedGuests > 0 ? ` · 대기열 ${waitlistedGuests}명` : ""}
+                        {role === "admin" && pendingGuestRequests > 0
+                          ? ` · 승인대기 ${pendingGuestRequests}건`
+                          : ""}
+                      </span>
+                    </p>
+                  )}
                 </div>
 
                 <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">

@@ -1205,12 +1205,6 @@ export default function SessionDetailPage() {
               <CheckCircle2 className="h-4 w-4 text-teal-700" />
               게스트 신청 승인 ({pendingGuests.length}건)
             </h3>
-            <Link
-              href={`/c/${slug}/settlements?tab=members`}
-              className="text-xs font-semibold text-teal-700 hover:underline"
-            >
-              관리 탭 →
-            </Link>
           </div>
           <div className="mt-2.5 space-y-2.5">
             {pendingGuests.map((g) => (

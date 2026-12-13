@@ -37,7 +37,6 @@ function SettlementsContent() {
     getMyMember,
     getEffectiveRole,
     resolveSnapshot,
-    reviewGuestRequest,
     toggleMembershipDue,
     createMembershipDuesPeriod,
     updateClubSettings,
@@ -57,7 +56,6 @@ function SettlementsContent() {
 
   const initialTab = searchParams.get("tab") === "members" ? "members" : "settlements";
   const [activeTab, setActiveTab] = useState<"settlements" | "members">(initialTab);
-  const [guestFeedback, setGuestFeedback] = useState<string | null>(null);
   const [memberFeedback, setMemberFeedback] = useState<string | null>(null);
   const [settlementFeedback, setSettlementFeedback] = useState<string | null>(null);
 
@@ -142,8 +140,6 @@ function SettlementsContent() {
     club,
     members,
     sessions,
-    participants,
-    guestRequests,
     settlements,
     membershipDues,
   } = snapshot;
@@ -169,9 +165,6 @@ function SettlementsContent() {
   const pendingMembers = members.filter((m) => m.status === "pending");
   const inactiveMembers = members.filter((m) => m.status === "inactive");
 
-  const pendingGuests = guestRequests.filter((g) => g.status === "pending");
-  const reviewedGuests = guestRequests.filter((g) => g.status !== "pending");
-
   const availablePeriods = Array.from(
     new Set(membershipDues.map((d) => d.periodKey))
   ).sort((a, b) => b.localeCompare(a));
@@ -196,27 +189,6 @@ function SettlementsContent() {
     } catch (err) {
       setSettlementFeedback(
         err instanceof Error ? err.message : "회비판 생성 중 오류가 발생했습니다."
-      );
-    }
-  }
-
-  async function handleGuestReview(requestId: number, decision: "approved" | "rejected") {
-    try {
-      const res = await reviewGuestRequest(slug, requestId, decision);
-      if (decision === "rejected") {
-        setGuestFeedback(`${res.requestName} 님의 게스트 신청을 거절했습니다.`);
-      } else if (res.addedStatus === "confirmed") {
-        setGuestFeedback(
-          `✅ ${res.requestName} 님이 게스트 참석 확정으로 모임 명단에 추가되었습니다.`
-        );
-      } else {
-        setGuestFeedback(
-          `⏳ 정원이 차서 ${res.requestName} 님이 게스트 대기 ${res.waitlistOrder ?? ""}번으로 승인되었습니다.`
-        );
-      }
-    } catch (err) {
-      setGuestFeedback(
-        err instanceof Error ? err.message : "게스트 처리 중 오류가 발생했습니다."
       );
     }
   }
@@ -851,119 +823,6 @@ function SettlementsContent() {
               )}
             </section>
           )}
-
-          {/* Guest Approval Queue */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-4">
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-                <UserCheck className="h-4 w-4 text-teal-700" />
-                게스트 신청 대기 ({pendingGuests.length}건)
-              </h2>
-              {role !== "admin" && (
-                <span className="text-[11px] text-slate-400">운영진만 승인 가능</span>
-              )}
-            </div>
-
-            {guestFeedback && (
-              <div className="mt-2.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-900">
-                {guestFeedback}
-              </div>
-            )}
-
-            {pendingGuests.length === 0 ? (
-              <p className="mt-2 text-xs text-slate-500">대기 중인 게스트 신청이 없습니다.</p>
-            ) : (
-              <div className="mt-3 space-y-2.5">
-                {pendingGuests.map((guest) => {
-                  const targetSession = sessions.find((s) => s.id === guest.sessionId);
-                  const confirmedCount = participants.filter(
-                    (p) => p.sessionId === guest.sessionId && p.status === "confirmed"
-                  ).length;
-                  const capacity = targetSession?.capacity ?? 8;
-                  const isSessionFull = confirmedCount >= capacity;
-
-                  return (
-                    <div
-                      key={guest.id}
-                      className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-900">
-                          {guest.name} · {formatGenderLabel(guest.gender)} · NTRP{" "}
-                          {formatNtrp(guest.ntrp)}
-                        </span>
-                        <span className="text-[11px] text-slate-500">
-                          구력 {formatCareer(guest.careerMonths)}
-                        </span>
-                      </div>
-                      {targetSession && (
-                        <p className="mt-1 text-[11px] font-medium text-teal-800">
-                          모임: {targetSession.title} (확정 {confirmedCount}/{capacity})
-                        </p>
-                      )}
-                      {guest.note && <p className="mt-1 text-slate-700">{guest.note}</p>}
-
-                      {role === "admin" && (
-                        <div className="mt-2.5 flex justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleGuestReview(guest.id, "rejected")}
-                            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 transition hover:bg-slate-50"
-                          >
-                            거절
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleGuestReview(guest.id, "approved")}
-                            className="rounded-lg bg-teal-700 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-teal-800"
-                          >
-                            {isSessionFull ? "대기 승인" : "확정 승인"}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {reviewedGuests.length > 0 && (
-              <div className="mt-4 border-t border-slate-100 pt-3">
-                <h3 className="text-xs font-bold text-slate-600">
-                  처리 완료된 게스트 신청 ({reviewedGuests.length}건)
-                </h3>
-                <ul className="mt-2 space-y-1.5">
-                  {reviewedGuests.map((guest) => {
-                    const targetSession = sessions.find((s) => s.id === guest.sessionId);
-                    return (
-                      <li
-                        key={guest.id}
-                        className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-bold text-slate-900">{guest.name}</span>
-                          <span className="ml-1.5 text-[11px] text-slate-500">
-                            NTRP {formatNtrp(guest.ntrp)}
-                            {targetSession ? ` · ${targetSession.title}` : ""}
-                          </span>
-                        </div>
-                        <span
-                          className={cn(
-                            "shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold",
-                            guest.status === "approved"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-slate-200 text-slate-700"
-                          )}
-                        >
-                          {guest.status === "approved" ? "승인됨" : "거절됨"}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
-          </section>
 
           {/* Member Directory */}
           <section className="rounded-2xl border border-slate-200 bg-white p-4">
