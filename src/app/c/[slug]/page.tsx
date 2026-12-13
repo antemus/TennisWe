@@ -11,11 +11,12 @@ import {
   Users,
 } from "lucide-react";
 import { useDemo } from "@/components/providers/demo-provider";
-import { CopyButton } from "@/components/ui/copy-button";
+import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { computeMemberRankings } from "@/lib/demo-data";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import { isClubMemberRole, maskDisplayName } from "@/lib/privacy";
 import {
+  formatKRW,
   formatNtrp,
   formatSessionDate,
   formatSessionFeeSummary,
@@ -49,10 +50,18 @@ export default function ClubHomePage() {
     );
   }
 
-  const { club, members, sessions, participants, guestRequests, settlementItems } = snapshot;
+  const { club, members, sessions, participants, guestRequests, settlements, settlementItems } =
+    snapshot;
 
   const upcomingSessions = sessions.filter((s) => s.status === "open");
   const nextSession = upcomingSessions[0] ?? sessions[0] ?? null;
+  const nextSettlementTotal = nextSession
+    ? settlements.find((st) => st.sessionId === nextSession.id)?.totalAmount ??
+      (nextSession.settlementConfig?.courtFee ?? 0) +
+        (nextSession.settlementConfig?.ballFee ?? 0) +
+        (nextSession.settlementConfig?.lightFee ?? 0) +
+        (nextSession.settlementConfig?.extraFee ?? 0)
+    : 0;
 
   const nextParticipants = nextSession
     ? participants.filter((p) => p.sessionId === nextSession.id)
@@ -191,6 +200,9 @@ export default function ClubHomePage() {
                 {nextSession.minNtrp != null ? formatNtrp(nextSession.minNtrp) : "무관"} ~{" "}
                 {nextSession.maxNtrp != null ? formatNtrp(nextSession.maxNtrp) : "무관"} ·{" "}
                 {formatSessionFeeSummary(nextSession, " / ")}
+                {nextSettlementTotal > 0
+                  ? ` · 총비용 ${formatKRW(nextSettlementTotal)}`
+                  : ""}
               </p>
             </div>
 
@@ -228,11 +240,15 @@ export default function ClubHomePage() {
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
               {canViewPrivateClub && (
-                <CopyButton
+                <KakaoShareButton
+                  title={`[${club.name}] ${nextSession.title}`}
+                  description={`${formatSessionDate(nextSession.startsAt)} ${formatTimeRange(nextSession.startsAt, nextSession.endsAt)} · ${nextSession.location}`}
                   text={formatSessionNotice(club, nextSession, nextParticipants)}
-                  label="카톡 공지 복사"
+                  url={`/c/${slug}/sessions/${nextSession.id}`}
+                  imageUrl={`/c/${slug}/opengraph-image`}
+                  label="카톡 공유"
                   size="md"
-                  variant="secondary"
+                  variant="kakao"
                   className="py-2.5 text-xs"
                 />
               )}

@@ -15,7 +15,7 @@ import {
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
-import { CopyButton } from "@/components/ui/copy-button";
+import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import {
   summarizeBracketFairness,
   type BracketPlayerInput,
@@ -298,10 +298,14 @@ export default function BracketPage() {
                   <span>{matches.length > 0 ? "다시 섞기" : "자동 대진표 생성"}</span>
                 </button>
               )}
-              <CopyButton
+              <KakaoShareButton
+                title={`[${club.name}] ${selectedSession.title} 대진표`}
+                description={`${formatSessionDate(selectedSession.startsAt)} · ${selectedSession.location}`}
                 text={formatBracketNotice(club, selectedSession, matches)}
-                label="대진표 카톡 복사"
-                variant="secondary"
+                url={`/c/${slug}/bracket`}
+                imageUrl={`/c/${slug}/opengraph-image`}
+                label="대진표 카톡 공유"
+                variant="kakao"
                 size="md"
                 className={canEdit ? "py-2.5 text-xs" : "w-full py-2.5 text-xs"}
               />

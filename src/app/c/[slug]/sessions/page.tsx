@@ -7,7 +7,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
-import { CopyButton } from "@/components/ui/copy-button";
+import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
   canViewSessionPrivateData,
@@ -16,6 +16,7 @@ import {
 import type { SettlementSplitMode } from "@/lib/settlement";
 import {
   cn,
+  formatKRW,
   formatNtrp,
   formatSessionDate,
   formatSessionFeeSummary,
@@ -90,7 +91,7 @@ export default function ClubSessionsPage() {
     );
   }
 
-  const { club, sessions, participants, guestRequests } = snapshot;
+  const { club, sessions, participants, guestRequests, settlements } = snapshot;
   const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
     mode,
     role,
@@ -548,6 +549,15 @@ export default function ClubSessionsPage() {
             const pendingGuestRequests = guestRequests.filter(
               (g) => g.sessionId === session.id && g.status === "pending"
             ).length;
+            const sessionSettlement = settlements.find(
+              (st) => st.sessionId === session.id
+            );
+            const totalCost =
+              sessionSettlement?.totalAmount ??
+              (session.settlementConfig?.courtFee ?? 0) +
+                (session.settlementConfig?.ballFee ?? 0) +
+                (session.settlementConfig?.lightFee ?? 0) +
+                (session.settlementConfig?.extraFee ?? 0);
             const isFull = confirmed.length >= session.capacity;
             const showGuestStatus =
               session.guestRecruit ||
@@ -655,16 +665,28 @@ export default function ClubSessionsPage() {
                   )}
                 </div>
 
-                <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
-                  <span className="text-xs font-medium text-slate-600">
-                    {formatSessionFeeSummary(session)}
-                  </span>
-                  <div className="flex items-center gap-1.5">
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                  <div className="min-w-0 text-xs">
+                    {totalCost > 0 && (
+                      <p className="font-bold text-slate-900">
+                        총비용 {formatKRW(totalCost)}
+                      </p>
+                    )}
+                    <span className="font-medium text-slate-600">
+                      {formatSessionFeeSummary(session)}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
                     {canViewSessionPrivateData(role, session.id, allowedSessionIds) && (
-                      <CopyButton
+                      <KakaoShareButton
+                        title={`[${club.name}] ${session.title}`}
+                        description={`${formatSessionDate(session.startsAt)} ${formatTimeRange(session.startsAt, session.endsAt)} · ${session.location}`}
                         text={formatSessionNotice(club, session, sessionParticipants)}
-                        label="공지 복사"
-                        variant="ghost"
+                        url={`/c/${slug}/sessions/${session.id}`}
+                        imageUrl={`/c/${slug}/opengraph-image`}
+                        label="카톡 공유"
+                        variant="kakao"
+                        size="sm"
                       />
                     )}
                     <Link

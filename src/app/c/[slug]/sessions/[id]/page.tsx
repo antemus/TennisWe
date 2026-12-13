@@ -25,7 +25,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
-import { CopyButton } from "@/components/ui/copy-button";
+import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
   canViewSessionPrivateData,
@@ -186,6 +186,15 @@ export default function SessionDetailPage() {
   );
 
   const isFull = confirmed.length >= session.capacity;
+  const sessionSettlement = snapshot.settlements.find(
+    (st) => st.sessionId === session.id
+  );
+  const totalCost =
+    sessionSettlement?.totalAmount ??
+    (session.settlementConfig?.courtFee ?? 0) +
+      (session.settlementConfig?.ballFee ?? 0) +
+      (session.settlementConfig?.lightFee ?? 0) +
+      (session.settlementConfig?.extraFee ?? 0);
   const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
     mode,
     role,
@@ -498,6 +507,7 @@ export default function SessionDetailPage() {
               NTRP {session.minNtrp != null ? formatNtrp(session.minNtrp) : "무관"} ~{" "}
               {session.maxNtrp != null ? formatNtrp(session.maxNtrp) : "무관"} ·{" "}
               {formatSessionFeeSummary(session, " / ")}
+              {totalCost > 0 ? ` · 총비용 ${formatKRW(totalCost)}` : ""}
             </span>
           </p>
         </div>
@@ -817,10 +827,14 @@ export default function SessionDetailPage() {
         {/* Action Row */}
         {canViewThisSession && (
           <div className="mt-4 grid grid-cols-2 gap-2">
-            <CopyButton
+            <KakaoShareButton
+              title={`[${club.name}] ${session.title}`}
+              description={`${formatSessionDate(session.startsAt)} ${formatTimeRange(session.startsAt, session.endsAt)} · ${session.location}`}
               text={noticeText}
-              label="카톡 공지 복사"
-              variant="primary"
+              url={`/c/${slug}/sessions/${session.id}`}
+              imageUrl={`/c/${slug}/opengraph-image`}
+              label="카톡 공유"
+              variant="kakao"
               size="md"
             />
             <button
@@ -860,10 +874,14 @@ export default function SessionDetailPage() {
           <p className="font-bold leading-relaxed">{feedback.text}</p>
           {feedback.type === "promoted" && canViewThisSession && (
             <div className="mt-2">
-              <CopyButton
+              <KakaoShareButton
+                title={`[${club.name}] ${session.title}`}
+                description={`${formatSessionDate(session.startsAt)} ${formatTimeRange(session.startsAt, session.endsAt)} · ${session.location}`}
                 text={noticeText}
-                label="업데이트된 카톡 공지 복사"
-                variant="primary"
+                url={`/c/${slug}/sessions/${session.id}`}
+                imageUrl={`/c/${slug}/opengraph-image`}
+                label="업데이트된 공지 카톡 공유"
+                variant="kakao"
                 size="sm"
               />
             </div>

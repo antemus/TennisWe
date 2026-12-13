@@ -14,6 +14,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
 import { CopyButton } from "@/components/ui/copy-button";
+import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { formatSettlementNotice } from "@/lib/kakao-template";
 import {
   canViewSessionPrivateData,
@@ -469,15 +470,19 @@ export function SessionSettlementPanel({
 
           <div className="mt-3 flex flex-col gap-2">
             {isClubMemberRole(role) && (
-              <CopyButton
+              <KakaoShareButton
+                title={`[${club.name}] ${session.title} 정산 안내`}
+                description={`${formatSessionDate(session.startsAt)} · 총비용 ${formatKRW(activeSettlement.totalAmount)}`}
                 text={formatSettlementNotice(
                   club,
                   session,
                   activeSettlement,
                   items
                 )}
-                label="정산·미입금자 안내 카톡 복사"
-                variant="primary"
+                url={`/c/${slug}/sessions/${session.id}#settlement`}
+                imageUrl={`/c/${slug}/opengraph-image`}
+                label="정산·미입금자 카톡 공유"
+                variant="kakao"
                 size="md"
                 className="w-full"
               />

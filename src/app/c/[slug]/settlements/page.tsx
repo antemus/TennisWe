@@ -14,7 +14,7 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
-import { CopyButton } from "@/components/ui/copy-button";
+import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { formatDuesNotice } from "@/lib/kakao-template";
 import { getGuestParticipationInfo, isClubMemberRole } from "@/lib/privacy";
 import {
@@ -592,10 +592,14 @@ function SettlementsContent() {
                 </div>
 
                 <div className="mt-3">
-                  <CopyButton
+                  <KakaoShareButton
+                    title={`[${club.name}] ${currentPeriodKey} 정기 회비 안내`}
+                    description={`납부 현황 ${currentPeriodDues.filter((d) => d.isPaid).length}/${currentPeriodDues.length}명`}
                     text={formatDuesNotice(club, currentPeriodKey, membershipDues)}
-                    label="회비 미납 안내 카톡 복사"
-                    variant="secondary"
+                    url={`/c/${slug}/settlements`}
+                    imageUrl={`/c/${slug}/opengraph-image`}
+                    label="회비 미납 안내 카톡 공유"
+                    variant="kakao"
                     size="sm"
                     className="w-full py-2"
                   />
