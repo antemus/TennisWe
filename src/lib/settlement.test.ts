@@ -126,6 +126,30 @@ describe("settlement engine", () => {
     expect(applied.settlements.find((s) => s.id === 1)?.status).toBe("settled");
   });
 
+  it("matches bank deposit lines via separate depositorName when open-chat nickname differs", () => {
+    const items = [
+      {
+        id: 901,
+        settlementId: 10,
+        participantId: 77,
+        displayName: "랠리왕",
+        weight: 1,
+        amount: 11000,
+        isPaid: false,
+      },
+    ];
+    const matches = matchBankDepositsFromText(
+      "12/13 18:40 조영진 11,000원 입금",
+      items,
+      { 77: "조영진" }
+    );
+    expect(matches).toHaveLength(1);
+    expect(matches[0].displayName).toBe("랠리왕");
+    expect(matches[0].matchedBy).toBe("depositor");
+    expect(matches[0].depositorName).toBe("조영진");
+    expect(matches[0].amountMatched).toBe(true);
+  });
+
   it("creates a new monthly dues period and toggles paid state", () => {
     const initial = loadFixture();
     const { snapshot, created } = createMembershipDuesPeriodInSnapshot(

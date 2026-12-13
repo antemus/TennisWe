@@ -25,6 +25,8 @@ export interface Club {
   bankName: string;
   bankAccount: string;
   bankHolder: string;
+  nicknameRule?: string;
+  requireJoinApproval?: boolean;
   scoringRules: ScoringRules;
 }
 
@@ -33,13 +35,14 @@ export interface ClubMember {
   clubId: number;
   userId?: string | null;
   nickname: string;
+  depositorName?: string;
   role: ClubRole;
   gender: Gender;
   ntrp: number;
   careerMonths: number;
   hand: Hand;
   eloRating: number;
-  status: "active" | "inactive";
+  status: "active" | "pending" | "inactive";
   wins: number;
   draws: number;
   losses: number;

@@ -28,6 +28,8 @@ export interface DepositMatchResult {
   matchedLine: string;
   parsedAmount: number | null;
   amountMatched: boolean;
+  matchedBy?: "nickname" | "depositor";
+  depositorName?: string;
 }
 
 function nextId(items: { id: number }[]): number {
@@ -281,7 +283,8 @@ function parseAmountFromLine(line: string): number | null {
 
 export function matchBankDepositsFromText(
   rawText: string,
-  items: SettlementItem[]
+  items: SettlementItem[],
+  depositorNameByParticipantId?: Record<number, string>
 ): DepositMatchResult[] {
   const lines = rawText
     .split(/\r?\n/)
@@ -296,7 +299,17 @@ export function matchBankDepositsFromText(
     for (const item of unpaidItems) {
       if (matchedIds.has(item.id)) continue;
       const baseName = normalizeNameForMatch(item.displayName);
-      if (!baseName || !line.includes(baseName)) continue;
+      const rawDepositor = depositorNameByParticipantId?.[item.participantId] ?? "";
+      const depositorName = normalizeNameForMatch(rawDepositor);
+
+      let matchedBy: "nickname" | "depositor" | null = null;
+      if (baseName && line.includes(baseName)) {
+        matchedBy = "nickname";
+      } else if (depositorName && line.includes(depositorName)) {
+        matchedBy = "depositor";
+      }
+
+      if (!matchedBy) continue;
 
       const parsedAmount = parseAmountFromLine(line);
       const amountMatched = parsedAmount === null || parsedAmount === item.amount;
@@ -309,6 +322,8 @@ export function matchBankDepositsFromText(
         matchedLine: line,
         parsedAmount,
         amountMatched,
+        matchedBy,
+        depositorName: depositorName || undefined,
       });
     }
   }

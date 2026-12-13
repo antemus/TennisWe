@@ -14,6 +14,8 @@ describe("club-mapper", () => {
         bank_name: "신한",
         bank_account: "110-123-456",
         bank_holder: "김총무",
+        nickname_rule: "이름/출생연도",
+        require_join_approval: true,
         scoring_rules: { win: 3, draw: 1, loss: 0 },
       },
       members: [
@@ -22,6 +24,7 @@ describe("club-mapper", () => {
           club_id: 10,
           user_id: "u-1",
           nickname: "박방장",
+          depositor_name: "박준영",
           role: "owner",
           gender: "M",
           ntrp: "3.5",
@@ -35,13 +38,14 @@ describe("club-mapper", () => {
           club_id: 10,
           user_id: "u-2",
           nickname: "김회원",
+          depositor_name: null,
           role: "member",
           gender: "F",
           ntrp: "3.0",
           career_months: 24,
           hand: "R",
           elo_rating: 1210,
-          status: "active",
+          status: "pending",
         },
       ],
       sessions: [
@@ -144,6 +148,10 @@ describe("club-mapper", () => {
     });
 
     expect(snapshot.club.slug).toBe("seocho-club");
+    expect(snapshot.club.nicknameRule).toBe("이름/출생연도");
+    expect(snapshot.club.requireJoinApproval).toBe(true);
+    expect(snapshot.members[0].depositorName).toBe("박준영");
+    expect(snapshot.members[1].status).toBe("pending");
     expect(snapshot.members[0].wins).toBe(1);
     expect(snapshot.members[0].attendanceCount).toBe(1);
     expect(snapshot.members[1].losses).toBe(1);

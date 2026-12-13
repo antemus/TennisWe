@@ -6,7 +6,9 @@ import {
   CheckCircle2,
   ClipboardPaste,
   Clock,
+  Pencil,
   Plus,
+  Settings,
   Sparkles,
   UserCheck,
   Users,
@@ -28,6 +30,7 @@ import {
   formatNtrp,
   formatSessionDate,
 } from "@/lib/utils";
+import type { Gender } from "@/types/domain";
 
 function SettlementsContent() {
   const params = useParams<{ slug: string }>();
@@ -43,12 +46,16 @@ function SettlementsContent() {
     applyDepositMatches,
     toggleMembershipDue,
     createMembershipDuesPeriod,
+    updateClubSettings,
+    updateMemberProfile,
+    reviewMemberJoin,
   } = useDemo();
   const role = getEffectiveRole(slug);
 
   const initialTab = searchParams.get("tab") === "members" ? "members" : "settlements";
   const [activeTab, setActiveTab] = useState<"settlements" | "members">(initialTab);
   const [guestFeedback, setGuestFeedback] = useState<string | null>(null);
+  const [memberFeedback, setMemberFeedback] = useState<string | null>(null);
   const [settlementFeedback, setSettlementFeedback] = useState<string | null>(null);
 
   const snapshot = resolveSnapshot(slug);
@@ -78,11 +85,28 @@ function SettlementsContent() {
   const [newPeriodKey, setNewPeriodKey] = useState("2027-01");
   const [newPeriodAmount, setNewPeriodAmount] = useState(30000);
 
+  // Club settings & member profile edit state
+  const [nicknameRuleInput, setNicknameRuleInput] = useState("");
+  const [requireApprovalInput, setRequireApprovalInput] = useState(false);
+  const [savingClubSettings, setSavingClubSettings] = useState(false);
+  const [editingMemberId, setEditingMemberId] = useState<number | null>(null);
+  const [editMemberNickname, setEditMemberNickname] = useState("");
+  const [editMemberDepositor, setEditMemberDepositor] = useState("");
+  const [editMemberGender, setEditMemberGender] = useState<Gender>("M");
+  const [editMemberNtrp, setEditMemberNtrp] = useState(3.0);
+  const [savingMemberEdit, setSavingMemberEdit] = useState(false);
+
   useEffect(() => {
     if (searchParams.get("tab") === "members") {
       setActiveTab("members");
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    setNicknameRuleInput(snapshot.club.nicknameRule ?? "");
+    setRequireApprovalInput(Boolean(snapshot.club.requireJoinApproval));
+  }, [snapshot?.club.id, snapshot?.club.nicknameRule, snapshot?.club.requireJoinApproval]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -129,11 +153,25 @@ function SettlementsContent() {
       )
     : [];
 
+  const activeMembers = members.filter((m) => m.status === "active");
+  const pendingMembers = members.filter((m) => m.status === "pending");
+
+  const memberById = new Map(members.map((m) => [m.id, m]));
+  const depositorNameByParticipantId: Record<number, string> = {};
+  for (const p of participants) {
+    if (p.memberId != null) {
+      const dep = memberById.get(p.memberId)?.depositorName?.trim();
+      if (dep) {
+        depositorNameByParticipantId[p.id] = dep;
+      }
+    }
+  }
+
   const paidCount = items.filter((i) => i.isPaid).length;
   const unpaidItems = items.filter((i) => !i.isPaid);
   const depositMatches =
     unpaidItems.length > 0 && depositText.trim()
-      ? matchBankDepositsFromText(depositText, items)
+      ? matchBankDepositsFromText(depositText, items, depositorNameByParticipantId)
       : [];
 
   const pendingGuests = guestRequests.filter((g) => g.status === "pending");
@@ -283,6 +321,69 @@ function SettlementsContent() {
     }
   }
 
+  async function handleSaveClubSettings(e: FormEvent) {
+    e.preventDefault();
+    setSavingClubSettings(true);
+    setMemberFeedback(null);
+    try {
+      await updateClubSettings(slug, {
+        nicknameRule: nicknameRuleInput.trim(),
+        requireJoinApproval: requireApprovalInput,
+      });
+      setMemberFeedback("✅ 클럽 닉네임 규칙 및 가입 승인 설정이 저장되었습니다.");
+    } catch (err) {
+      setMemberFeedback(
+        err instanceof Error ? err.message : "클럽 설정 저장 중 오류가 발생했습니다."
+      );
+    } finally {
+      setSavingClubSettings(false);
+    }
+  }
+
+  async function handleReviewMemberJoin(
+    memberId: number,
+    nickname: string,
+    decision: "approved" | "rejected"
+  ) {
+    setMemberFeedback(null);
+    try {
+      await reviewMemberJoin(slug, memberId, decision);
+      setMemberFeedback(
+        decision === "approved"
+          ? `✅ ${nickname} 님의 정회원 가입을 승인했습니다.`
+          : `${nickname} 님의 가입 신청을 거절했습니다.`
+      );
+    } catch (err) {
+      setMemberFeedback(
+        err instanceof Error ? err.message : "가입 승인 처리 중 오류가 발생했습니다."
+      );
+    }
+  }
+
+  async function handleSaveMemberEdit(e: FormEvent, memberId: number) {
+    e.preventDefault();
+    setSavingMemberEdit(true);
+    setMemberFeedback(null);
+    try {
+      await updateMemberProfile(slug, memberId, {
+        nickname: editMemberNickname.trim(),
+        depositorName: editMemberDepositor.trim(),
+        gender: editMemberGender,
+        ntrp: editMemberNtrp,
+      });
+      setEditingMemberId(null);
+      setMemberFeedback(
+        "✅ 회원 정보가 수정되었으며 예정 모임 명단과 미정산 내역에도 반영되었습니다."
+      );
+    } catch (err) {
+      setMemberFeedback(
+        err instanceof Error ? err.message : "회원 정보 수정 중 오류가 발생했습니다."
+      );
+    } finally {
+      setSavingMemberEdit(false);
+    }
+  }
+
   const calcTotal =
     Math.max(0, courtFee) +
     Math.max(0, ballFee) +
@@ -317,7 +418,12 @@ function SettlementsContent() {
           )}
         >
           <Users className="h-3.5 w-3.5" />
-          회원 · 게스트 ({members.length})
+          회원 · 게스트 ({activeMembers.length})
+          {pendingMembers.length > 0 && role === "admin" && (
+            <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
+              +{pendingMembers.length}
+            </span>
+          )}
         </button>
       </div>
 
@@ -638,7 +744,12 @@ function SettlementsContent() {
                       onClick={() =>
                         setDepositText(
                           unpaidItems
-                            .map((u) => `12/13 ${u.displayName.replace(/\(.*\)/, "")} ${u.amount.toLocaleString()}원 입금`)
+                            .map((u) => {
+                              const sampleName =
+                                depositorNameByParticipantId[u.participantId] ||
+                                u.displayName.replace(/\(.*\)/, "");
+                              return `12/13 ${sampleName} ${u.amount.toLocaleString()}원 입금`;
+                            })
                             .join("\n")
                         )
                       }
@@ -651,7 +762,7 @@ function SettlementsContent() {
                     rows={3}
                     value={depositText}
                     onChange={(e) => setDepositText(e.target.value)}
-                    placeholder="예: 12/13 최우진 11,000원 입금"
+                    placeholder="예: 12/13 조영진 11,000원 입금 (오픈채팅 닉네임·입금자명 모두 매칭)"
                     className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs outline-none focus:border-teal-600"
                   />
                   {depositMatches.length > 0 ? (
@@ -667,7 +778,11 @@ function SettlementsContent() {
                                 : "bg-amber-100 text-amber-800"
                             )}
                           >
-                            {m.displayName} · {formatKRW(m.expectedAmount)}{" "}
+                            {m.displayName}
+                            {m.matchedBy === "depositor" && m.depositorName
+                              ? ` (입금자: ${m.depositorName})`
+                              : ""}{" "}
+                            · {formatKRW(m.expectedAmount)}{" "}
                             {m.amountMatched ? "일치" : "금액확인"}
                           </span>
                         ))}
@@ -719,6 +834,13 @@ function SettlementsContent() {
                           <span className="font-semibold text-slate-900">
                             {item.displayName}
                           </span>
+                          {role === "admin" &&
+                            depositorNameByParticipantId[item.participantId] &&
+                            depositorNameByParticipantId[item.participantId] !== item.displayName && (
+                              <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                                입금: {depositorNameByParticipantId[item.participantId]}
+                              </span>
+                            )}
                           {item.weight !== 1 && (
                             <span className="ml-1 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-600">
                               {item.weight}배
@@ -954,6 +1076,123 @@ function SettlementsContent() {
         </div>
       ) : (
         <div className="space-y-4">
+          {memberFeedback && (
+            <div className="rounded-2xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-950">
+              {memberFeedback}
+            </div>
+          )}
+
+          {/* Club Identity & Join Approval Settings (Admin Only) */}
+          {role === "admin" && (
+            <form
+              onSubmit={handleSaveClubSettings}
+              className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                  <Settings className="h-4 w-4 text-teal-700" />
+                  오픈채팅 닉네임 · 가입 설정
+                </h2>
+                <span className="text-[11px] text-slate-400">운영진 전용</span>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  회원 닉네임 양식 안내
+                </label>
+                <input
+                  type="text"
+                  value={nicknameRuleInput}
+                  onChange={(e) => setNicknameRuleInput(e.target.value)}
+                  placeholder="예: 이름/출생연도/성별 (민수/90/남)"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs outline-none focus:border-teal-600"
+                />
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={requireApprovalInput}
+                  onChange={(e) => setRequireApprovalInput(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                />
+                <span>
+                  <strong>가입 승인제</strong> 켜기 (신규 가입 신청을 운영진이 확인 후 승인)
+                </span>
+              </label>
+              <button
+                type="submit"
+                disabled={savingClubSettings}
+                className="w-full rounded-xl bg-slate-900 py-2 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-60"
+              >
+                {savingClubSettings ? "저장 중..." : "운영 설정 저장"}
+              </button>
+            </form>
+          )}
+
+          {/* Pending Member Join Approval Queue */}
+          {(pendingMembers.length > 0 || club.requireJoinApproval) && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                  <UserCheck className="h-4 w-4 text-amber-600" />
+                  정회원 가입 승인 대기 ({pendingMembers.length}명)
+                </h2>
+                {role !== "admin" && (
+                  <span className="text-[11px] text-slate-400">운영진만 승인 가능</span>
+                )}
+              </div>
+              {pendingMembers.length === 0 ? (
+                <p className="mt-2 text-xs text-slate-500">
+                  승인 대기 중인 가입 신청이 없습니다.
+                </p>
+              ) : (
+                <div className="mt-3 space-y-2">
+                  {pendingMembers.map((pm) => (
+                    <div
+                      key={pm.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-slate-900">{pm.nickname}</span>
+                          {role === "admin" && pm.depositorName && (
+                            <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600 ring-1 ring-slate-200">
+                              입금: {pm.depositorName}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {formatGenderLabel(pm.gender)} · NTRP {formatNtrp(pm.ntrp)}
+                        </p>
+                      </div>
+                      {role === "admin" && (
+                        <div className="flex shrink-0 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleReviewMemberJoin(pm.id, pm.nickname, "rejected")
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                          >
+                            거절
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleReviewMemberJoin(pm.id, pm.nickname, "approved")
+                            }
+                            className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-800"
+                          >
+                            승인
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Guest Approval Queue */}
           <section className="rounded-2xl border border-slate-200 bg-white p-4">
             <div className="flex items-center justify-between">
@@ -1070,35 +1309,146 @@ function SettlementsContent() {
           {/* Member Directory */}
           <section className="rounded-2xl border border-slate-200 bg-white p-4">
             <h2 className="text-sm font-bold text-slate-900">
-              정회원 명단 ({members.length}명)
+              정회원 명단 ({activeMembers.length}명)
             </h2>
             <ul className="mt-3 divide-y divide-slate-100">
-              {members.map((member) => (
-                <li key={member.id} className="flex items-center justify-between py-2.5">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-bold text-slate-900">
-                        {member.nickname}
-                      </span>
-                      {member.role !== "member" && (
-                        <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
-                          {member.role === "owner" ? "방장" : "운영진"}
+              {activeMembers.map((member) => {
+                const isEditing = editingMemberId === member.id;
+                return (
+                  <li key={member.id} className="py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-bold text-slate-900">
+                            {member.nickname}
+                          </span>
+                          {member.role !== "member" && (
+                            <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                              {member.role === "owner" ? "방장" : "운영진"}
+                            </span>
+                          )}
+                          {role === "admin" &&
+                            member.depositorName &&
+                            member.depositorName !== member.nickname && (
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                                입금: {member.depositorName}
+                              </span>
+                            )}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {formatGenderLabel(member.gender)} · 구력{" "}
+                          {formatCareer(member.careerMonths)} ·{" "}
+                          {member.hand === "L" ? "왼손" : "오른손"}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-bold text-slate-800">
+                          NTRP {formatNtrp(member.ntrp)}
                         </span>
-                      )}
+                        {role === "admin" && (
+                          <button
+                            type="button"
+                            aria-label={`${member.nickname} 정보 수정`}
+                            onClick={() => {
+                              if (isEditing) {
+                                setEditingMemberId(null);
+                              } else {
+                                setEditingMemberId(member.id);
+                                setEditMemberNickname(member.nickname);
+                                setEditMemberDepositor(member.depositorName ?? "");
+                                setEditMemberGender(member.gender);
+                                setEditMemberNtrp(member.ntrp);
+                              }
+                            }}
+                            className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            <span>수정</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-500">
-                      {formatGenderLabel(member.gender)} · 구력{" "}
-                      {formatCareer(member.careerMonths)} ·{" "}
-                      {member.hand === "L" ? "왼손" : "오른손"}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-bold text-slate-800">
-                      NTRP {formatNtrp(member.ntrp)}
-                    </span>
-                  </div>
-                </li>
-              ))}
+
+                    {role === "admin" && isEditing && (
+                      <form
+                        onSubmit={(e) => void handleSaveMemberEdit(e, member.id)}
+                        className="mt-2.5 space-y-2 rounded-xl border border-teal-200 bg-teal-50/40 p-2.5 text-xs"
+                      >
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600">
+                              오픈채팅 닉네임 *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={editMemberNickname}
+                              onChange={(e) => setEditMemberNickname(e.target.value)}
+                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs outline-none focus:border-teal-600"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600">
+                              입금자명 (정산 확인용)
+                            </label>
+                            <input
+                              type="text"
+                              value={editMemberDepositor}
+                              onChange={(e) => setEditMemberDepositor(e.target.value)}
+                              placeholder="실명/송금명"
+                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs outline-none focus:border-teal-600"
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-[1fr_1fr_auto_auto] items-end gap-1.5">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600">
+                              성별
+                            </label>
+                            <select
+                              value={editMemberGender}
+                              onChange={(e) => setEditMemberGender(e.target.value as Gender)}
+                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
+                            >
+                              <option value="M">남</option>
+                              <option value="F">여</option>
+                              <option value="O">기타</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600">
+                              NTRP
+                            </label>
+                            <input
+                              type="number"
+                              step="0.5"
+                              min={1.0}
+                              max={7.0}
+                              value={editMemberNtrp}
+                              onChange={(e) => setEditMemberNtrp(Number(e.target.value))}
+                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setEditingMemberId(null)}
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+                          >
+                            취소
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={savingMemberEdit}
+                            className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+                          >
+                            {savingMemberEdit ? "저장..." : "저장"}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         </div>

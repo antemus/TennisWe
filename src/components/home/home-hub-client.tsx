@@ -50,11 +50,14 @@ const FEATURES = [
 
 export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, displayName: authDisplayName } = useAuth();
   const { customClubs, liveClubs, refreshLiveClubs, createClub } = useDemo();
 
   const [showCreate, setShowCreate] = useState(false);
   const [clubName, setClubName] = useState("");
+  const [ownerNickname, setOwnerNickname] = useState("");
+  const [nicknameRule, setNicknameRule] = useState("");
+  const [requireJoinApproval, setRequireJoinApproval] = useState(false);
   const [clubDesc, setClubDesc] = useState("");
   const [bankAccount, setBankAccount] = useState("");
   const [creating, setCreating] = useState(false);
@@ -75,16 +78,22 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
 
   async function handleCreateSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!clubName.trim()) return;
+    if (!clubName.trim() || !ownerNickname.trim()) return;
     setCreating(true);
     setCreateError(null);
     try {
       const { club } = await createClub({
         name: clubName,
         description: clubDesc,
+        ownerNickname: ownerNickname.trim(),
+        nicknameRule: nicknameRule.trim(),
+        requireJoinApproval,
         bankAccount,
       });
       setClubName("");
+      setOwnerNickname("");
+      setNicknameRule("");
+      setRequireJoinApproval(false);
       setClubDesc("");
       setBankAccount("");
       setShowCreate(false);
@@ -236,6 +245,37 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   />
                 </div>
                 <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    방장 오픈채팅방 닉네임 *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={ownerNickname}
+                    onChange={(e) => setOwnerNickname(e.target.value)}
+                    placeholder="예: 영진/90/남 (오픈채팅방에서 쓰는 이름)"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+                  />
+                  {supabaseConfigured && authDisplayName && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      카카오 로그인 이름(<strong>{authDisplayName}</strong>)은 정산 확인용 입금자명으로
+                      자동 등록됩니다.
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    회원 닉네임 양식 안내 (선택)
+                  </label>
+                  <input
+                    type="text"
+                    value={nicknameRule}
+                    onChange={(e) => setNicknameRule(e.target.value)}
+                    placeholder="예: 이름/출생연도/성별 (민수/90/남)"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+                  />
+                </div>
+                <div>
                   <label className="block text-xs font-semibold text-slate-700">한 줄 소개</label>
                   <input
                     type="text"
@@ -257,6 +297,17 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
                   />
                 </div>
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={requireJoinApproval}
+                    onChange={(e) => setRequireJoinApproval(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                  />
+                  <span>
+                    <strong>가입 승인제</strong> 사용 (신규 가입 시 운영진 승인 후 정회원 전환)
+                  </span>
+                </label>
                 {createError && (
                   <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
                     {createError}

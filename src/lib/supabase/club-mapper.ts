@@ -33,6 +33,8 @@ export interface DbClubRow {
   bank_name: string | null;
   bank_account: string | null;
   bank_holder: string | null;
+  nickname_rule?: string | null;
+  require_join_approval?: boolean | null;
   scoring_rules: Partial<ScoringRules> | null;
 }
 
@@ -41,13 +43,14 @@ export interface DbClubMemberRow {
   club_id: number;
   user_id: string | null;
   nickname: string;
+  depositor_name?: string | null;
   role: ClubRole;
   gender: Gender;
   ntrp: number | string;
   career_months: number;
   hand: Hand;
   elo_rating: number;
-  status: "active" | "inactive";
+  status: "active" | "pending" | "inactive";
 }
 
 export interface DbSessionRow {
@@ -170,6 +173,8 @@ export function mapDbClub(row: DbClubRow): Club {
     bankName: row.bank_name ?? "",
     bankAccount: row.bank_account ?? "",
     bankHolder: row.bank_holder ?? "",
+    nicknameRule: row.nickname_rule ?? "",
+    requireJoinApproval: Boolean(row.require_join_approval),
     scoringRules: {
       win: typeof rules.win === "number" ? rules.win : 3,
       draw: typeof rules.draw === "number" ? rules.draw : 1,
@@ -292,6 +297,7 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
       clubId: row.club_id,
       userId: row.user_id,
       nickname: row.nickname,
+      depositorName: row.depositor_name ?? "",
       role: row.role,
       gender: row.gender,
       ntrp: Number(row.ntrp),

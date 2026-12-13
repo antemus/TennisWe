@@ -6,7 +6,9 @@ import {
   BarChart3,
   CalendarDays,
   ChevronLeft,
+  Clock,
   Home,
+  Pencil,
   RefreshCw,
   RotateCcw,
   Share2,
@@ -20,7 +22,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { siteConfig } from "@/config/site";
 import { cn, formatNtrp } from "@/lib/utils";
-import type { DemoRole, Gender } from "@/types/domain";
+import type { DemoRole, Gender, Hand } from "@/types/domain";
 
 interface ClubShellProps {
   slug: string;
@@ -47,27 +49,40 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     getMyMember,
     loadingClubSlug,
     joinClub,
+    updateMemberProfile,
   } = useDemo();
 
   const [linkCopied, setLinkCopied] = useState(false);
   const [resetDone, setResetDone] = useState(false);
 
-  // Join club inline form state for live clubs
+  // Join club inline form state for live clubs (never auto-fill Kakao name as open-chat nickname)
   const [joinNickname, setJoinNickname] = useState("");
+  const [joinDepositorName, setJoinDepositorName] = useState("");
   const [joinGender, setJoinGender] = useState<Gender>("M");
   const [joinNtrp, setJoinNtrp] = useState(3.0);
   const [joiningClub, setJoiningClub] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+
+  // My profile editor state
+  const [showProfileEdit, setShowProfileEdit] = useState(false);
+  const [editNickname, setEditNickname] = useState("");
+  const [editDepositorName, setEditDepositorName] = useState("");
+  const [editGender, setEditGender] = useState<Gender>("M");
+  const [editNtrp, setEditNtrp] = useState(3.0);
+  const [editCareerMonths, setEditCareerMonths] = useState(24);
+  const [editHand, setEditHand] = useState<Hand>("R");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileFeedback, setProfileFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     void ensureClubLoaded(slug);
   }, [slug, user?.id, ensureClubLoaded]);
 
   useEffect(() => {
-    if (authDisplayName && !joinNickname) {
-      setJoinNickname(authDisplayName);
+    if (authDisplayName && !joinDepositorName) {
+      setJoinDepositorName(authDisplayName);
     }
-  }, [authDisplayName, joinNickname]);
+  }, [authDisplayName, joinDepositorName]);
 
   const snapshot = resolveSnapshot(slug);
   const mode = getClubMode(slug);
@@ -101,11 +116,16 @@ export function ClubShell({ slug, children }: ClubShellProps) {
 
   async function handleJoinClubSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!joinNickname.trim()) {
+      setJoinError("오픈채팅방에서 사용하는 닉네임을 입력해 주세요.");
+      return;
+    }
     setJoiningClub(true);
     setJoinError(null);
     try {
       await joinClub(slug, {
-        nickname: joinNickname || authDisplayName || "회원",
+        nickname: joinNickname.trim(),
+        depositorName: joinDepositorName.trim() || authDisplayName || "",
         gender: joinGender,
         ntrp: joinNtrp,
         careerMonths: 24,
@@ -115,6 +135,45 @@ export function ClubShell({ slug, children }: ClubShellProps) {
       setJoinError(err instanceof Error ? err.message : "가입 중 오류가 발생했습니다.");
     } finally {
       setJoiningClub(false);
+    }
+  }
+
+  function openMyProfileEditor() {
+    if (!myMember) return;
+    setEditNickname(myMember.nickname);
+    setEditDepositorName(myMember.depositorName || authDisplayName || "");
+    setEditGender(myMember.gender);
+    setEditNtrp(myMember.ntrp);
+    setEditCareerMonths(myMember.careerMonths);
+    setEditHand(myMember.hand);
+    setProfileFeedback(null);
+    setShowProfileEdit((prev) => !prev);
+  }
+
+  async function handleSaveMyProfile(e: FormEvent) {
+    e.preventDefault();
+    if (!myMember) return;
+    setSavingProfile(true);
+    setProfileFeedback(null);
+    try {
+      await updateMemberProfile(slug, myMember.id, {
+        nickname: editNickname.trim(),
+        depositorName: editDepositorName.trim(),
+        gender: editGender,
+        ntrp: editNtrp,
+        careerMonths: editCareerMonths,
+        hand: editHand,
+      });
+      setShowProfileEdit(false);
+      setProfileFeedback(
+        "✅ 내 프로필이 저장되었습니다. 예정된 모임 명단과 미정산 내역도 자동 반영되었습니다."
+      );
+    } catch (err) {
+      setProfileFeedback(
+        err instanceof Error ? err.message : "프로필 수정 중 오류가 발생했습니다."
+      );
+    } finally {
+      setSavingProfile(false);
     }
   }
 
@@ -173,34 +232,52 @@ export function ClubShell({ slug, children }: ClubShellProps) {
           <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-emerald-50/80 px-3 py-1.5 text-[11px]">
             <div className="min-w-0 truncate font-medium text-emerald-900">
               {myMember ? (
-                <span>
-                  내 클럽 프로필: <strong>{myMember.nickname}</strong> (
-                  {myMember.role === "owner"
-                    ? "방장"
-                    : myMember.role === "admin"
-                      ? "운영진"
-                      : "정회원"}{" "}
-                  · NTRP {formatNtrp(myMember.ntrp)})
-                </span>
+                myMember.status === "pending" ? (
+                  <span className="text-amber-800">
+                    가입 승인 대기 중 · 신청 닉네임: <strong>{myMember.nickname}</strong>
+                  </span>
+                ) : (
+                  <span>
+                    내 클럽 프로필: <strong>{myMember.nickname}</strong> (
+                    {myMember.role === "owner"
+                      ? "방장"
+                      : myMember.role === "admin"
+                        ? "운영진"
+                        : "정회원"}{" "}
+                    · NTRP {formatNtrp(myMember.ntrp)})
+                  </span>
+                )
               ) : user ? (
                 <span>비회원(게스트) 상태로 열람 중</span>
               ) : (
                 <span>비로그인 열람 중 · 로그인 후 가입 가능</span>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => void refreshClub(slug)}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100/50"
-            >
-              <RefreshCw
-                className={cn(
-                  "h-2.5 w-2.5",
-                  loadingClubSlug === slug && "animate-spin"
-                )}
-              />
-              동기화
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              {myMember && (
+                <button
+                  type="button"
+                  onClick={openMyProfileEditor}
+                  className="inline-flex items-center gap-0.5 rounded-lg bg-white px-2 py-0.5 text-[10px] font-bold text-teal-800 ring-1 ring-teal-200 hover:bg-teal-50"
+                >
+                  <Pencil className="h-2.5 w-2.5" />
+                  내 정보
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void refreshClub(slug)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100/50"
+              >
+                <RefreshCw
+                  className={cn(
+                    "h-2.5 w-2.5",
+                    loadingClubSlug === slug && "animate-spin"
+                  )}
+                />
+                동기화
+              </button>
+            </div>
           </div>
         ) : (
           <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-slate-100 p-1">
@@ -243,23 +320,167 @@ export function ClubShell({ slug, children }: ClubShellProps) {
 
       {/* Main Content */}
       <main className="flex-1 px-4 pt-4 pb-24">
+        {profileFeedback && (
+          <div className="mb-3 rounded-2xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-950">
+            {profileFeedback}
+          </div>
+        )}
+
+        {/* Inline My Profile Editor */}
+        {mode === "live" && myMember && showProfileEdit && (
+          <form
+            onSubmit={handleSaveMyProfile}
+            className="mb-4 space-y-2.5 rounded-2xl border border-teal-200 bg-white p-3.5 shadow-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-bold text-slate-900">
+                내 클럽 프로필 수정
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowProfileEdit(false)}
+                className="text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+              >
+                닫기
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              오픈채팅 닉네임을 수정하면 예정된 모임 명단과 미정산 이름도 함께 바뀝니다.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">
+                  오픈채팅 닉네임 *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editNickname}
+                  onChange={(e) => setEditNickname(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">
+                  입금자명 (정산 확인용)
+                </label>
+                <input
+                  type="text"
+                  value={editDepositorName}
+                  onChange={(e) => setEditDepositorName(e.target.value)}
+                  placeholder="실명 또는 송금명"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">
+                  성별
+                </label>
+                <select
+                  value={editGender}
+                  onChange={(e) => setEditGender(e.target.value as Gender)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold"
+                >
+                  <option value="M">남</option>
+                  <option value="F">여</option>
+                  <option value="O">기타</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">
+                  NTRP
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min={1.0}
+                  max={7.0}
+                  value={editNtrp}
+                  onChange={(e) => setEditNtrp(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">
+                  구력(개월)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editCareerMonths}
+                  onChange={(e) => setEditCareerMonths(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">
+                  주손
+                </label>
+                <select
+                  value={editHand}
+                  onChange={(e) => setEditHand(e.target.value as Hand)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold"
+                >
+                  <option value="R">오른손</option>
+                  <option value="L">왼손</option>
+                </select>
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={savingProfile}
+              className="w-full rounded-xl bg-teal-700 py-2 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
+            >
+              {savingProfile ? "저장 중..." : "프로필 저장하기"}
+            </button>
+          </form>
+        )}
+
+        {/* Pending Approval Banner for Live Club */}
+        {mode === "live" && myMember?.status === "pending" && !showProfileEdit && (
+          <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
+            <div className="flex items-center gap-1.5 font-bold">
+              <Clock className="h-4 w-4 text-amber-700" />
+              <span>정회원 가입 승인 대기 중</span>
+            </div>
+            <p className="mt-1 leading-relaxed text-amber-900">
+              신청한 오픈채팅 닉네임: <strong>{myMember.nickname}</strong>. 운영진이
+              오픈채팅방 멤버 확인 후 승인하면 정회원 참석 신청이 가능합니다.
+            </p>
+          </div>
+        )}
+
         {/* Live Club Join Banner for signed-in non-members */}
         {mode === "live" && snapshot && user && !myMember && (
           <form
             onSubmit={handleJoinClubSubmit}
             className="mb-4 space-y-2.5 rounded-2xl border border-teal-200 bg-white p-3.5 shadow-2xs"
           >
-            <div className="flex items-center gap-1.5 text-xs font-bold text-teal-900">
-              <UserPlus className="h-4 w-4 text-teal-700" />
-              <span>이 클럽 정회원으로 가입하기</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-teal-900">
+                <UserPlus className="h-4 w-4 text-teal-700" />
+                <span>이 클럽 정회원으로 가입하기</span>
+              </div>
+              {snapshot.club.requireJoinApproval && (
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200">
+                  가입 승인제
+                </span>
+              )}
             </div>
+            {snapshot.club.nicknameRule && (
+              <p className="rounded-xl bg-teal-50/70 px-2.5 py-1.5 text-[11px] font-medium text-teal-900">
+                닉네임 양식 안내: <strong>{snapshot.club.nicknameRule}</strong>
+              </p>
+            )}
             <div className="grid grid-cols-[1fr_auto_auto] gap-1.5">
               <input
                 type="text"
                 required
                 value={joinNickname}
                 onChange={(e) => setJoinNickname(e.target.value)}
-                placeholder="오픈채팅 닉네임"
+                placeholder="오픈채팅방에서 쓰는 닉네임 직접 입력 *"
                 className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
               />
               <select
@@ -281,6 +502,15 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 className="w-16 rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold"
               />
             </div>
+            <div>
+              <input
+                type="text"
+                value={joinDepositorName}
+                onChange={(e) => setJoinDepositorName(e.target.value)}
+                placeholder="입금자명 (정산 확인용 · 운영진만 열람)"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+              />
+            </div>
             {joinError && (
               <p className="text-[11px] font-semibold text-rose-600">{joinError}</p>
             )}
@@ -289,7 +519,11 @@ export function ClubShell({ slug, children }: ClubShellProps) {
               disabled={joiningClub}
               className="w-full rounded-xl bg-teal-700 py-2 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
             >
-              {joiningClub ? "가입 처리 중..." : "정회원 가입 완료하기"}
+              {joiningClub
+                ? "가입 처리 중..."
+                : snapshot.club.requireJoinApproval
+                  ? "가입 신청하기 (운영진 승인 필요)"
+                  : "정회원 가입 완료하기"}
             </button>
           </form>
         )}

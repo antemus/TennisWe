@@ -96,7 +96,9 @@ export default function SessionDetailPage() {
   const activeMembers = members.filter((m) => m.status === "active");
   const selectedMember =
     mode === "live"
-      ? myMember
+      ? myMember?.status === "active"
+        ? myMember
+        : null
       : activeMembers.find((m) => m.id === activeMemberId) ?? activeMembers[0] ?? null;
 
   const sessionParticipants = participants.filter((p) => p.sessionId === session.id);
@@ -376,6 +378,16 @@ export default function SessionDetailPage() {
             </div>
           )}
         </div>
+      )}
+
+      {/* Pending member notice */}
+      {mode === "live" && myMember?.status === "pending" && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
+          <p className="font-bold">가입 승인 대기 중입니다</p>
+          <p className="mt-1 text-amber-900">
+            운영진이 오픈채팅방 멤버 확인 후 승인하면 정회원 참석 신청을 할 수 있습니다.
+          </p>
+        </section>
       )}
 
       {/* Interactive Attendance Box for Members & Admins */}

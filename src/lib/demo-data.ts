@@ -22,6 +22,8 @@ const demoClub: Club = {
   bankName: "카카오뱅크",
   bankAccount: "3333-01-9284712",
   bankHolder: "김민수(총무)",
+  nicknameRule: "오픈채팅방 닉네임 (예: 이름 또는 닉네임/구력)",
+  requireJoinApproval: false,
   scoringRules: { win: 3, draw: 1, loss: 0 },
 };
 
@@ -471,14 +473,19 @@ export function getDemoClubSnapshot(slug: string): ClubSnapshot | null {
   };
 }
 
-export function buildEmptyClubSnapshot(club: Club): ClubSnapshot {
+export function buildEmptyClubSnapshot(
+  club: Club,
+  ownerNickname = "방장",
+  ownerDepositorName = ""
+): ClubSnapshot {
   return {
     club,
     members: [
       {
         id: 1,
         clubId: club.id,
-        nickname: "방장",
+        nickname: ownerNickname.trim() || "방장",
+        depositorName: ownerDepositorName.trim() || undefined,
         role: "owner",
         gender: "M",
         ntrp: 3.5,
@@ -507,7 +514,9 @@ export function computeMemberRankings(
   scoringRules: { win: number; draw: number; loss: number },
   sortBy: "elo" | "points" | "winRate" | "attendance" = "elo"
 ): MemberStats[] {
-  const enriched = members.map((member) => {
+  const enriched = members
+    .filter((member) => member.status === "active")
+    .map((member) => {
     const matchesPlayed = member.wins + member.draws + member.losses;
     const points =
       member.wins * scoringRules.win +

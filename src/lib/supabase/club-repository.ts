@@ -151,11 +151,34 @@ export async function fetchClubSnapshotLive(
 
   const myMember = currentUserId
     ? snapshot.members.find(
-        (m) => m.userId === currentUserId && m.status === "active"
+        (m) =>
+          m.userId === currentUserId &&
+          (m.status === "active" || m.status === "pending")
       ) ?? null
     : null;
 
   return { snapshot, myMember };
+}
+
+function mapDbMemberRow(row: DbClubMemberRow): ClubMember {
+  return {
+    id: row.id,
+    clubId: row.club_id,
+    userId: row.user_id,
+    nickname: row.nickname,
+    depositorName: row.depositor_name ?? "",
+    role: row.role,
+    gender: row.gender,
+    ntrp: Number(row.ntrp),
+    careerMonths: row.career_months,
+    hand: row.hand,
+    eloRating: row.elo_rating,
+    status: row.status,
+    wins: 0,
+    draws: 0,
+    losses: 0,
+    attendanceCount: 0,
+  };
 }
 
 export async function createClubLive(
@@ -165,15 +188,21 @@ export async function createClubLive(
     bankName?: string;
     bankAccount?: string;
     bankHolder?: string;
+    nicknameRule?: string;
+    requireJoinApproval?: boolean;
   },
   userId: string,
-  ownerNickname: string
+  ownerNickname: string,
+  ownerDepositorName?: string
 ): Promise<Club> {
   const supabase = getClientOrThrow();
   const baseSlug = slugifyClubName(input.name);
   const uniqueSuffix = Math.random().toString(36).slice(2, 6);
   const slug = `${baseSlug}-${uniqueSuffix}`;
   const inviteCode = `${baseSlug.replace(/-/g, "").toUpperCase().slice(0, 4)}-${uniqueSuffix.toUpperCase()}`;
+
+  const cleanOwnerNickname = ownerNickname.trim() || "방장";
+  const cleanDepositor = ownerDepositorName?.trim() || null;
 
   const { data: clubData, error: clubErr } = await supabase
     .from("clubs")
@@ -186,20 +215,29 @@ export async function createClubLive(
       is_public: true,
       bank_name: input.bankName?.trim() || "카카오뱅크",
       bank_account: input.bankAccount?.trim() || "",
-      bank_holder: input.bankHolder?.trim() || ownerNickname,
+      bank_holder: input.bankHolder?.trim() || cleanDepositor || cleanOwnerNickname,
+      nickname_rule: input.nicknameRule?.trim() || "",
+      require_join_approval: Boolean(input.requireJoinApproval),
       created_by: userId,
     })
     .select("*")
     .single();
 
   if (clubErr || !clubData) {
-    throw new Error(clubErr?.message ?? "클럽 생성에 실패했습니다.");
+    const msg = clubErr?.message ?? "클럽 생성에 실패했습니다.";
+    if (msg.includes("nickname_rule") || msg.includes("require_join_approval")) {
+      throw new Error(
+        `클럽 생성 스키마 오류(${msg}). Supabase SQL Editor에서 202612130004_openchat_identity_and_approval.sql을 실행해 주세요.`
+      );
+    }
+    throw new Error(msg);
   }
 
   const { error: memberErr } = await supabase.from("club_members").insert({
     club_id: clubData.id,
     user_id: userId,
-    nickname: ownerNickname,
+    nickname: cleanOwnerNickname,
+    depositor_name: cleanDepositor,
     role: "owner",
     gender: "O",
     ntrp: 3.0,
@@ -218,9 +256,10 @@ export async function createClubLive(
 
 export async function joinClubLive(
   clubId: number,
-  userId: string,
+  _userId: string,
   profile: {
     nickname: string;
+    depositorName?: string;
     gender: Gender;
     ntrp: number;
     careerMonths: number;
@@ -228,46 +267,116 @@ export async function joinClubLive(
   }
 ): Promise<ClubMember> {
   const supabase = getClientOrThrow();
-
-  const { data, error } = await supabase
-    .from("club_members")
-    .insert({
-      club_id: clubId,
-      user_id: userId,
-      nickname: profile.nickname.trim() || "회원",
-      role: "member",
-      gender: profile.gender,
-      ntrp: profile.ntrp,
-      career_months: Math.max(0, Math.floor(profile.careerMonths)),
-      hand: profile.hand,
-      elo_rating: ntrpToInitialElo(profile.ntrp),
-      status: "active",
-    })
-    .select("*")
-    .single();
-
-  if (error || !data) {
-    throw new Error(error?.message ?? "클럽 가입에 실패했습니다.");
+  const cleanNickname = profile.nickname.trim();
+  if (!cleanNickname) {
+    throw new Error("오픈채팅방에서 사용 중인 닉네임을 입력해 주세요.");
   }
 
-  const row = data as DbClubMemberRow;
-  return {
-    id: row.id,
-    clubId: row.club_id,
-    userId: row.user_id,
-    nickname: row.nickname,
-    role: row.role,
-    gender: row.gender,
-    ntrp: Number(row.ntrp),
-    careerMonths: row.career_months,
-    hand: row.hand,
-    eloRating: row.elo_rating,
-    status: row.status,
-    wins: 0,
-    draws: 0,
-    losses: 0,
-    attendanceCount: 0,
-  };
+  const { data, error } = await supabase.rpc("join_club", {
+    p_club_id: clubId,
+    p_nickname: cleanNickname,
+    p_depositor_name: profile.depositorName?.trim() || null,
+    p_gender: profile.gender,
+    p_ntrp: profile.ntrp,
+    p_career_months: Math.max(0, Math.floor(profile.careerMonths)),
+    p_hand: profile.hand,
+  });
+
+  if (error || !data) {
+    const msg = error?.message ?? "클럽 가입에 실패했습니다.";
+    if (msg.includes("join_club")) {
+      throw new Error(
+        `가입 RPC 오류(${msg}). Supabase SQL Editor에서 202612130004_openchat_identity_and_approval.sql을 실행해 주세요.`
+      );
+    }
+    throw new Error(msg);
+  }
+
+  const row = data as Partial<DbClubMemberRow>;
+  if (!row.id) {
+    throw new Error(
+      "가입 정보가 DB에 저장되지 않았습니다. 최신 SQL 마이그레이션을 확인해 주세요."
+    );
+  }
+  return mapDbMemberRow(row as DbClubMemberRow);
+}
+
+export async function updateClubSettingsDb(
+  clubId: number,
+  input: { nicknameRule: string; requireJoinApproval: boolean }
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error } = await supabase
+    .from("clubs")
+    .update({
+      nickname_rule: input.nicknameRule.trim(),
+      require_join_approval: input.requireJoinApproval,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", clubId);
+  if (error) {
+    throw new Error(
+      `클럽 설정 저장 오류(${error.message}). 202612130004_openchat_identity_and_approval.sql 적용 여부를 확인하세요.`
+    );
+  }
+}
+
+export async function updateMemberProfileDb(
+  memberId: number,
+  input: {
+    nickname: string;
+    depositorName?: string;
+    gender?: Gender;
+    ntrp?: number;
+    careerMonths?: number;
+    hand?: Hand;
+  }
+): Promise<ClubMember> {
+  const supabase = getClientOrThrow();
+  const cleanNickname = input.nickname.trim();
+  if (!cleanNickname) {
+    throw new Error("닉네임은 비워둘 수 없습니다.");
+  }
+
+  const { data, error } = await supabase.rpc("update_club_member_profile", {
+    p_member_id: memberId,
+    p_nickname: cleanNickname,
+    p_depositor_name: input.depositorName?.trim() || null,
+    p_gender: input.gender ?? null,
+    p_ntrp: input.ntrp ?? null,
+    p_career_months:
+      input.careerMonths != null ? Math.max(0, Math.floor(input.careerMonths)) : null,
+    p_hand: input.hand ?? null,
+  });
+
+  if (error || !data) {
+    throw new Error(
+      error?.message ??
+        "프로필 수정에 실패했습니다. 202612130004_openchat_identity_and_approval.sql 적용 여부를 확인하세요."
+    );
+  }
+
+  return mapDbMemberRow(data as DbClubMemberRow);
+}
+
+export async function reviewMemberJoinDb(
+  memberId: number,
+  decision: "approved" | "rejected"
+): Promise<ClubMember> {
+  const supabase = getClientOrThrow();
+  const { data, error } = await supabase.rpc("review_club_member_join", {
+    p_member_id: memberId,
+    p_decision: decision,
+  });
+
+  if (error || !data) {
+    throw new Error(
+      error?.message ??
+        "가입 승인 처리에 실패했습니다. 202612130004_openchat_identity_and_approval.sql 적용 여부를 확인하세요."
+    );
+  }
+
+  return mapDbMemberRow(data as DbClubMemberRow);
 }
 
 export async function createSessionDb(

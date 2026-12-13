@@ -62,6 +62,8 @@ create table if not exists public.clubs (
   bank_name text,
   bank_account text,
   bank_holder text,
+  nickname_rule text not null default '',
+  require_join_approval boolean not null default false,
   scoring_rules jsonb not null default '{"win": 3, "draw": 1, "loss": 0}'::jsonb,
   created_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
@@ -73,13 +75,14 @@ create table if not exists public.club_members (
   club_id bigint not null references public.clubs(id) on delete cascade,
   user_id uuid references auth.users(id) on delete set null,
   nickname text not null,
+  depositor_name text,
   role text not null default 'member' check (role in ('owner', 'admin', 'member', 'guest')),
   gender text not null default 'O' check (gender in ('M', 'F', 'O')),
   ntrp numeric(2,1) not null default 2.5 check (ntrp >= 1.0 and ntrp <= 7.0),
   career_months integer not null default 12 check (career_months >= 0),
   hand text not null default 'R' check (hand in ('R', 'L')),
   elo_rating integer not null default 1200,
-  status text not null default 'active' check (status in ('active', 'inactive')),
+  status text not null default 'active' check (status in ('active', 'pending', 'inactive')),
   joined_at timestamptz not null default now()
 );
 
@@ -380,12 +383,31 @@ create policy club_members_select_authenticated on public.club_members
 
 create policy club_members_insert_admin on public.club_members
   for insert to authenticated
-  with check ((select private.is_club_admin(club_id)) or (select auth.uid()) = user_id);
+  with check (
+    (select private.is_club_admin(club_id))
+    or (
+      (select auth.uid()) = user_id
+      and role = 'owner'
+      and exists (
+        select 1 from public.clubs c
+        where c.id = club_id and c.created_by = (select auth.uid())
+      )
+    )
+    or (
+      (select auth.uid()) = user_id
+      and role = 'member'
+      and exists (
+        select 1 from public.clubs c
+        where c.id = club_id
+          and (c.require_join_approval = false or status = 'pending')
+      )
+    )
+  );
 
-create policy club_members_update_admin_or_self on public.club_members
+create policy club_members_update_admin on public.club_members
   for update to authenticated
-  using ((select private.is_club_admin(club_id)) or (select auth.uid()) = user_id)
-  with check ((select private.is_club_admin(club_id)) or (select auth.uid()) = user_id);
+  using ((select private.is_club_admin(club_id)))
+  with check ((select private.is_club_admin(club_id)));
 
 -- sessions
 create policy sessions_select_public on public.sessions

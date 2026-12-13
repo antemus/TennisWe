@@ -59,14 +59,16 @@ export default function ClubHomePage() {
   const nextWaitlisted = nextParticipants.filter((p) => p.status === "waitlisted");
 
   const pendingGuests = guestRequests.filter((g) => g.status === "pending");
+  const pendingMembers = members.filter((m) => m.status === "pending");
+  const activeMembers = members.filter((m) => m.status === "active");
   const unpaidItems = settlementItems.filter((item) => !item.isPaid);
 
   const avgNtrp =
-    members.length > 0
-      ? (members.reduce((sum, m) => sum + m.ntrp, 0) / members.length).toFixed(1)
+    activeMembers.length > 0
+      ? (activeMembers.reduce((sum, m) => sum + m.ntrp, 0) / activeMembers.length).toFixed(1)
       : "-";
 
-  const topThree = computeMemberRankings(members, club.scoringRules, "elo").slice(0, 3);
+  const topThree = computeMemberRankings(activeMembers, club.scoringRules, "elo").slice(0, 3);
 
   return (
     <div className="space-y-4">
@@ -79,39 +81,58 @@ export default function ClubHomePage() {
               <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
                 초대코드: {club.inviteCode}
               </span>
+              {club.requireJoinApproval && (
+                <span className="rounded-md bg-amber-50 px-2 py-0.5 font-semibold text-amber-800 ring-1 ring-amber-200">
+                  가입 승인제
+                </span>
+              )}
               <span>총무 계좌: {club.bankName} {club.bankAccount}</span>
             </div>
+            {club.nicknameRule && (
+              <p className="mt-1.5 text-[11px] font-medium text-teal-800">
+                닉네임 규칙: {club.nicknameRule}
+              </p>
+            )}
           </div>
         </div>
       </section>
 
       {/* Admin Action Alert */}
-      {role === "admin" && (pendingGuests.length > 0 || unpaidItems.length > 0) && (
-        <section className="rounded-2xl border border-amber-200 bg-amber-50/90 p-3.5">
-          <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
-            <AlertCircle className="h-4 w-4 text-amber-700" />
-            <span>운영진 확인 필요</span>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {pendingGuests.length > 0 && (
-              <Link
-                href={`/c/${slug}/settlements?tab=members`}
-                className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200 transition hover:bg-amber-100/50"
-              >
-                게스트 승인 대기 {pendingGuests.length}건 →
-              </Link>
-            )}
-            {unpaidItems.length > 0 && (
-              <Link
-                href={`/c/${slug}/settlements`}
-                className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200 transition hover:bg-amber-100/50"
-              >
-                미입금 정산 {unpaidItems.length}명 →
-              </Link>
-            )}
-          </div>
-        </section>
-      )}
+      {role === "admin" &&
+        (pendingMembers.length > 0 || pendingGuests.length > 0 || unpaidItems.length > 0) && (
+          <section className="rounded-2xl border border-amber-200 bg-amber-50/90 p-3.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+              <AlertCircle className="h-4 w-4 text-amber-700" />
+              <span>운영진 확인 필요</span>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {pendingMembers.length > 0 && (
+                <Link
+                  href={`/c/${slug}/settlements?tab=members`}
+                  className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200 transition hover:bg-amber-100/50"
+                >
+                  가입 승인 대기 {pendingMembers.length}명 →
+                </Link>
+              )}
+              {pendingGuests.length > 0 && (
+                <Link
+                  href={`/c/${slug}/settlements?tab=members`}
+                  className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200 transition hover:bg-amber-100/50"
+                >
+                  게스트 승인 대기 {pendingGuests.length}건 →
+                </Link>
+              )}
+              {unpaidItems.length > 0 && (
+                <Link
+                  href={`/c/${slug}/settlements`}
+                  className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200 transition hover:bg-amber-100/50"
+                >
+                  미입금 정산 {unpaidItems.length}명 →
+                </Link>
+              )}
+            </div>
+          </section>
+        )}
 
       {/* Next Upcoming Session Highlight */}
       {nextSession ? (
@@ -214,7 +235,7 @@ export default function ClubHomePage() {
       <section className="grid grid-cols-3 gap-2.5">
         <div className="rounded-2xl border border-slate-200/80 bg-white p-3 text-center">
           <p className="text-[11px] font-medium text-slate-500">활동 회원</p>
-          <p className="mt-1 text-lg font-bold text-slate-900">{members.length}명</p>
+          <p className="mt-1 text-lg font-bold text-slate-900">{activeMembers.length}명</p>
         </div>
         <div className="rounded-2xl border border-slate-200/80 bg-white p-3 text-center">
           <p className="text-[11px] font-medium text-slate-500">예정 모임</p>
