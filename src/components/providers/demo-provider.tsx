@@ -136,8 +136,8 @@ interface DemoContextValue {
   liveClubs: Club[];
   loadingClubSlug: string | null;
   refreshLiveClubs: () => Promise<void>;
-  ensureClubLoaded: (slug: string) => Promise<void>;
-  refreshClub: (slug: string) => Promise<void>;
+  ensureClubLoaded: (slug: string, options?: { maxAgeMs?: number }) => Promise<void>;
+  refreshClub: (slug: string, options?: { silent?: boolean }) => Promise<void>;
   getClubMode: (slug: string) => "live" | "demo";
   getMyMember: (slug: string) => ClubMember | null;
   getEffectiveRole: (slug: string) => DemoRole;
@@ -263,6 +263,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const [liveMyMembers, setLiveMyMembers] = useState<Record<string, ClubMember | null>>({});
   const [loadingClubSlug, setLoadingClubSlug] = useState<string | null>(null);
   const attemptedLiveSlugsRef = useRef<Set<string>>(new Set());
+  const loadedSlugsRef = useRef<Set<string>>(new Set());
+  const inFlightSlugsRef = useRef<Set<string>>(new Set());
+  const lastFetchedAtRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     try {
@@ -307,32 +310,50 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     attemptedLiveSlugsRef.current.clear();
+    loadedSlugsRef.current.clear();
+    inFlightSlugsRef.current.clear();
+    lastFetchedAtRef.current = {};
     void refreshLiveClubs();
   }, [refreshLiveClubs, user?.id]);
 
   const refreshClub = useCallback(
-    async (slug: string) => {
+    async (slug: string, options?: { silent?: boolean }) => {
       if (!isLiveAuth) return;
-      setLoadingClubSlug(slug);
+      if (inFlightSlugsRef.current.has(slug)) return;
+      inFlightSlugsRef.current.add(slug);
+      const shouldShowLoading =
+        !options?.silent || !loadedSlugsRef.current.has(slug);
+      if (shouldShowLoading) {
+        setLoadingClubSlug(slug);
+      }
       try {
         const res = await fetchClubSnapshotLive(slug, user?.id ?? null);
         attemptedLiveSlugsRef.current.add(slug);
+        lastFetchedAtRef.current[slug] = Date.now();
         if (res) {
+          loadedSlugsRef.current.add(slug);
           setLiveSnapshots((prev) => ({ ...prev, [slug]: res.snapshot }));
           setLiveMyMembers((prev) => ({ ...prev, [slug]: res.myMember }));
         }
       } finally {
-        setLoadingClubSlug((cur) => (cur === slug ? null : cur));
+        inFlightSlugsRef.current.delete(slug);
+        if (shouldShowLoading) {
+          setLoadingClubSlug((cur) => (cur === slug ? null : cur));
+        }
       }
     },
     [isLiveAuth, user?.id]
   );
 
   const ensureClubLoaded = useCallback(
-    async (slug: string) => {
+    async (slug: string, options?: { maxAgeMs?: number }) => {
       if (!isLiveAuth) return;
-      if (attemptedLiveSlugsRef.current.has(slug)) return;
-      await refreshClub(slug);
+      const maxAgeMs = options?.maxAgeMs ?? 3000;
+      const last = lastFetchedAtRef.current[slug] ?? 0;
+      const isFresh =
+        attemptedLiveSlugsRef.current.has(slug) && Date.now() - last < maxAgeMs;
+      if (isFresh) return;
+      await refreshClub(slug, { silent: loadedSlugsRef.current.has(slug) });
     },
     [isLiveAuth, refreshClub]
   );

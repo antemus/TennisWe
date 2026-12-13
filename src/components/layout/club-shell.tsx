@@ -74,21 +74,41 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState<string | null>(null);
 
+  const snapshot = resolveSnapshot(slug);
+  const mode = getClubMode(slug);
+  const myMember = getMyMember(slug);
+  const isLoading = loadingClubSlug === slug && !snapshot;
+  const clubName = snapshot?.club.name ?? slug;
+
   useEffect(() => {
-    void ensureClubLoaded(slug);
-  }, [slug, user?.id, ensureClubLoaded]);
+    void ensureClubLoaded(slug, { maxAgeMs: 2000 });
+  }, [slug, pathname, user?.id, ensureClubLoaded]);
+
+  useEffect(() => {
+    if (mode !== "live") return;
+
+    const syncSilently = () => {
+      if (document.visibilityState === "visible") {
+        void refreshClub(slug, { silent: true });
+      }
+    };
+
+    window.addEventListener("focus", syncSilently);
+    document.addEventListener("visibilitychange", syncSilently);
+    const intervalId = window.setInterval(syncSilently, 15000);
+
+    return () => {
+      window.removeEventListener("focus", syncSilently);
+      document.removeEventListener("visibilitychange", syncSilently);
+      window.clearInterval(intervalId);
+    };
+  }, [mode, slug, refreshClub]);
 
   useEffect(() => {
     if (authDisplayName && !joinDepositorName) {
       setJoinDepositorName(authDisplayName);
     }
   }, [authDisplayName, joinDepositorName]);
-
-  const snapshot = resolveSnapshot(slug);
-  const mode = getClubMode(slug);
-  const myMember = getMyMember(slug);
-  const isLoading = loadingClubSlug === slug && !snapshot;
-  const clubName = snapshot?.club.name ?? slug;
 
   const base = `/c/${slug}`;
   const tabs = [
