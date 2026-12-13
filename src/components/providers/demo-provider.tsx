@@ -287,7 +287,12 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const savedRole = window.localStorage.getItem(ROLE_STORAGE_KEY);
-      if (savedRole === "admin" || savedRole === "member" || savedRole === "guest") {
+      if (
+        savedRole === "admin" ||
+        savedRole === "member" ||
+        savedRole === "guest" ||
+        savedRole === "anonymous"
+      ) {
         setRoleState(savedRole);
       }
       const savedMemberId = window.localStorage.getItem(ACTIVE_MEMBER_STORAGE_KEY);
@@ -437,6 +442,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const getEffectiveRole = useCallback(
     (slug: string): DemoRole => {
       if (getClubMode(slug) === "live") {
+        if (!user) return "anonymous";
         const me = liveMyMembers[slug];
         if (!me || me.status !== "active") return "guest";
         if (me.role === "owner" || me.role === "admin") return "admin";
@@ -445,7 +451,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }
       return role;
     },
-    [getClubMode, liveMyMembers, role]
+    [getClubMode, liveMyMembers, role, user]
   );
 
   const resolveSnapshot = useCallback(
@@ -787,16 +793,73 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     async (slug: string, input: CreateSessionInput): Promise<TennisSession> => {
       const current = requireSnapshot(slug);
       const effectiveRole = getEffectiveRole(slug);
-      if (effectiveRole === "guest") {
+      if (effectiveRole !== "admin" && effectiveRole !== "member") {
         throw new Error("정회원 이상만 모임을 개설할 수 있습니다.");
       }
+
+      const cfg = input.feeType === "split_n" ? input.settlementConfig : null;
+      const presetBreakdown = cfg
+        ? [
+            {
+              label: `코트 대관비 (${input.courtCount}면)`,
+              amount: Math.max(0, Math.floor(cfg.courtFee ?? 0)),
+            },
+            {
+              label: "새 테니스볼",
+              amount: Math.max(0, Math.floor(cfg.ballFee ?? 0)),
+            },
+            {
+              label: "야간 조명료",
+              amount: Math.max(0, Math.floor(cfg.lightFee ?? 0)),
+            },
+            {
+              label: "기타 비용",
+              amount: Math.max(0, Math.floor(cfg.extraFee ?? 0)),
+            },
+          ].filter((b) => b.amount > 0)
+        : [];
+      const shouldCreateSettlement =
+        input.feeType === "split_n" &&
+        Boolean(cfg) &&
+        (presetBreakdown.length > 0 ||
+          Boolean(cfg?.bankInfo?.trim()) ||
+          cfg?.splitMode === "guest_fixed" ||
+          (input.guestFee ?? 0) > 0);
+
       const normalizedInput: CreateSessionInput = {
         ...input,
         type: effectiveRole === "member" ? "flash" : input.type,
+        settlementConfig: null,
         createdBy: user?.id ?? null,
       };
+
       if (getClubMode(slug) === "live") {
         const newId = await createSessionDb(current.club.id, normalizedInput, user?.id);
+        if (shouldCreateSettlement && cfg) {
+          const { session: tempSession, snapshot: tempSnap } = createSessionInSnapshot(
+            current,
+            normalizedInput
+          );
+          const sessionWithDbId = { ...tempSession, id: newId };
+          const snapForSettlement: ClubSnapshot = {
+            ...tempSnap,
+            sessions: tempSnap.sessions.map((s) =>
+              s.id === tempSession.id ? sessionWithDbId : s
+            ),
+          };
+          const { settlement, items } = upsertSettlementInSnapshot(snapForSettlement, {
+            sessionId: newId,
+            breakdown: presetBreakdown,
+            mode:
+              cfg.splitMode ??
+              ((normalizedInput.guestFee ?? 0) > 0 ? "guest_fixed" : "equal"),
+            roundingUnit: cfg.roundingUnit ?? 100,
+            roundingMode: "ceil",
+            bankInfo: cfg.bankInfo ?? "",
+            guestFixedFee: normalizedInput.guestFee ?? 0,
+          });
+          await upsertSettlementDb(settlement, items);
+        }
         await refreshClub(slug);
         const refreshed = await fetchClubSnapshotLive(slug, user?.id ?? null);
         const found = refreshed?.snapshot.sessions.find((s) => s.id === newId);
@@ -806,12 +869,24 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           id: newId,
         };
       }
-      const { snapshot: updated, session } = createSessionInSnapshot(
-        current,
-        normalizedInput
-      );
-      persistSnapshots({ ...snapshots, [slug]: updated });
-      return session;
+
+      const createdRes = createSessionInSnapshot(current, normalizedInput);
+      let nextSnapshot = createdRes.snapshot;
+      if (shouldCreateSettlement && cfg) {
+        nextSnapshot = upsertSettlementInSnapshot(nextSnapshot, {
+          sessionId: createdRes.session.id,
+          breakdown: presetBreakdown,
+          mode:
+            cfg.splitMode ??
+            ((normalizedInput.guestFee ?? 0) > 0 ? "guest_fixed" : "equal"),
+          roundingUnit: cfg.roundingUnit ?? 100,
+          roundingMode: "ceil",
+          bankInfo: cfg.bankInfo ?? "",
+          guestFixedFee: normalizedInput.guestFee ?? 0,
+        }).snapshot;
+      }
+      persistSnapshots({ ...snapshots, [slug]: nextSnapshot });
+      return createdRes.session;
     },
     [
       requireSnapshot,
@@ -832,28 +907,115 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     ): Promise<TennisSession> => {
       const current = requireSnapshot(slug);
       const effectiveRole = getEffectiveRole(slug);
-      if (effectiveRole === "guest") {
+      if (effectiveRole !== "admin" && effectiveRole !== "member") {
         throw new Error("모임을 수정할 권한이 없습니다.");
       }
+
+      const cfg = input.feeType === "split_n" ? input.settlementConfig : null;
+      const presetBreakdown = cfg
+        ? [
+            {
+              label: `코트 대관비 (${input.courtCount}면)`,
+              amount: Math.max(0, Math.floor(cfg.courtFee ?? 0)),
+            },
+            {
+              label: "새 테니스볼",
+              amount: Math.max(0, Math.floor(cfg.ballFee ?? 0)),
+            },
+            {
+              label: "야간 조명료",
+              amount: Math.max(0, Math.floor(cfg.lightFee ?? 0)),
+            },
+            {
+              label: "기타 비용",
+              amount: Math.max(0, Math.floor(cfg.extraFee ?? 0)),
+            },
+          ].filter((b) => b.amount > 0)
+        : [];
+      const shouldSyncSettlement =
+        input.feeType === "split_n" &&
+        Boolean(cfg) &&
+        (presetBreakdown.length > 0 ||
+          Boolean(cfg?.bankInfo?.trim()) ||
+          cfg?.splitMode === "guest_fixed" ||
+          (input.guestFee ?? 0) > 0 ||
+          current.settlements.some((s) => s.sessionId === sessionId));
+
       const normalizedInput: UpdateSessionInput = {
         ...input,
         type: effectiveRole === "member" ? "flash" : input.type,
+        settlementConfig: null,
       };
+
       if (getClubMode(slug) === "live") {
         await updateSessionDb(sessionId, normalizedInput);
+        if (shouldSyncSettlement && cfg) {
+          const updatedLocal = updateSessionInSnapshot(
+            current,
+            sessionId,
+            normalizedInput
+          ).snapshot;
+          const existingSettlement = updatedLocal.settlements.find(
+            (s) => s.sessionId === sessionId
+          );
+          const weights: Record<number, number> = {};
+          if (existingSettlement) {
+            updatedLocal.settlementItems
+              .filter((i) => i.settlementId === existingSettlement.id)
+              .forEach((i) => {
+                weights[i.participantId] = i.weight;
+              });
+          }
+          const { settlement, items } = upsertSettlementInSnapshot(updatedLocal, {
+            sessionId,
+            breakdown: presetBreakdown,
+            mode:
+              cfg.splitMode ??
+              ((normalizedInput.guestFee ?? 0) > 0 ? "guest_fixed" : "equal"),
+            roundingUnit: cfg.roundingUnit ?? 100,
+            roundingMode: "ceil",
+            bankInfo: cfg.bankInfo ?? "",
+            participantWeights: weights,
+            guestFixedFee: normalizedInput.guestFee ?? 0,
+          });
+          await upsertSettlementDb(settlement, items);
+        }
         await refreshClub(slug);
         const refreshed = await fetchClubSnapshotLive(slug, user?.id ?? null);
         const found = refreshed?.snapshot.sessions.find((s) => s.id === sessionId);
         if (found) return found;
         return updateSessionInSnapshot(current, sessionId, normalizedInput).session;
       }
-      const { snapshot: updated, session } = updateSessionInSnapshot(
-        current,
-        sessionId,
-        normalizedInput
-      );
-      persistSnapshots({ ...snapshots, [slug]: updated });
-      return session;
+
+      const updatedRes = updateSessionInSnapshot(current, sessionId, normalizedInput);
+      let nextSnapshot = updatedRes.snapshot;
+      if (shouldSyncSettlement && cfg) {
+        const existingSettlement = nextSnapshot.settlements.find(
+          (s) => s.sessionId === sessionId
+        );
+        const weights: Record<number, number> = {};
+        if (existingSettlement) {
+          nextSnapshot.settlementItems
+            .filter((i) => i.settlementId === existingSettlement.id)
+            .forEach((i) => {
+              weights[i.participantId] = i.weight;
+            });
+        }
+        nextSnapshot = upsertSettlementInSnapshot(nextSnapshot, {
+          sessionId,
+          breakdown: presetBreakdown,
+          mode:
+            cfg.splitMode ??
+            ((normalizedInput.guestFee ?? 0) > 0 ? "guest_fixed" : "equal"),
+          roundingUnit: cfg.roundingUnit ?? 100,
+          roundingMode: "ceil",
+          bankInfo: cfg.bankInfo ?? "",
+          participantWeights: weights,
+          guestFixedFee: normalizedInput.guestFee ?? 0,
+        }).snapshot;
+      }
+      persistSnapshots({ ...snapshots, [slug]: nextSnapshot });
+      return updatedRes.session;
     },
     [
       requireSnapshot,
@@ -935,14 +1097,20 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     async (slug: string, input: SubmitGuestRequestInput) => {
       const current = requireSnapshot(slug);
       if (getClubMode(slug) === "live") {
+        if (!user) {
+          throw new Error("로그인 후 게스트 신청이 가능합니다.");
+        }
         await submitGuestRequestDb(current.club.id, input);
         await refreshClub(slug);
         return;
       }
+      if (getEffectiveRole(slug) === "anonymous") {
+        throw new Error("게스트 신청을 테스트하려면 상단 시점을 '게스트' 이상으로 선택해 주세요.");
+      }
       const result = submitGuestRequestInSnapshot(current, input);
       persistSnapshots({ ...snapshots, [slug]: result.snapshot });
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, getEffectiveRole, user, refreshClub, snapshots, persistSnapshots]
   );
 
   const reviewGuestRequest = useCallback(

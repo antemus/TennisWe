@@ -4,10 +4,15 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { CalendarDays, MapPin, Plus, Users, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
 import { CopyButton } from "@/components/ui/copy-button";
 import { formatSessionNotice } from "@/lib/kakao-template";
+import {
+  canViewSessionPrivateData,
+  getGuestParticipationInfo,
+} from "@/lib/privacy";
 import type { SettlementSplitMode } from "@/lib/settlement";
 import {
   cn,
@@ -25,8 +30,10 @@ export default function ClubSessionsPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
   const slug = params.slug;
-  const { getEffectiveRole, resolveSnapshot, createSession } = useDemo();
+  const { user } = useAuth();
+  const { getClubMode, getEffectiveRole, resolveSnapshot, createSession } = useDemo();
   const role = getEffectiveRole(slug);
+  const mode = getClubMode(slug);
   const canCreateSession = role === "admin" || role === "member";
 
   const [filter, setFilter] = useState<FilterKey>("all");
@@ -60,7 +67,7 @@ export default function ClubSessionsPage() {
   const [lightFee, setLightFee] = useState(0);
   const [extraFee, setExtraFee] = useState(0);
   const [splitMode, setSplitMode] = useState<SettlementSplitMode>("equal");
-  const [roundingUnit, setRoundingUnit] = useState<100 | 1000>(100);
+  const [roundingUnit, setRoundingUnit] = useState<10 | 100 | 1000>(100);
   const [bankInfo, setBankInfo] = useState("");
   const [guestRecruit, setGuestRecruit] = useState(false);
   const [guestSlots, setGuestSlots] = useState("");
@@ -84,6 +91,11 @@ export default function ClubSessionsPage() {
   }
 
   const { club, sessions, participants } = snapshot;
+  const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
+    mode,
+    role,
+    userId: user?.id,
+  });
 
   const filtered = sessions.filter((s) => {
     if (filter === "all") return true;
@@ -408,7 +420,7 @@ export default function ClubSessionsPage() {
                   </label>
                   <input
                     type="number"
-                    step={1000}
+                    step={10}
                     min={0}
                     value={memberFee}
                     onChange={(e) => setMemberFee(Number(e.target.value))}
@@ -421,7 +433,7 @@ export default function ClubSessionsPage() {
                   </label>
                   <input
                     type="number"
-                    step={1000}
+                    step={10}
                     min={0}
                     value={guestFee}
                     onChange={(e) => setGuestFee(Number(e.target.value))}
@@ -567,6 +579,11 @@ export default function ClubSessionsPage() {
                         게스트 모집
                       </span>
                     )}
+                    {role === "guest" && allowedSessionIds.has(session.id) && (
+                      <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-800 ring-1 ring-sky-200">
+                        게스트 참여중
+                      </span>
+                    )}
                   </div>
                   <span className="text-xs font-semibold text-slate-500">
                     {session.courtCount}면
@@ -609,11 +626,13 @@ export default function ClubSessionsPage() {
                     {formatSessionFeeSummary(session)}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <CopyButton
-                      text={formatSessionNotice(club, session, sessionParticipants)}
-                      label="공지 복사"
-                      variant="ghost"
-                    />
+                    {canViewSessionPrivateData(role, session.id, allowedSessionIds) && (
+                      <CopyButton
+                        text={formatSessionNotice(club, session, sessionParticipants)}
+                        label="공지 복사"
+                        variant="ghost"
+                      />
+                    )}
                     <Link
                       href={`/c/${slug}/sessions/${session.id}`}
                       className="rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-800"

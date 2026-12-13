@@ -1,0 +1,237 @@
+"use client";
+
+import { Sparkles, X } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
+import { useAuth } from "@/components/providers/auth-provider";
+import { KOREA_REGIONS } from "@/lib/utils";
+import type { Gender } from "@/types/domain";
+
+function getDismissKey(userId: string) {
+  return `tenniswe:onboarding-dismissed:${userId}`;
+}
+
+export function FirstLoginProfileModal() {
+  const { user, displayName, userProfile, profileLoaded, updateUserProfile } =
+    useAuth();
+
+  const [dismissed, setDismissed] = useState(false);
+  const [nickname, setNickname] = useState("");
+  const [gender, setGender] = useState<Gender>("M");
+  const [ntrp, setNtrp] = useState("2.5");
+  const [careerMonths, setCareerMonths] = useState("12");
+  const [phoneLast4, setPhoneLast4] = useState("");
+  const [region, setRegion] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [initializedFor, setInitializedFor] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      setDismissed(false);
+      setInitializedFor(null);
+      return;
+    }
+    try {
+      setDismissed(
+        window.sessionStorage.getItem(getDismissKey(user.id)) === "1"
+      );
+    } catch {
+      setDismissed(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || !profileLoaded || initializedFor === user.id) return;
+    setNickname(userProfile.nickname || displayName || "");
+    setGender(userProfile.gender === "F" ? "F" : "M");
+    setNtrp(userProfile.ntrp != null ? String(userProfile.ntrp) : "2.5");
+    setCareerMonths(
+      userProfile.careerMonths != null ? String(userProfile.careerMonths) : "12"
+    );
+    setPhoneLast4(userProfile.phoneLast4 || "");
+    setRegion(userProfile.region || "");
+    setInitializedFor(user.id);
+  }, [displayName, initializedFor, profileLoaded, user, userProfile]);
+
+  if (!user || !profileLoaded || userProfile.ntrpOnboarded || dismissed) {
+    return null;
+  }
+
+  function handleDismiss() {
+    if (user) {
+      try {
+        window.sessionStorage.setItem(getDismissKey(user.id), "1");
+      } catch {
+        // Ignore
+      }
+    }
+    setDismissed(true);
+  }
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await updateUserProfile({
+        nickname: nickname.trim() || displayName || "테니스 플레이어",
+        gender,
+        ntrp: Number(ntrp) || 2.5,
+        careerMonths: Math.max(0, Number(careerMonths) || 0),
+        phoneLast4: phoneLast4.trim(),
+        region,
+        ntrpOnboarded: true,
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="내 테니스 프로필 설정"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-3 backdrop-blur-2xs sm:items-center"
+    >
+      <form
+        onSubmit={handleSave}
+        className="max-h-[90dvh] w-full max-w-[440px] space-y-3 overflow-y-auto rounded-2xl bg-white p-4 shadow-xl"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+              <Sparkles className="h-3 w-3" />
+              첫 로그인 프로필 설정
+            </span>
+            <h2 className="mt-1 text-base font-extrabold text-slate-900">
+              내 NTRP · 활동 지역을 설정하세요
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              게스트 신청 시 자동 입력되며, 설정한 지역이 게스트 모집 모임에 기본 적용됩니다.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleDismiss}
+            aria-label="나중에 설정"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700">
+              이름 / 닉네임 *
+            </label>
+            <input
+              type="text"
+              required
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700">
+              성별
+            </label>
+            <select
+              value={gender}
+              onChange={(e) => setGender(e.target.value as Gender)}
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold outline-none focus:border-teal-600"
+            >
+              <option value="M">남성</option>
+              <option value="F">여성</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700">
+              NTRP *
+            </label>
+            <input
+              type="number"
+              step="0.5"
+              min="1.0"
+              max="7.0"
+              required
+              value={ntrp}
+              onChange={(e) => setNtrp(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold text-teal-900 outline-none focus:border-teal-600"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700">
+              구력(개월)
+            </label>
+            <input
+              type="number"
+              min="0"
+              value={careerMonths}
+              onChange={(e) => setCareerMonths(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700">
+              연락처 뒤4자리
+            </label>
+            <input
+              type="text"
+              maxLength={4}
+              value={phoneLast4}
+              onChange={(e) => setPhoneLast4(e.target.value)}
+              placeholder="1234"
+              className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
+            />
+          </div>
+        </div>
+
+        <NtrpGuideHelper
+          defaultOpen
+          currentNtrp={Number(ntrp) || null}
+          onSelect={(val) => setNtrp(val.toFixed(1))}
+        />
+
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-700">
+            활동 지역 (게스트 모집 필터 기본값)
+          </label>
+          <select
+            value={region}
+            onChange={(e) => setRegion(e.target.value)}
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold outline-none focus:border-teal-600"
+          >
+            <option value="">미설정 (전체 지역)</option>
+            {KOREA_REGIONS.map((reg) => (
+              <option key={reg} value={reg}>
+                {reg}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex gap-2 pt-1">
+          <button
+            type="button"
+            onClick={handleDismiss}
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            나중에
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="flex-1 rounded-xl bg-teal-700 py-2.5 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
+          >
+            {saving ? "저장 중..." : "프로필 저장하고 시작하기"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

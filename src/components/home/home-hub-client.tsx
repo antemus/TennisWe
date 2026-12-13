@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
+import { FirstLoginProfileModal } from "@/components/profile/first-login-profile-modal";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { GuestApplyForm } from "@/components/session/guest-apply-form";
@@ -71,7 +72,6 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
     displayName: authDisplayName,
     profileRegion,
     profileRegionLoaded,
-    updateProfileRegion,
   } = useAuth();
   const { customClubs, liveClubs, refreshLiveClubs, createClub } = useDemo();
 
@@ -104,7 +104,6 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [guestRegionSource, setGuestRegionSource] = useState<
     "none" | "profile" | "club" | "manual"
   >("none");
-  const [regionSavedHint, setRegionSavedHint] = useState<string | null>(null);
 
   async function loadGuestSessions() {
     if (!supabaseConfigured) return;
@@ -159,15 +158,6 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
     setGuestRegionFilter("all");
     setGuestRegionSource("none");
   }, [guestRegionManual, liveClubs, profileRegion, profileRegionLoaded, user]);
-
-  async function handleProfileRegionChange(nextRegion: string) {
-    setGuestRegionManual(false);
-    setGuestRegionFilter(nextRegion || "all");
-    setGuestRegionSource(nextRegion ? "profile" : "none");
-    await updateProfileRegion(nextRegion);
-    setRegionSavedHint("저장됨");
-    window.setTimeout(() => setRegionSavedHint(null), 1800);
-  }
 
   async function handleCreateSubmit(e: FormEvent) {
     e.preventDefault();
@@ -243,6 +233,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
 
   return (
     <div className="mx-auto min-h-dvh w-full max-w-[480px] bg-slate-50 shadow-xl shadow-slate-200/70">
+      <FirstLoginProfileModal />
       {/* Hero */}
       <section className="relative overflow-hidden bg-gradient-to-br from-teal-900 via-teal-800 to-emerald-800 px-5 pt-6 pb-7 text-white">
         <div className="absolute -top-10 -right-10 h-40 w-40 rounded-full bg-lime-300/15 blur-2xl" />
@@ -459,39 +450,6 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
               </div>
             </form>
           ))}
-
-        {/* My Activity Region Setting (when signed in) */}
-        {supabaseConfigured && user && (
-          <section className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5">
-            <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                <MapPin className="h-3.5 w-3.5 text-teal-700" />
-                <span>내 활동 지역</span>
-                {regionSavedHint && (
-                  <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                    {regionSavedHint}
-                  </span>
-                )}
-              </p>
-              <p className="truncate text-[10px] text-slate-500">
-                게스트 모집 모임 필터에 기본 적용됩니다
-              </p>
-            </div>
-            <select
-              aria-label="내 활동 지역"
-              value={profileRegion}
-              onChange={(e) => void handleProfileRegionChange(e.target.value)}
-              className="shrink-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600"
-            >
-              <option value="">미설정 (전체 지역)</option>
-              {KOREA_REGIONS.map((reg) => (
-                <option key={reg} value={reg}>
-                  {reg}
-                </option>
-              ))}
-            </select>
-          </section>
-        )}
 
         {/* My Joined Clubs (when signed in) */}
         {supabaseConfigured &&
@@ -723,6 +681,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                               sessionId={item.id}
                               feeType={item.feeType}
                               guestFee={item.guestFee}
+                              nextPath="/"
                               onSuccess={(applicantName) => {
                                 setGuestAppliedIds((prev) => ({
                                   ...prev,

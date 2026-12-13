@@ -1,6 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
+import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
+import { useAuth } from "@/components/providers/auth-provider";
 import { submitGuestRequestDb } from "@/lib/supabase/club-repository";
 import { formatKRW } from "@/lib/utils";
 import type { Gender, SessionFeeType } from "@/types/domain";
@@ -10,6 +13,7 @@ interface GuestApplyFormProps {
   sessionId: number;
   feeType?: SessionFeeType;
   guestFee: number;
+  nextPath?: string;
   onSuccess?: (applicantName: string) => void;
   onCancel?: () => void;
 }
@@ -19,18 +23,40 @@ export function GuestApplyForm({
   sessionId,
   feeType,
   guestFee,
+  nextPath = "/",
   onSuccess,
   onCancel,
 }: GuestApplyFormProps) {
+  const { user, displayName, userProfile, profileLoaded } = useAuth();
+
   const [name, setName] = useState("");
   const [gender, setGender] = useState<Gender>("M");
   const [ntrp, setNtrp] = useState("3.0");
   const [careerMonths, setCareerMonths] = useState("24");
   const [phoneLast4, setPhoneLast4] = useState("");
   const [note, setNote] = useState("");
+  const [autoFilledForUser, setAutoFilledForUser] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submittedName, setSubmittedName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user || !profileLoaded || autoFilledForUser === user.id) return;
+    setName((prev) => prev || userProfile.nickname || displayName || "");
+    if (userProfile.gender === "M" || userProfile.gender === "F") {
+      setGender(userProfile.gender);
+    }
+    if (userProfile.ntrp != null) {
+      setNtrp(String(userProfile.ntrp));
+    }
+    if (userProfile.careerMonths != null) {
+      setCareerMonths(String(userProfile.careerMonths));
+    }
+    if (userProfile.phoneLast4) {
+      setPhoneLast4(userProfile.phoneLast4);
+    }
+    setAutoFilledForUser(user.id);
+  }, [autoFilledForUser, displayName, profileLoaded, user, userProfile]);
 
   const submitLabel =
     feeType === "free"
@@ -40,6 +66,31 @@ export function GuestApplyForm({
         : guestFee === 0
           ? "게스트 신청 제출"
           : `게스트 신청 제출 (${formatKRW(guestFee)})`;
+
+  if (!user) {
+    return (
+      <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-950">
+        <p className="font-bold">로그인 후 게스트 신청이 가능합니다</p>
+        <p className="text-[11px] leading-relaxed text-amber-900">
+          게스트 참여 모임의 대진표, 정산 입금 확인 요청, 신청 상태 조회를 위해 카카오 로그인이 필요합니다.
+        </p>
+        <div className="flex items-center gap-2">
+          <div className="flex-1">
+            <KakaoLoginButton nextPath={nextPath} />
+          </div>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+            >
+              닫기
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -90,6 +141,12 @@ export function GuestApplyForm({
       onSubmit={handleSubmit}
       className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3"
     >
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-bold text-amber-950">
+          내 프로필 정보 자동 입력됨
+        </span>
+      </div>
+
       <div className="grid grid-cols-2 gap-2">
         <input
           value={name}
@@ -148,6 +205,11 @@ export function GuestApplyForm({
           />
         </div>
       </div>
+
+      <NtrpGuideHelper
+        currentNtrp={Number(ntrp) || null}
+        onSelect={(val) => setNtrp(val.toFixed(1))}
+      />
 
       <input
         value={note}

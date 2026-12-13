@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   Check,
+  Lock,
   Minus,
   Plus,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { CopyButton } from "@/components/ui/copy-button";
 import {
@@ -20,6 +22,12 @@ import {
 } from "@/lib/bracket/generator";
 import { computeSessionStandings, ntrpToInitialElo } from "@/lib/elo";
 import { formatBracketNotice } from "@/lib/kakao-template";
+import {
+  canViewSessionPrivateData,
+  getGuestParticipationInfo,
+  isClubMemberRole,
+  maskDisplayName,
+} from "@/lib/privacy";
 import { cn, formatMatchFormatLabel, formatNtrp, formatSessionDate } from "@/lib/utils";
 import type { Match, MatchFormat } from "@/types/domain";
 
@@ -44,9 +52,11 @@ const SCORE_PRESETS: [number, number][] = [
 export default function BracketPage() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
-  const { getEffectiveRole, resolveSnapshot, generateBracket, recordMatchScore } =
+  const { user } = useAuth();
+  const { getClubMode, getEffectiveRole, resolveSnapshot, generateBracket, recordMatchScore } =
     useDemo();
   const role = getEffectiveRole(slug);
+  const mode = getClubMode(slug);
 
   const snapshot = resolveSnapshot(slug);
   const sessions = snapshot?.sessions ?? [];
@@ -121,6 +131,14 @@ export default function BracketPage() {
     : [];
 
   const canEdit = role === "admin" || role === "member";
+  const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
+    mode,
+    role,
+    userId: user?.id,
+  });
+  const canViewThisSession = selectedSession
+    ? canViewSessionPrivateData(role, selectedSession.id, allowedSessionIds)
+    : isClubMemberRole(role);
 
   async function handleGenerate() {
     if (!selectedSession) return;
@@ -264,29 +282,40 @@ export default function BracketPage() {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2 pt-0.5">
-            {canEdit && (
-              <button
-                type="button"
-                onClick={handleGenerate}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-teal-800 active:scale-[0.99]"
-              >
-                {matches.length > 0 ? (
-                  <RefreshCw className="h-3.5 w-3.5" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
-                )}
-                <span>{matches.length > 0 ? "다시 섞기" : "자동 대진표 생성"}</span>
-              </button>
-            )}
-            <CopyButton
-              text={formatBracketNotice(club, selectedSession, matches)}
-              label="대진표 카톡 복사"
-              variant="secondary"
-              size="md"
-              className={canEdit ? "py-2.5 text-xs" : "w-full py-2.5 text-xs"}
-            />
-          </div>
+          {canViewThisSession && (
+            <div className="flex items-center gap-2 pt-0.5">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={handleGenerate}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-teal-800 active:scale-[0.99]"
+                >
+                  {matches.length > 0 ? (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  <span>{matches.length > 0 ? "다시 섞기" : "자동 대진표 생성"}</span>
+                </button>
+              )}
+              <CopyButton
+                text={formatBracketNotice(club, selectedSession, matches)}
+                label="대진표 카톡 복사"
+                variant="secondary"
+                size="md"
+                className={canEdit ? "py-2.5 text-xs" : "w-full py-2.5 text-xs"}
+              />
+            </div>
+          )}
+
+          {!canViewThisSession && (
+            <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+              <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <span>
+                참가자 실명과 NTRP는 정회원 또는 해당 모임 참여 게스트만 확인할 수 있습니다.
+              </span>
+            </div>
+          )}
 
           {fairness && (
             <div className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-700">
@@ -411,10 +440,14 @@ export default function BracketPage() {
                               key={player.participantId}
                               className="truncate text-xs font-bold text-slate-900"
                             >
-                              {player.displayName}{" "}
-                              <span className="font-normal text-slate-500">
-                                ({formatNtrp(player.ntrp)})
-                              </span>
+                              {canViewThisSession
+                                ? player.displayName
+                                : maskDisplayName(player.displayName)}{" "}
+                              {canViewThisSession && (
+                                <span className="font-normal text-slate-500">
+                                  ({formatNtrp(player.ntrp)})
+                                </span>
+                              )}
                             </p>
                           ))}
                         </div>
@@ -456,10 +489,14 @@ export default function BracketPage() {
                               key={player.participantId}
                               className="truncate text-xs font-bold text-slate-900"
                             >
-                              <span className="font-normal text-slate-500">
-                                ({formatNtrp(player.ntrp)})
-                              </span>{" "}
-                              {player.displayName}
+                              {canViewThisSession && (
+                                <span className="font-normal text-slate-500">
+                                  ({formatNtrp(player.ntrp)})
+                                </span>
+                              )}{" "}
+                              {canViewThisSession
+                                ? player.displayName
+                                : maskDisplayName(player.displayName)}
                             </p>
                           ))}
                         </div>
@@ -583,7 +620,11 @@ export default function BracketPage() {
               >
                 <div className="flex items-center gap-2">
                   <span className="w-4 text-center font-bold text-teal-700">{idx + 1}</span>
-                  <span className="font-bold text-slate-900">{row.displayName}</span>
+                  <span className="font-bold text-slate-900">
+                    {canViewThisSession
+                      ? row.displayName
+                      : maskDisplayName(row.displayName)}
+                  </span>
                 </div>
                 <div className="flex items-center gap-3 text-[11px]">
                   <span className="text-slate-600">

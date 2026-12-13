@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, HeartHandshake, History, Swords, Trophy } from "lucide-react";
+import { ArrowLeft, HeartHandshake, History, Lock, Swords, Trophy } from "lucide-react";
 import { useDemo } from "@/components/providers/demo-provider";
 import { computeMemberProfileStats } from "@/lib/elo";
+import { isClubMemberRole } from "@/lib/privacy";
 import {
   cn,
   formatCareer,
@@ -17,10 +18,32 @@ export default function MemberProfilePage() {
   const params = useParams<{ slug: string; id: string }>();
   const slug = params.slug;
   const memberId = Number(params.id);
-  const { resolveSnapshot } = useDemo();
+  const { getEffectiveRole, resolveSnapshot } = useDemo();
+  const role = getEffectiveRole(slug);
 
   const snapshot = resolveSnapshot(slug);
   const profile = snapshot ? computeMemberProfileStats(snapshot, memberId) : null;
+
+  if (!isClubMemberRole(role)) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center">
+        <Lock className="mx-auto h-6 w-6 text-slate-400" />
+        <p className="mt-2 text-sm font-bold text-slate-900">
+          정회원 전용 회원 정보
+        </p>
+        <p className="mt-1 text-xs text-slate-500">
+          회원 상세 프로필, 파트너 궁합, 최근 전적은 클럽 정회원 로그인 후 열람할 수 있습니다.
+        </p>
+        <Link
+          href={`/c/${slug}/ranking`}
+          className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-teal-700"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          랭킹으로 돌아가기
+        </Link>
+      </div>
+    );
+  }
 
   if (!snapshot || !profile) {
     return (

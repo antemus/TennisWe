@@ -98,6 +98,7 @@ export interface DbGuestRequestRow {
   id: number;
   club_id: number;
   session_id: number;
+  user_id?: string | null;
   name: string;
   gender: Gender;
   ntrp: number | string;
@@ -135,6 +136,8 @@ export interface DbSettlementRow {
   rounding_unit: number;
   bank_info: string | null;
   status: "open" | "settled";
+  split_mode?: "equal" | "guest_fixed" | null;
+  guest_fixed_fee?: number | null;
 }
 
 export interface DbSettlementItemRow {
@@ -332,6 +335,7 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
     id: row.id,
     clubId: row.club_id,
     sessionId: row.session_id,
+    userId: row.user_id ?? null,
     name: row.name,
     gender: row.gender,
     ntrp: Number(row.ntrp),
@@ -351,6 +355,8 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
     roundingUnit: row.rounding_unit,
     bankInfo: row.bank_info ?? "",
     status: row.status,
+    mode: row.split_mode ?? undefined,
+    guestFixedFee: row.guest_fixed_fee ?? undefined,
   }));
 
   const settlementItems: SettlementItem[] = bundle.settlementItems.map((row) => ({

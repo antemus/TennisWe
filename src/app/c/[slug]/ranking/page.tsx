@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ChevronRight, Medal } from "lucide-react";
+import { ChevronRight, Lock, Medal } from "lucide-react";
 import { useState } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
 import { computeMemberRankings } from "@/lib/demo-data";
+import { isClubMemberRole, maskDisplayName } from "@/lib/privacy";
 import { cn, formatGenderLabel, formatNtrp } from "@/lib/utils";
 
 type SortKey = "elo" | "points" | "winRate" | "attendance";
@@ -20,7 +21,9 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
 export default function RankingPage() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
-  const { resolveSnapshot } = useDemo();
+  const { getEffectiveRole, resolveSnapshot } = useDemo();
+  const role = getEffectiveRole(slug);
+  const canViewMemberDetails = isClubMemberRole(role);
   const [sortBy, setSortBy] = useState<SortKey>("elo");
 
   const snapshot = resolveSnapshot(slug);
@@ -68,35 +71,76 @@ export default function RankingPage() {
         ))}
       </div>
 
+      {/* Privacy Notice for Guests / Anonymous */}
+      {!canViewMemberDetails && (
+        <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 text-xs text-slate-600">
+          <Lock className="h-4 w-4 shrink-0 text-slate-500" />
+          <span>
+            비로그인 및 게스트 열람 중에는 회원 이름·NTRP·세부 전적이 마스킹 처리됩니다.
+          </span>
+        </div>
+      )}
+
       {/* Top 3 Podium */}
       {topThree.length > 0 && (
         <section className="grid grid-cols-3 gap-2">
-          {topThree.map((member) => (
-            <Link
-              key={member.id}
-              href={`/c/${slug}/members/${member.id}`}
-              className={cn(
-                "block rounded-2xl border p-3 text-center transition hover:border-teal-300",
-                member.rank === 1
-                  ? "border-amber-300 bg-gradient-to-b from-amber-50 to-white"
-                  : "border-slate-200 bg-white"
-              )}
-            >
-              <div className="mx-auto flex h-7 w-7 items-center justify-center rounded-full bg-teal-700 text-xs font-extrabold text-white">
-                {member.rank}
+          {topThree.map((member) => {
+            const cardInner = (
+              <>
+                <div className="mx-auto flex h-7 w-7 items-center justify-center rounded-full bg-teal-700 text-xs font-extrabold text-white">
+                  {member.rank}
+                </div>
+                <p className="mt-1.5 truncate text-xs font-bold text-slate-900">
+                  {canViewMemberDetails
+                    ? member.nickname
+                    : maskDisplayName(member.nickname)}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {canViewMemberDetails
+                    ? `NTRP ${formatNtrp(member.ntrp)}`
+                    : "NTRP 비공개"}
+                </p>
+                <p className="mt-1 text-sm font-extrabold text-teal-800">
+                  {!canViewMemberDetails
+                    ? "***"
+                    : sortBy === "elo"
+                      ? member.eloRating
+                      : sortBy === "points"
+                        ? `${member.points}점`
+                        : sortBy === "winRate"
+                          ? `${member.winRate}%`
+                          : `${member.attendanceCount}회`}
+                </p>
+              </>
+            );
+
+            return canViewMemberDetails ? (
+              <Link
+                key={member.id}
+                href={`/c/${slug}/members/${member.id}`}
+                className={cn(
+                  "block rounded-2xl border p-3 text-center transition hover:border-teal-300",
+                  member.rank === 1
+                    ? "border-amber-300 bg-gradient-to-b from-amber-50 to-white"
+                    : "border-slate-200 bg-white"
+                )}
+              >
+                {cardInner}
+              </Link>
+            ) : (
+              <div
+                key={member.id}
+                className={cn(
+                  "block rounded-2xl border p-3 text-center",
+                  member.rank === 1
+                    ? "border-amber-300 bg-gradient-to-b from-amber-50 to-white"
+                    : "border-slate-200 bg-white"
+                )}
+              >
+                {cardInner}
               </div>
-              <p className="mt-1.5 truncate text-xs font-bold text-slate-900">
-                {member.nickname}
-              </p>
-              <p className="text-[11px] text-slate-500">NTRP {formatNtrp(member.ntrp)}</p>
-              <p className="mt-1 text-sm font-extrabold text-teal-800">
-                {sortBy === "elo" && member.eloRating}
-                {sortBy === "points" && `${member.points}점`}
-                {sortBy === "winRate" && `${member.winRate}%`}
-                {sortBy === "attendance" && `${member.attendanceCount}회`}
-              </p>
-            </Link>
-          ))}
+            );
+          })}
         </section>
       )}
 
@@ -111,12 +155,9 @@ export default function RankingPage() {
         </div>
 
         <ul className="divide-y divide-slate-100">
-          {rankings.map((member) => (
-            <li key={member.id}>
-              <Link
-                href={`/c/${slug}/members/${member.id}`}
-                className="flex items-center justify-between px-4 py-3 transition hover:bg-slate-50"
-              >
+          {rankings.map((member) => {
+            const rowInner = (
+              <>
                 <div className="flex items-center gap-3">
                   <span
                     className={cn(
@@ -128,30 +169,60 @@ export default function RankingPage() {
                   </span>
                   <div>
                     <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-bold text-slate-900">{member.nickname}</span>
+                      <span className="text-sm font-bold text-slate-900">
+                        {canViewMemberDetails
+                          ? member.nickname
+                          : maskDisplayName(member.nickname)}
+                      </span>
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                        {formatGenderLabel(member.gender)} · {formatNtrp(member.ntrp)}
+                        {canViewMemberDetails
+                          ? `${formatGenderLabel(member.gender)} · ${formatNtrp(member.ntrp)}`
+                          : "비공개"}
                       </span>
                     </div>
                     <p className="mt-0.5 text-[11px] text-slate-500">
-                      {member.wins}승 {member.draws}무 {member.losses}패 · 출석{" "}
-                      {member.attendanceCount}회
+                      {canViewMemberDetails
+                        ? `${member.wins}승 ${member.draws}무 ${member.losses}패 · 출석 ${member.attendanceCount}회`
+                        : "세부 전적 정회원 공개"}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-1.5 text-right">
                   <div>
-                    <p className="text-sm font-bold text-teal-800">{member.eloRating}</p>
+                    <p className="text-sm font-bold text-teal-800">
+                      {canViewMemberDetails ? member.eloRating : "***"}
+                    </p>
                     <p className="text-[11px] text-slate-500">
-                      {member.points}점 · {member.winRate}%
+                      {canViewMemberDetails
+                        ? `${member.points}점 · ${member.winRate}%`
+                        : "비공개"}
                     </p>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-slate-300" />
+                  {canViewMemberDetails && (
+                    <ChevronRight className="h-4 w-4 text-slate-300" />
+                  )}
                 </div>
-              </Link>
-            </li>
-          ))}
+              </>
+            );
+
+            return (
+              <li key={member.id}>
+                {canViewMemberDetails ? (
+                  <Link
+                    href={`/c/${slug}/members/${member.id}`}
+                    className="flex items-center justify-between px-4 py-3 transition hover:bg-slate-50"
+                  >
+                    {rowInner}
+                  </Link>
+                ) : (
+                  <div className="flex items-center justify-between px-4 py-3">
+                    {rowInner}
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </section>
     </div>

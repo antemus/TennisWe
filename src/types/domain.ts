@@ -1,5 +1,5 @@
 export type ClubRole = "owner" | "admin" | "member" | "guest";
-export type DemoRole = "admin" | "member" | "guest";
+export type DemoRole = "admin" | "member" | "guest" | "anonymous";
 export type Gender = "M" | "F" | "O";
 export type Hand = "R" | "L";
 export type SessionType = "regular" | "flash" | "friendly";
@@ -86,8 +86,19 @@ export interface SessionSettlementConfig {
   lightFee?: number;
   extraFee?: number;
   splitMode?: "equal" | "guest_fixed";
-  roundingUnit?: 100 | 1000;
+  roundingUnit?: 10 | 100 | 1000;
   bankInfo?: string;
+}
+
+export interface UserProfile {
+  nickname: string;
+  gender: Gender;
+  ntrp: number | null;
+  careerMonths: number | null;
+  hand: Hand;
+  region: string;
+  phoneLast4: string;
+  ntrpOnboarded: boolean;
 }
 
 export interface GuestRecruitSessionItem {
@@ -132,6 +143,7 @@ export interface GuestRequest {
   id: number;
   clubId: number;
   sessionId: number;
+  userId?: string | null;
   name: string;
   gender: Gender;
   ntrp: number;
@@ -185,6 +197,7 @@ export interface Settlement {
   bankInfo: string;
   status: "open" | "settled";
   mode?: "equal" | "guest_fixed";
+  guestFixedFee?: number;
 }
 
 export interface SettlementItem {

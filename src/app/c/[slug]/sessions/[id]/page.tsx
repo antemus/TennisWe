@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Lock,
   MapPin,
   Pencil,
   Sparkles,
@@ -17,13 +18,21 @@ import {
   UserPlus,
   Wallet,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
+import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
 import { CopyButton } from "@/components/ui/copy-button";
 import { formatSessionNotice } from "@/lib/kakao-template";
+import {
+  canViewSessionPrivateData,
+  getGuestParticipationInfo,
+  isClubMemberRole,
+  maskDisplayName,
+} from "@/lib/privacy";
 import type { SettlementSplitMode } from "@/lib/settlement";
 import {
   cn,
@@ -49,7 +58,7 @@ export default function SessionDetailPage() {
   const params = useParams<{ slug: string; id: string }>();
   const slug = params.slug;
   const sessionId = Number(params.id);
-  const { user } = useAuth();
+  const { user, displayName, userProfile, profileLoaded } = useAuth();
   const {
     getEffectiveRole,
     getClubMode,
@@ -93,7 +102,7 @@ export default function SessionDetailPage() {
   const [editLightFee, setEditLightFee] = useState(0);
   const [editExtraFee, setEditExtraFee] = useState(0);
   const [editSplitMode, setEditSplitMode] = useState<SettlementSplitMode>("equal");
-  const [editRoundingUnit, setEditRoundingUnit] = useState<100 | 1000>(100);
+  const [editRoundingUnit, setEditRoundingUnit] = useState<10 | 100 | 1000>(100);
   const [editBankInfo, setEditBankInfo] = useState("");
   const [editGuestRecruit, setEditGuestRecruit] = useState(false);
   const [editGuestSlots, setEditGuestSlots] = useState("");
@@ -111,6 +120,25 @@ export default function SessionDetailPage() {
   const [guestCareerMonths, setGuestCareerMonths] = useState(24);
   const [guestPhoneLast4, setGuestPhoneLast4] = useState("");
   const [guestNote, setGuestNote] = useState("");
+  const [guestAutoFilledFor, setGuestAutoFilledFor] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user || !profileLoaded || guestAutoFilledFor === user.id) return;
+    setGuestName((prev) => prev || userProfile.nickname || displayName || "");
+    if (userProfile.gender === "M" || userProfile.gender === "F") {
+      setGuestGender(userProfile.gender);
+    }
+    if (userProfile.ntrp != null) {
+      setGuestNtrp(userProfile.ntrp);
+    }
+    if (userProfile.careerMonths != null) {
+      setGuestCareerMonths(userProfile.careerMonths);
+    }
+    if (userProfile.phoneLast4) {
+      setGuestPhoneLast4(userProfile.phoneLast4);
+    }
+    setGuestAutoFilledFor(user.id);
+  }, [displayName, guestAutoFilledFor, profileLoaded, user, userProfile]);
 
   const snapshot = resolveSnapshot(slug);
   const session = snapshot?.sessions.find((s) => s.id === sessionId);
@@ -158,6 +186,16 @@ export default function SessionDetailPage() {
   );
 
   const isFull = confirmed.length >= session.capacity;
+  const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
+    mode,
+    role,
+    userId: user?.id,
+  });
+  const canViewThisSession = canViewSessionPrivateData(
+    role,
+    session.id,
+    allowedSessionIds
+  );
   const noticeText = formatSessionNotice(club, session, sessionParticipants);
   const canManageSession =
     role === "admin" ||
@@ -183,15 +221,43 @@ export default function SessionDetailPage() {
     setEditFeeType(session.feeType ?? "split_n");
     setEditMemberFee(session.memberFee);
     setEditGuestFee(session.guestFee);
+    const existingSettlement = snapshot?.settlements.find(
+      (s) => s.sessionId === session.id
+    );
     const cfg = session.settlementConfig;
     const defaultBank = `${club.bankName} ${club.bankAccount} ${club.bankHolder}`.trim();
-    setEditCourtFee(cfg?.courtFee ?? 0);
-    setEditBallFee(cfg?.ballFee ?? 0);
-    setEditLightFee(cfg?.lightFee ?? 0);
-    setEditExtraFee(cfg?.extraFee ?? 0);
-    setEditSplitMode(cfg?.splitMode ?? (session.guestFee > 0 ? "guest_fixed" : "equal"));
-    setEditRoundingUnit(cfg?.roundingUnit === 1000 ? 1000 : 100);
-    setEditBankInfo(cfg?.bankInfo || defaultBank);
+    if (existingSettlement) {
+      const findAmt = (kw: string) =>
+        existingSettlement.breakdown.find((b) => b.label.includes(kw))?.amount ?? 0;
+      setEditCourtFee(findAmt("코트"));
+      setEditBallFee(findAmt("볼"));
+      setEditLightFee(findAmt("조명"));
+      setEditExtraFee(findAmt("기타"));
+      setEditSplitMode(
+        existingSettlement.mode ?? (session.guestFee > 0 ? "guest_fixed" : "equal")
+      );
+      setEditRoundingUnit(
+        existingSettlement.roundingUnit === 10 || existingSettlement.roundingUnit === 1000
+          ? existingSettlement.roundingUnit
+          : 100
+      );
+      setEditBankInfo(existingSettlement.bankInfo || defaultBank);
+      setEditGuestFee(
+        existingSettlement.guestFixedFee ?? session.guestFee ?? 0
+      );
+    } else {
+      setEditCourtFee(cfg?.courtFee ?? 0);
+      setEditBallFee(cfg?.ballFee ?? 0);
+      setEditLightFee(cfg?.lightFee ?? 0);
+      setEditExtraFee(cfg?.extraFee ?? 0);
+      setEditSplitMode(cfg?.splitMode ?? (session.guestFee > 0 ? "guest_fixed" : "equal"));
+      setEditRoundingUnit(
+        cfg?.roundingUnit === 10 || cfg?.roundingUnit === 1000
+          ? cfg.roundingUnit
+          : 100
+      );
+      setEditBankInfo(cfg?.bankInfo || defaultBank);
+    }
     setEditGuestRecruit(Boolean(session.guestRecruit));
     setEditGuestSlots(session.guestSlots != null ? String(session.guestSlots) : "");
     setEditNotice(session.notice);
@@ -363,6 +429,7 @@ export default function SessionDetailPage() {
     }
   }
 
+  const canOpenGuestTestForm = isClubMemberRole(role);
   const guestFormVisible = role === "guest" || showGuestForm;
 
   return (
@@ -646,7 +713,7 @@ export default function SessionDetailPage() {
                     </label>
                     <input
                       type="number"
-                      step={1000}
+                      step={10}
                       min={0}
                       value={editMemberFee}
                       onChange={(e) => setEditMemberFee(Number(e.target.value))}
@@ -659,7 +726,7 @@ export default function SessionDetailPage() {
                     </label>
                     <input
                       type="number"
-                      step={1000}
+                      step={10}
                       min={0}
                       value={editGuestFee}
                       onChange={(e) => setEditGuestFee(Number(e.target.value))}
@@ -748,28 +815,30 @@ export default function SessionDetailPage() {
         )}
 
         {/* Action Row */}
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <CopyButton
-            text={noticeText}
-            label="카톡 공지 복사"
-            variant="primary"
-            size="md"
-          />
-          <button
-            type="button"
-            onClick={() => setShowNoticeText((prev) => !prev)}
-            className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <span>공지 텍스트 보기</span>
-            {showNoticeText ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
-          </button>
-        </div>
+        {canViewThisSession && (
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <CopyButton
+              text={noticeText}
+              label="카톡 공지 복사"
+              variant="primary"
+              size="md"
+            />
+            <button
+              type="button"
+              onClick={() => setShowNoticeText((prev) => !prev)}
+              className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <span>공지 텍스트 보기</span>
+              {showNoticeText ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+        )}
 
-        {showNoticeText && (
+        {canViewThisSession && showNoticeText && (
           <pre className="mt-3 max-h-64 overflow-y-auto rounded-xl bg-slate-900 p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-slate-100">
             {noticeText}
           </pre>
@@ -789,7 +858,7 @@ export default function SessionDetailPage() {
           )}
         >
           <p className="font-bold leading-relaxed">{feedback.text}</p>
-          {feedback.type === "promoted" && (
+          {feedback.type === "promoted" && canViewThisSession && (
             <div className="mt-2">
               <CopyButton
                 text={noticeText}
@@ -813,7 +882,7 @@ export default function SessionDetailPage() {
       )}
 
       {/* Interactive Attendance Box for Members & Admins */}
-      {role !== "guest" && selectedMember && (
+      {isClubMemberRole(role) && selectedMember && (
         <section className="rounded-2xl border border-teal-200 bg-white p-4 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
@@ -896,7 +965,7 @@ export default function SessionDetailPage() {
             <UserPlus className="h-4 w-4 text-teal-700" />
             <h3 className="text-sm font-bold text-slate-900">게스트 신청</h3>
           </div>
-          {role !== "guest" && (
+          {canOpenGuestTestForm && (
             <button
               type="button"
               onClick={() => setShowGuestForm((prev) => !prev)}
@@ -907,9 +976,21 @@ export default function SessionDetailPage() {
           )}
         </div>
 
-        {!guestFormVisible ? (
+        {role === "anonymous" ? (
+          <div className="mt-2.5 space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
+            <p className="font-bold">로그인 후 게스트 신청이 가능합니다</p>
+            <p className="text-[11px] leading-relaxed text-amber-900">
+              {mode === "live"
+                ? "카카오 로그인 시 내 프로필 정보가 자동 입력되며, 참여한 모임 대진표와 정산 입금 확인 요청을 이용할 수 있습니다."
+                : "데모 모드에서 게스트 신청 및 입금 확인 요청을 체험하려면 상단 시점을 '게스트'로 전환해 주세요."}
+            </p>
+            {mode === "live" && (
+              <KakaoLoginButton nextPath={`/c/${slug}/sessions/${session.id}`} />
+            )}
+          </div>
+        ) : !guestFormVisible ? (
           <p className="mt-1.5 text-xs text-slate-500">
-            비로그인 외부 게스트가 링크로 신청하면 운영진 승인 후 명단에 편입됩니다.
+            로그인한 외부 게스트가 링크로 신청하면 운영진 승인 후 명단에 편입됩니다.
           </p>
         ) : session.status !== "open" ? (
           <p className="mt-2 text-xs text-slate-500">
@@ -978,6 +1059,11 @@ export default function SessionDetailPage() {
               </div>
             </div>
 
+            <NtrpGuideHelper
+              currentNtrp={guestNtrp}
+              onSelect={(val) => setGuestNtrp(val)}
+            />
+
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">한 줄 소개</label>
               <input
@@ -1016,6 +1102,13 @@ export default function SessionDetailPage() {
           </span>
         </div>
 
+        {!canViewThisSession && (
+          <p className="mt-2 flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            참가자 실명과 NTRP는 클럽 정회원 또는 해당 모임 참여 게스트에게만 공개됩니다.
+          </p>
+        )}
+
         <div className="mt-3 grid grid-cols-2 gap-2">
           {confirmed.map((p, index) => (
             <div
@@ -1024,10 +1117,15 @@ export default function SessionDetailPage() {
             >
               <div className="min-w-0">
                 <p className="truncate text-xs font-bold text-slate-900">
-                  {index + 1}. {p.displayName}
+                  {index + 1}.{" "}
+                  {canViewThisSession
+                    ? p.displayName
+                    : maskDisplayName(p.displayName)}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  {formatGenderLabel(p.gender)} · NTRP {formatNtrp(p.ntrp)}
+                  {canViewThisSession
+                    ? `${formatGenderLabel(p.gender)} · NTRP ${formatNtrp(p.ntrp)}`
+                    : "정보 비공개"}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
@@ -1071,11 +1169,17 @@ export default function SessionDetailPage() {
                   <span className="rounded-md bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-900">
                     대기 {p.waitlistOrder ?? idx + 1}번
                   </span>
-                  <span className="text-xs font-bold text-slate-900">{p.displayName}</span>
+                  <span className="text-xs font-bold text-slate-900">
+                    {canViewThisSession
+                      ? p.displayName
+                      : maskDisplayName(p.displayName)}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] text-slate-600">
-                    {formatGenderLabel(p.gender)} · NTRP {formatNtrp(p.ntrp)}
+                    {canViewThisSession
+                      ? `${formatGenderLabel(p.gender)} · NTRP ${formatNtrp(p.ntrp)}`
+                      : "비공개"}
                   </span>
                   {role === "admin" && (
                     <button

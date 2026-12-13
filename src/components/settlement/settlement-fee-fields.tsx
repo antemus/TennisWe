@@ -10,7 +10,7 @@ export interface SettlementFeeValues {
   extraFee: number;
   splitMode: SettlementSplitMode;
   guestFixedFee: number;
-  roundingUnit: 100 | 1000;
+  roundingUnit: 10 | 100 | 1000;
   bankInfo: string;
 }
 
@@ -61,7 +61,7 @@ export function SettlementFeeFields({
           <input
             type="number"
             min={0}
-            step={1000}
+            step={10}
             value={values.courtFee}
             onChange={(e) =>
               onChange({ ...values, courtFee: Number(e.target.value) })
@@ -76,7 +76,7 @@ export function SettlementFeeFields({
           <input
             type="number"
             min={0}
-            step={1000}
+            step={10}
             value={values.ballFee}
             onChange={(e) =>
               onChange({ ...values, ballFee: Number(e.target.value) })
@@ -91,7 +91,7 @@ export function SettlementFeeFields({
           <input
             type="number"
             min={0}
-            step={1000}
+            step={10}
             value={values.lightFee}
             onChange={(e) =>
               onChange({ ...values, lightFee: Number(e.target.value) })
@@ -106,7 +106,7 @@ export function SettlementFeeFields({
           <input
             type="number"
             min={0}
-            step={1000}
+            step={10}
             value={values.extraFee}
             onChange={(e) =>
               onChange({ ...values, extraFee: Number(e.target.value) })
@@ -147,11 +147,12 @@ export function SettlementFeeFields({
             onChange={(e) =>
               onChange({
                 ...values,
-                roundingUnit: Number(e.target.value) as 100 | 1000,
+                roundingUnit: Number(e.target.value) as 10 | 100 | 1000,
               })
             }
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-teal-600"
           >
+            <option value={10}>10원 단위 올림</option>
             <option value={100}>100원 단위 올림</option>
             <option value={1000}>1,000원 단위 올림</option>
           </select>
@@ -166,7 +167,7 @@ export function SettlementFeeFields({
           <input
             type="number"
             min={0}
-            step={1000}
+            step={10}
             value={values.guestFixedFee}
             onChange={(e) =>
               onChange({ ...values, guestFixedFee: Number(e.target.value) })

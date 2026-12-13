@@ -12,6 +12,7 @@ import {
 } from "react";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
+import type { Gender, Hand, UserProfile } from "@/types/domain";
 
 interface AuthContextValue {
   user: User | null;
@@ -19,6 +20,9 @@ interface AuthContextValue {
   avatarUrl: string | null;
   loading: boolean;
   isLiveAuth: boolean;
+  userProfile: UserProfile;
+  profileLoaded: boolean;
+  updateUserProfile: (patch: Partial<UserProfile>) => Promise<{ syncedToDb: boolean }>;
   profileRegion: string;
   profileRegionLoaded: boolean;
   updateProfileRegion: (region: string) => Promise<{ syncedToDb: boolean }>;
@@ -27,29 +31,72 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function getRegionStorageKey(userId: string): string {
+const EMPTY_PROFILE: UserProfile = {
+  nickname: "",
+  gender: "M",
+  ntrp: null,
+  careerMonths: null,
+  hand: "R",
+  region: "",
+  phoneLast4: "",
+  ntrpOnboarded: false,
+};
+
+function getProfileStorageKey(userId: string): string {
+  return `tenniswe:profile:${userId}`;
+}
+
+function getLegacyRegionStorageKey(userId: string): string {
   return `tenniswe:profile-region:${userId}`;
 }
 
-function readCachedRegion(userId: string): string {
-  if (typeof window === "undefined") return "";
+function readCachedProfile(userId: string, fallbackNickname: string): UserProfile {
+  const base: UserProfile = {
+    ...EMPTY_PROFILE,
+    nickname: fallbackNickname,
+  };
+  if (typeof window === "undefined") return base;
   try {
-    return window.localStorage.getItem(getRegionStorageKey(userId)) ?? "";
+    const raw = window.localStorage.getItem(getProfileStorageKey(userId));
+    const legacyRegion = window.localStorage.getItem(getLegacyRegionStorageKey(userId)) ?? "";
+    if (!raw) {
+      return { ...base, region: legacyRegion };
+    }
+    const parsed = JSON.parse(raw) as Partial<UserProfile>;
+    return {
+      nickname: typeof parsed.nickname === "string" && parsed.nickname.trim()
+        ? parsed.nickname
+        : fallbackNickname,
+      gender: parsed.gender === "F" || parsed.gender === "O" ? parsed.gender : "M",
+      ntrp: typeof parsed.ntrp === "number" && Number.isFinite(parsed.ntrp) ? parsed.ntrp : null,
+      careerMonths:
+        typeof parsed.careerMonths === "number" && Number.isFinite(parsed.careerMonths)
+          ? parsed.careerMonths
+          : null,
+      hand: parsed.hand === "L" ? "L" : "R",
+      region:
+        typeof parsed.region === "string"
+          ? parsed.region
+          : legacyRegion,
+      phoneLast4: typeof parsed.phoneLast4 === "string" ? parsed.phoneLast4 : "",
+      ntrpOnboarded: Boolean(parsed.ntrpOnboarded),
+    };
   } catch {
-    return "";
+    return base;
   }
 }
 
-function writeCachedRegion(userId: string, region: string) {
+function writeCachedProfile(userId: string, profile: UserProfile) {
   if (typeof window === "undefined") return;
   try {
-    if (region) {
-      window.localStorage.setItem(getRegionStorageKey(userId), region);
+    window.localStorage.setItem(getProfileStorageKey(userId), JSON.stringify(profile));
+    if (profile.region) {
+      window.localStorage.setItem(getLegacyRegionStorageKey(userId), profile.region);
     } else {
-      window.localStorage.removeItem(getRegionStorageKey(userId));
+      window.localStorage.removeItem(getLegacyRegionStorageKey(userId));
     }
   } catch {
-    // Ignore storage quota / private mode errors
+    // Ignore storage quota or private mode errors
   }
 }
 
@@ -78,19 +125,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isLiveAuth = isSupabaseConfigured();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(isLiveAuth);
-  const [profileRegion, setProfileRegion] = useState<string>("");
-  const [profileRegionLoaded, setProfileRegionLoaded] = useState<boolean>(!isLiveAuth);
+  const [userProfile, setUserProfile] = useState<UserProfile>(EMPTY_PROFILE);
+  const [profileLoaded, setProfileLoaded] = useState<boolean>(!isLiveAuth);
 
   useEffect(() => {
     if (!isLiveAuth) {
       setLoading(false);
+      setProfileLoaded(true);
       return;
     }
 
     const supabase = createBrowserSupabaseClient();
     if (!supabase) {
       setLoading(false);
-      setProfileRegionLoaded(true);
+      setProfileLoaded(true);
       return;
     }
 
@@ -129,6 +177,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await supabase.auth.signOut();
     }
     setUser(null);
+    setUserProfile(EMPTY_PROFILE);
   }, []);
 
   const { displayName, avatarUrl } = useMemo(() => resolveUserMeta(user), [user]);
@@ -136,48 +185,81 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (loading) return;
     if (!isLiveAuth || !user) {
-      setProfileRegion("");
-      setProfileRegionLoaded(true);
+      setUserProfile(EMPTY_PROFILE);
+      setProfileLoaded(true);
       return;
     }
 
-    const cached = readCachedRegion(user.id).trim();
-    if (cached) {
-      setProfileRegion(cached);
-    }
+    const fallbackNick = displayName || "테니스 플레이어";
+    const cached = readCachedProfile(user.id, fallbackNick);
+    setUserProfile(cached);
 
     const supabase = createBrowserSupabaseClient();
     if (!supabase) {
-      setProfileRegionLoaded(true);
+      setProfileLoaded(true);
       return;
     }
 
     let active = true;
-    setProfileRegionLoaded(false);
+    setProfileLoaded(false);
 
     void (async () => {
       try {
         const { data, error } = await supabase
           .from("profiles")
-          .select("region")
+          .select("*")
           .eq("id", user.id)
           .maybeSingle();
 
         if (!active) return;
-        if (!error && data && typeof (data as { region?: unknown }).region === "string") {
-          const dbRegion = ((data as { region: string }).region ?? "").trim();
-          if (dbRegion) {
-            setProfileRegion(dbRegion);
-            writeCachedRegion(user.id, dbRegion);
-          } else if (!cached) {
-            setProfileRegion("");
-          }
+        if (!error && data) {
+          const row = data as {
+            nickname?: string | null;
+            gender?: Gender | null;
+            ntrp?: number | string | null;
+            career_months?: number | null;
+            hand?: Hand | null;
+            region?: string | null;
+            phone_last4?: string | null;
+            ntrp_onboarded?: boolean | null;
+          };
+          const dbNtrp =
+            row.ntrp != null && Number.isFinite(Number(row.ntrp))
+              ? Number(row.ntrp)
+              : null;
+          const merged: UserProfile = {
+            nickname: row.nickname?.trim() || cached.nickname || fallbackNick,
+            gender:
+              row.gender === "M" || row.gender === "F" || row.gender === "O"
+                ? row.gender
+                : cached.gender,
+            ntrp: dbNtrp ?? cached.ntrp,
+            careerMonths:
+              typeof row.career_months === "number"
+                ? row.career_months
+                : cached.careerMonths,
+            hand: row.hand === "L" || row.hand === "R" ? row.hand : cached.hand,
+            region:
+              typeof row.region === "string" && row.region.trim()
+                ? row.region.trim()
+                : cached.region,
+            phoneLast4:
+              typeof row.phone_last4 === "string" && row.phone_last4.trim()
+                ? row.phone_last4.trim()
+                : cached.phoneLast4,
+            ntrpOnboarded:
+              Boolean(row.ntrp_onboarded) ||
+              cached.ntrpOnboarded ||
+              dbNtrp != null,
+          };
+          setUserProfile(merged);
+          writeCachedProfile(user.id, merged);
         }
       } catch {
-        // Keep cached region if profiles.region column migration is not applied yet
+        // Keep cached profile if schema migration is pending
       } finally {
         if (active) {
-          setProfileRegionLoaded(true);
+          setProfileLoaded(true);
         }
       }
     })();
@@ -185,17 +267,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [isLiveAuth, loading, user]);
+  }, [displayName, isLiveAuth, loading, user]);
 
-  const updateProfileRegion = useCallback(
-    async (region: string): Promise<{ syncedToDb: boolean }> => {
-      const trimmed = region.trim();
-      setProfileRegion(trimmed);
+  const updateUserProfile = useCallback(
+    async (patch: Partial<UserProfile>): Promise<{ syncedToDb: boolean }> => {
+      const next: UserProfile = {
+        ...userProfile,
+        ...patch,
+        nickname:
+          (patch.nickname !== undefined ? patch.nickname : userProfile.nickname).trim() ||
+          displayName ||
+          "테니스 플레이어",
+        region: (patch.region !== undefined ? patch.region : userProfile.region).trim(),
+        phoneLast4: (
+          patch.phoneLast4 !== undefined ? patch.phoneLast4 : userProfile.phoneLast4
+        ).trim(),
+      };
+      setUserProfile(next);
+
       if (!user) {
         return { syncedToDb: false };
       }
 
-      writeCachedRegion(user.id, trimmed);
+      writeCachedProfile(user.id, next);
       if (!isLiveAuth) {
         return { syncedToDb: false };
       }
@@ -205,36 +299,71 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { syncedToDb: false };
       }
 
+      const coreFields = {
+        nickname: next.nickname,
+        gender: next.gender,
+        ntrp: next.ntrp,
+        career_months: next.careerMonths,
+        hand: next.hand,
+        updated_at: new Date().toISOString(),
+      };
+      const extendedFields = {
+        ...coreFields,
+        region: next.region,
+        phone_last4: next.phoneLast4,
+        ntrp_onboarded: next.ntrpOnboarded,
+      };
+
       try {
-        const { data: updatedRows, error: updateErr } = await supabase
+        let { data: updatedRows, error: updateErr } = await supabase
           .from("profiles")
-          .update({
-            region: trimmed,
-            updated_at: new Date().toISOString(),
-          })
+          .update(extendedFields)
           .eq("id", user.id)
           .select("id");
+
+        let partialFallback = false;
+        if (
+          updateErr &&
+          (updateErr.message.includes("region") ||
+            updateErr.message.includes("phone_last4") ||
+            updateErr.message.includes("ntrp_onboarded"))
+        ) {
+          partialFallback = true;
+          const retry = await supabase
+            .from("profiles")
+            .update(coreFields)
+            .eq("id", user.id)
+            .select("id");
+          updatedRows = retry.data;
+          updateErr = retry.error;
+        }
 
         if (updateErr) {
           return { syncedToDb: false };
         }
 
         if (!updatedRows || updatedRows.length === 0) {
-          const { error: insertErr } = await supabase.from("profiles").insert({
-            id: user.id,
-            nickname: displayName || "테니스 플레이어",
-            region: trimmed,
-          });
+          const insertPayload = partialFallback
+            ? { id: user.id, ...coreFields }
+            : { id: user.id, ...extendedFields };
+          const { error: insertErr } = await supabase
+            .from("profiles")
+            .insert(insertPayload);
           if (insertErr) {
             return { syncedToDb: false };
           }
         }
-        return { syncedToDb: true };
+        return { syncedToDb: !partialFallback };
       } catch {
         return { syncedToDb: false };
       }
     },
-    [displayName, isLiveAuth, user]
+    [displayName, isLiveAuth, user, userProfile]
+  );
+
+  const updateProfileRegion = useCallback(
+    (region: string) => updateUserProfile({ region }),
+    [updateUserProfile]
   );
 
   const value = useMemo(
@@ -244,8 +373,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       avatarUrl,
       loading,
       isLiveAuth,
-      profileRegion,
-      profileRegionLoaded,
+      userProfile,
+      profileLoaded,
+      updateUserProfile,
+      profileRegion: userProfile.region,
+      profileRegionLoaded: profileLoaded,
       updateProfileRegion,
       signOut,
     }),
@@ -255,8 +387,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       avatarUrl,
       loading,
       isLiveAuth,
-      profileRegion,
-      profileRegionLoaded,
+      userProfile,
+      profileLoaded,
+      updateUserProfile,
       updateProfileRegion,
       signOut,
     ]

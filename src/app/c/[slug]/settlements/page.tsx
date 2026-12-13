@@ -2,6 +2,7 @@
 
 import { useParams, useSearchParams } from "next/navigation";
 import {
+  Lock,
   Pencil,
   Plus,
   Settings,
@@ -10,10 +11,12 @@ import {
   Wallet,
 } from "lucide-react";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
 import { CopyButton } from "@/components/ui/copy-button";
 import { formatDuesNotice } from "@/lib/kakao-template";
+import { getGuestParticipationInfo, isClubMemberRole } from "@/lib/privacy";
 import {
   KOREA_REGIONS,
   cn,
@@ -28,6 +31,7 @@ function SettlementsContent() {
   const params = useParams<{ slug: string }>();
   const searchParams = useSearchParams();
   const slug = params.slug;
+  const { user } = useAuth();
   const {
     getClubMode,
     getMyMember,
@@ -144,8 +148,22 @@ function SettlementsContent() {
     membershipDues,
   } = snapshot;
 
+  const canViewMemberDetails = isClubMemberRole(role);
+  const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
+    mode,
+    role,
+    userId: user?.id,
+  });
+  const guestParticipatedSessions =
+    role === "guest"
+      ? sessions.filter((s) => allowedSessionIds.has(s.id))
+      : [];
+
   const selectedSession =
-    sessions.find((s) => s.id === selectedSessionId) ?? sessions[0] ?? null;
+    sessions.find((s) => s.id === selectedSessionId) ??
+    guestParticipatedSessions[0] ??
+    sessions[0] ??
+    null;
 
   const activeMembers = members.filter((m) => m.status === "active");
   const pendingMembers = members.filter((m) => m.status === "pending");
@@ -392,6 +410,30 @@ function SettlementsContent() {
             </div>
           )}
 
+          {/* Guest participated sessions quick-select hint */}
+          {role === "guest" && guestParticipatedSessions.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-sky-950">
+              <span className="font-bold">내 게스트 참여 모임 정산 바로가기</span>
+              <div className="flex flex-wrap gap-1.5">
+                {guestParticipatedSessions.map((gs) => (
+                  <button
+                    key={gs.id}
+                    type="button"
+                    onClick={() => setSelectedSessionId(gs.id)}
+                    className={cn(
+                      "rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
+                      selectedSession?.id === gs.id
+                        ? "bg-sky-700 text-white"
+                        : "bg-white text-sky-900 ring-1 ring-sky-200 hover:bg-sky-100"
+                    )}
+                  >
+                    {gs.title}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Session Selector */}
           {sessions.length > 0 && selectedSession && (
             <section className="rounded-2xl border border-slate-200 bg-white p-3.5">
@@ -430,6 +472,17 @@ function SettlementsContent() {
           )}
 
           {/* Interactive Monthly Membership Dues Board */}
+          {!canViewMemberDetails ? (
+            <section className="rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="flex items-center gap-2 text-slate-800">
+                <Lock className="h-4 w-4 text-slate-500" />
+                <h3 className="text-sm font-bold">정기 회비판</h3>
+              </div>
+              <p className="mt-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+                정기 회비 납부 현황은 클럽 정회원만 열람할 수 있습니다.
+              </p>
+            </section>
+          ) : (
           <section className="rounded-2xl border border-slate-200 bg-white p-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -493,7 +546,7 @@ function SettlementsContent() {
                   <input
                     type="number"
                     min={0}
-                    step={5000}
+                    step={10}
                     value={newPeriodAmount}
                     onChange={(e) => setNewPeriodAmount(Number(e.target.value))}
                     className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
@@ -578,7 +631,18 @@ function SettlementsContent() {
               </>
             )}
           </section>
+          )}
         </div>
+      ) : !canViewMemberDetails ? (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 text-center">
+          <Lock className="mx-auto h-6 w-6 text-slate-400" />
+          <h3 className="mt-2 text-sm font-bold text-slate-900">
+            정회원 전용 회원 · 게스트 관리
+          </h3>
+          <p className="mt-1 text-xs text-slate-500">
+            회원 목록, NTRP, 입금자 정보, 게스트 신청 내역은 클럽 정회원 로그인 후 열람할 수 있습니다.
+          </p>
+        </section>
       ) : (
         <div className="space-y-4">
           {memberFeedback && (

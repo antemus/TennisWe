@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
+import { FirstLoginProfileModal } from "@/components/profile/first-login-profile-modal";
+import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { GuestApplyForm } from "@/components/session/guest-apply-form";
@@ -49,7 +51,8 @@ interface ClubShellProps {
 const ROLE_OPTIONS: { value: DemoRole; label: string }[] = [
   { value: "admin", label: "운영진" },
   { value: "member", label: "정회원" },
-  { value: "guest", label: "비로그인" },
+  { value: "guest", label: "게스트" },
+  { value: "anonymous", label: "비로그인" },
 ];
 
 export function ClubShell({ slug, children }: ClubShellProps) {
@@ -60,6 +63,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     isLiveAuth,
     profileRegion,
     updateProfileRegion,
+    updateUserProfile,
   } = useAuth();
   const {
     role,
@@ -109,7 +113,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   const isPrivateBlocked =
     mode === "live"
       ? Boolean(!snapshot && gateInfo && !gateInfo.isPublic && gateInfo.myStatus !== "active")
-      : Boolean(snapshot && !snapshot.club.isPublic && role === "guest");
+      : Boolean(snapshot && !snapshot.club.isPublic && (role === "anonymous" || role === "guest"));
 
   // When a private club exposes a specific session for guest recruitment, allow viewing/applying via direct session URL
   const [publicGuestSession, setPublicGuestSession] =
@@ -263,6 +267,13 @@ export function ClubShell({ slug, children }: ClubShellProps) {
         careerMonths: editCareerMonths,
         hand: editHand,
       });
+      await updateUserProfile({
+        gender: editGender,
+        ntrp: editNtrp,
+        careerMonths: editCareerMonths,
+        hand: editHand,
+        region: editRegion,
+      });
       await updateProfileRegion(editRegion);
       setShowProfileEdit(false);
       setProfileFeedback(
@@ -279,6 +290,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col bg-slate-50 shadow-xl shadow-slate-200/70">
+      <FirstLoginProfileModal />
       {/* Sticky Top Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 px-4 pt-3 pb-2.5 backdrop-blur-md">
         <div className="flex items-center justify-between gap-2">
@@ -540,6 +552,12 @@ export function ClubShell({ slug, children }: ClubShellProps) {
               </div>
             </div>
             <div>
+              <NtrpGuideHelper
+                currentNtrp={editNtrp}
+                onSelect={(val) => setEditNtrp(val)}
+              />
+            </div>
+            <div>
               <label className="block text-[10px] font-semibold text-slate-600">
                 내 활동 지역 (홈 화면 게스트 모집 모임 필터 기본 적용)
               </label>
@@ -630,6 +648,10 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 className="w-16 rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold"
               />
             </div>
+            <NtrpGuideHelper
+              currentNtrp={joinNtrp}
+              onSelect={(val) => setJoinNtrp(val)}
+            />
             <div>
               <input
                 type="text"
@@ -728,6 +750,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                   sessionId={publicGuestSession.id}
                   feeType={publicGuestSession.feeType}
                   guestFee={publicGuestSession.guestFee}
+                  nextPath={pathname || `/c/${slug}`}
                   onSuccess={() => {
                     void fetchPublicGuestSessionLive(slug, publicGuestSession.id)
                       .then((updated) => {

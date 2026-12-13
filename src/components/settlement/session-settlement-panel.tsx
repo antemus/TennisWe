@@ -5,14 +5,21 @@ import {
   CheckCircle2,
   ClipboardPaste,
   Clock,
+  Lock,
   Sparkles,
   Wallet,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
 import { CopyButton } from "@/components/ui/copy-button";
 import { formatSettlementNotice } from "@/lib/kakao-template";
+import {
+  canViewSessionPrivateData,
+  getGuestParticipationInfo,
+  isClubMemberRole,
+} from "@/lib/privacy";
 import {
   matchBankDepositsFromText,
   type SettlementSplitMode,
@@ -35,12 +42,15 @@ export function SessionSettlementPanel({
   role,
   embedded = false,
 }: SessionSettlementPanelProps) {
+  const { user } = useAuth();
   const {
+    getClubMode,
     upsertSettlement,
     toggleSettlementItemPaid,
     requestSettlementPayment,
     applyDepositMatches,
   } = useDemo();
+  const mode = getClubMode(slug);
 
   const [showCalculator, setShowCalculator] = useState(false);
   const [courtFee, setCourtFee] = useState(64000);
@@ -48,7 +58,7 @@ export function SessionSettlementPanel({
   const [lightFee, setLightFee] = useState(0);
   const [extraFee, setExtraFee] = useState(0);
   const [splitMode, setSplitMode] = useState<SettlementSplitMode>("equal");
-  const [roundingUnit, setRoundingUnit] = useState<100 | 1000>(100);
+  const [roundingUnit, setRoundingUnit] = useState<10 | 100 | 1000>(100);
   const [guestFixedFee, setGuestFixedFee] = useState(0);
   const [bankInfoInput, setBankInfoInput] = useState("");
   const [weights, setWeights] = useState<Record<number, number>>({});
@@ -95,12 +105,15 @@ export function SessionSettlementPanel({
       ? matchBankDepositsFromText(depositText, items, depositorNameByParticipantId)
       : [];
 
-  const presetCfg = session.settlementConfig;
-  const presetCostTotal =
-    (presetCfg?.courtFee ?? 0) +
-    (presetCfg?.ballFee ?? 0) +
-    (presetCfg?.lightFee ?? 0) +
-    (presetCfg?.extraFee ?? 0);
+  const { allowedSessionIds, myGuestParticipantIds } = getGuestParticipationInfo(
+    snapshot,
+    { mode, role, userId: user?.id }
+  );
+  const canViewSettlement = canViewSessionPrivateData(
+    role,
+    session.id,
+    allowedSessionIds
+  );
 
   function openCalculatorForSession() {
     const defaultBank = `${club.bankName} ${club.bankAccount} ${club.bankHolder}`.trim();
@@ -111,9 +124,18 @@ export function SessionSettlementPanel({
       setBallFee(findAmt("볼"));
       setLightFee(findAmt("조명"));
       setExtraFee(findAmt("기타"));
-      setSplitMode(activeSettlement.mode ?? (session.guestFee > 0 ? "guest_fixed" : "equal"));
-      setRoundingUnit(activeSettlement.roundingUnit === 1000 ? 1000 : 100);
+      setSplitMode(
+        activeSettlement.mode ?? (session.guestFee > 0 ? "guest_fixed" : "equal")
+      );
+      setRoundingUnit(
+        activeSettlement.roundingUnit === 10 || activeSettlement.roundingUnit === 1000
+          ? activeSettlement.roundingUnit
+          : 100
+      );
       setBankInfoInput(activeSettlement.bankInfo || defaultBank);
+      setGuestFixedFee(
+        activeSettlement.guestFixedFee ?? session.guestFee ?? 0
+      );
       const nextWeights: Record<number, number> = {};
       items.forEach((it) => {
         nextWeights[it.participantId] = it.weight;
@@ -127,12 +149,53 @@ export function SessionSettlementPanel({
       setLightFee(cfg?.lightFee ?? 0);
       setExtraFee(cfg?.extraFee ?? 0);
       setSplitMode(cfg?.splitMode ?? (session.guestFee > 0 ? "guest_fixed" : "equal"));
-      setRoundingUnit(cfg?.roundingUnit === 1000 ? 1000 : 100);
+      setRoundingUnit(
+        cfg?.roundingUnit === 10 || cfg?.roundingUnit === 1000
+          ? cfg.roundingUnit
+          : 100
+      );
       setBankInfoInput(cfg?.bankInfo || defaultBank);
+      setGuestFixedFee(session.guestFee ?? 0);
       setWeights({});
     }
-    setGuestFixedFee(session.guestFee ?? 0);
     setShowCalculator((prev) => !prev);
+  }
+
+  async function handleRecalculateFromSettlement() {
+    if (!activeSettlement) return;
+    setSettlementFeedback(null);
+    try {
+      const breakdown =
+        activeSettlement.breakdown.length > 0
+          ? activeSettlement.breakdown
+          : [
+              { label: `코트 대관비 (${session.courtCount}면)`, amount: session.courtCount * 32000 },
+            ];
+      const modeVal: SettlementSplitMode =
+        activeSettlement.mode ?? (session.guestFee > 0 ? "guest_fixed" : "equal");
+      const unitVal: 10 | 100 | 1000 =
+        activeSettlement.roundingUnit === 10 || activeSettlement.roundingUnit === 1000
+          ? activeSettlement.roundingUnit
+          : 100;
+      const res = await upsertSettlement(slug, {
+        sessionId: session.id,
+        breakdown,
+        mode: modeVal,
+        roundingUnit: unitVal,
+        roundingMode: "ceil",
+        bankInfo:
+          activeSettlement.bankInfo ||
+          `${club.bankName} ${club.bankAccount} ${club.bankHolder}`.trim(),
+        guestFixedFee: activeSettlement.guestFixedFee ?? session.guestFee ?? 0,
+      });
+      setSettlementFeedback(
+        `✅ ${session.title} 정산(${formatKRW(res.totalAmount)}, ${res.itemCount}명)이 배분되었습니다.`
+      );
+    } catch (err) {
+      setSettlementFeedback(
+        err instanceof Error ? err.message : "정산 배분 중 오류가 발생했습니다."
+      );
+    }
   }
 
   async function handleSaveSettlement(e: FormEvent) {
@@ -160,11 +223,13 @@ export function SessionSettlementPanel({
           bankInfoInput.trim() ||
           `${club.bankName} ${club.bankAccount} ${club.bankHolder}`.trim(),
         participantWeights: weights,
-        guestFixedFee,
+        guestFixedFee: splitMode === "guest_fixed" ? guestFixedFee : 0,
       });
       setShowCalculator(false);
       setSettlementFeedback(
-        `✅ ${session.title} 정산(${formatKRW(res.totalAmount)}, ${res.itemCount}명)이 저장되었습니다.`
+        res.itemCount > 0
+          ? `✅ ${session.title} 정산(${formatKRW(res.totalAmount)}, ${res.itemCount}명)이 저장되었습니다.`
+          : `✅ ${session.title} 정산(${formatKRW(res.totalAmount)})이 저장되었습니다. 확정 참가자가 모이면 1/N 배분됩니다.`
       );
     } catch (err) {
       setSettlementFeedback(
@@ -202,6 +267,22 @@ export function SessionSettlementPanel({
     }
   }
 
+  if (!canViewSettlement) {
+    return (
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex items-center gap-2 text-slate-800">
+          <Lock className="h-4 w-4 text-slate-500" />
+          <h3 className="text-sm font-bold">
+            {embedded ? "모임 비용 · 1/N 정산" : `${session.title} 정산`}
+          </h3>
+        </div>
+        <p className="mt-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+          정산 상세 및 입금 계좌 정보는 클럽 정회원 또는 해당 모임 참여 게스트만 확인할 수 있습니다.
+        </p>
+      </section>
+    );
+  }
+
   return (
     <div className="space-y-3">
       {/* Header Control Bar */}
@@ -214,7 +295,9 @@ export function SessionSettlementPanel({
             </h3>
             <p className="text-[11px] text-slate-500">
               {activeSettlement
-                ? `총 ${formatKRW(activeSettlement.totalAmount)} · 입금 ${paidCount}/${items.length}명`
+                ? items.length > 0
+                  ? `총 ${formatKRW(activeSettlement.totalAmount)} · 입금 ${paidCount}/${items.length}명`
+                  : `예상 총액 ${formatKRW(activeSettlement.totalAmount)} · 배분 대기 (${confirmedForSession.length}명 확정)`
                 : session.feeType === "free"
                   ? "비용 없음(무료) 모임"
                   : `확정 참가자 ${confirmedForSession.length}명 기준`}
@@ -242,28 +325,6 @@ export function SessionSettlementPanel({
       {settlementFeedback && (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-950">
           {settlementFeedback}
-        </div>
-      )}
-
-      {/* Preset Costs Preview Before Settlement Finalization */}
-      {!activeSettlement && !showCalculator && presetCostTotal > 0 && (
-        <div className="rounded-2xl border border-teal-200 bg-teal-50/50 px-3.5 py-2.5 text-xs text-teal-950">
-          <div className="flex items-center justify-between">
-            <span className="font-bold">모임 등록 시 입력된 예상 정산 비용</span>
-            <span className="font-extrabold text-teal-800">
-              총 {formatKRW(presetCostTotal)}
-            </span>
-          </div>
-          <p className="mt-1 text-[11px] text-teal-800">
-            {[
-              (presetCfg?.courtFee ?? 0) > 0 && `코트비 ${formatKRW(presetCfg?.courtFee ?? 0)}`,
-              (presetCfg?.ballFee ?? 0) > 0 && `캔볼비 ${formatKRW(presetCfg?.ballFee ?? 0)}`,
-              (presetCfg?.lightFee ?? 0) > 0 && `조명료 ${formatKRW(presetCfg?.lightFee ?? 0)}`,
-              (presetCfg?.extraFee ?? 0) > 0 && `기타 ${formatKRW(presetCfg?.extraFee ?? 0)}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
         </div>
       )}
 
@@ -407,18 +468,20 @@ export function SessionSettlementPanel({
           </div>
 
           <div className="mt-3 flex flex-col gap-2">
-            <CopyButton
-              text={formatSettlementNotice(
-                club,
-                session,
-                activeSettlement,
-                items
-              )}
-              label="정산·미입금자 안내 카톡 복사"
-              variant="primary"
-              size="md"
-              className="w-full"
-            />
+            {isClubMemberRole(role) && (
+              <CopyButton
+                text={formatSettlementNotice(
+                  club,
+                  session,
+                  activeSettlement,
+                  items
+                )}
+                label="정산·미입금자 안내 카톡 복사"
+                variant="primary"
+                size="md"
+                className="w-full"
+              />
+            )}
 
             {role === "admin" && unpaidItems.length > 0 && (
               <button
@@ -517,13 +580,37 @@ export function SessionSettlementPanel({
               <span className="text-[11px] text-slate-400">
                 {role === "admin"
                   ? "상태 버튼을 눌러 입금 확인"
-                  : role === "member"
+                  : role === "member" || role === "guest"
                     ? "이체 후 입금했어요 클릭"
                     : "읽기 전용"}
               </span>
             </div>
+            {items.length === 0 ? (
+              <div className="mt-2 space-y-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-3 text-center text-xs text-slate-600">
+                <p>
+                  {confirmedForSession.length > 0
+                    ? `확정 참가자 ${confirmedForSession.length}명 기준으로 1/N 배분할 수 있습니다.`
+                    : "확정 참가자가 등록되면 1/N 금액을 배분할 수 있습니다."}
+                </p>
+                {role === "admin" && confirmedForSession.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRecalculateFromSettlement()}
+                    className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-teal-800"
+                  >
+                    <Calculator className="h-3.5 w-3.5" />
+                    확정 인원({confirmedForSession.length}명)으로 1/N 배분 계산
+                  </button>
+                )}
+              </div>
+            ) : (
             <ul className="mt-2 divide-y divide-slate-100">
-              {items.map((item) => (
+              {items.map((item) => {
+                const canRequestPayment =
+                  !item.isPaid &&
+                  (role === "member" ||
+                    (role === "guest" && myGuestParticipantIds.has(item.participantId)));
+                return (
                 <li
                   key={item.id}
                   className="flex items-center justify-between py-2.5 text-xs"
@@ -578,7 +665,7 @@ export function SessionSettlementPanel({
                       >
                         {item.isPaid ? "입금완료" : "미입금"}
                       </button>
-                    ) : role === "member" && !item.isPaid ? (
+                    ) : canRequestPayment ? (
                       <button
                         type="button"
                         disabled={Boolean(item.paymentRequested)}
@@ -618,8 +705,10 @@ export function SessionSettlementPanel({
                     )}
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
+            )}
           </div>
         </section>
       ) : (

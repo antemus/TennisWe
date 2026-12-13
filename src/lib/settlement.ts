@@ -14,7 +14,7 @@ export interface UpsertSettlementInput {
   sessionId: number;
   breakdown: SettlementBreakdownItem[];
   mode: SettlementSplitMode;
-  roundingUnit: 100 | 1000;
+  roundingUnit: 10 | 100 | 1000;
   roundingMode: SettlementRoundingMode;
   bankInfo: string;
   participantWeights?: Record<number, number>;
@@ -53,7 +53,7 @@ export function calculateSettlementShares(
   totalAmount: number,
   options: {
     mode: SettlementSplitMode;
-    roundingUnit: 100 | 1000;
+    roundingUnit: 10 | 100 | 1000;
     roundingMode: SettlementRoundingMode;
     participantWeights?: Record<number, number>;
     guestFixedFee?: number;
@@ -143,14 +143,21 @@ export function upsertSettlementInSnapshot(
     .filter((b) => b.label.length > 0 && b.amount > 0);
 
   const totalAmount = cleanBreakdown.reduce((sum, b) => sum + b.amount, 0);
+  const resolvedGuestFixedFee =
+    input.mode === "guest_fixed"
+      ? Math.max(0, Math.floor(input.guestFixedFee ?? session.guestFee ?? 0))
+      : 0;
 
-  const shares = calculateSettlementShares(confirmed, totalAmount, {
-    mode: input.mode,
-    roundingUnit: input.roundingUnit,
-    roundingMode: input.roundingMode,
-    participantWeights: input.participantWeights,
-    guestFixedFee: input.guestFixedFee ?? session.guestFee,
-  });
+  const shares =
+    confirmed.length > 0
+      ? calculateSettlementShares(confirmed, totalAmount, {
+          mode: input.mode,
+          roundingUnit: input.roundingUnit,
+          roundingMode: input.roundingMode,
+          participantWeights: input.participantWeights,
+          guestFixedFee: resolvedGuestFixedFee,
+        })
+      : [];
 
   const existingSettlement = snapshot.settlements.find(
     (s) => s.sessionId === input.sessionId
@@ -190,9 +197,10 @@ export function upsertSettlementInSnapshot(
     roundingUnit: input.roundingUnit,
     bankInfo:
       input.bankInfo.trim() ||
-      `${snapshot.club.bankName} ${snapshot.club.bankAccount} ${snapshot.club.bankHolder}`,
-    status: computeSettlementStatus(newItems),
+      `${snapshot.club.bankName} ${snapshot.club.bankAccount} ${snapshot.club.bankHolder}`.trim(),
+    status: newItems.length > 0 ? computeSettlementStatus(newItems) : "open",
     mode: input.mode,
+    guestFixedFee: resolvedGuestFixedFee,
   };
 
   const otherSettlements = snapshot.settlements.filter((s) => s.id !== settlementId);
@@ -200,9 +208,16 @@ export function upsertSettlementInSnapshot(
     (i) => i.settlementId !== settlementId
   );
 
+  const syncedSessions = snapshot.sessions.map((s) =>
+    s.id === input.sessionId && s.feeType === "split_n"
+      ? { ...s, guestFee: resolvedGuestFixedFee, settlementConfig: null }
+      : s
+  );
+
   return {
     snapshot: {
       ...snapshot,
+      sessions: syncedSessions,
       settlements: [updatedSettlement, ...otherSettlements],
       settlementItems: [...otherItems, ...newItems],
     },

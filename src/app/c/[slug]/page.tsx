@@ -14,6 +14,7 @@ import { useDemo } from "@/components/providers/demo-provider";
 import { CopyButton } from "@/components/ui/copy-button";
 import { computeMemberRankings } from "@/lib/demo-data";
 import { formatSessionNotice } from "@/lib/kakao-template";
+import { isClubMemberRole, maskDisplayName } from "@/lib/privacy";
 import {
   formatNtrp,
   formatSessionDate,
@@ -29,6 +30,7 @@ export default function ClubHomePage() {
   const role = getEffectiveRole(slug);
 
   const snapshot = resolveSnapshot(slug);
+  const canViewPrivateClub = isClubMemberRole(role);
 
   if (!snapshot) {
     return (
@@ -79,7 +81,7 @@ export default function ClubHomePage() {
             <p className="text-xs leading-relaxed text-slate-600">{club.description}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
               <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
-                초대코드: {club.inviteCode}
+                초대코드: {canViewPrivateClub ? club.inviteCode : "회원 전용"}
               </span>
               {club.region && (
                 <span className="rounded-md bg-teal-50 px-2 py-0.5 font-semibold text-teal-800">
@@ -96,7 +98,12 @@ export default function ClubHomePage() {
                   가입 승인제
                 </span>
               )}
-              <span>총무 계좌: {club.bankName} {club.bankAccount}</span>
+              <span>
+                총무 계좌:{" "}
+                {canViewPrivateClub
+                  ? `${club.bankName} ${club.bankAccount}`
+                  : "정회원 로그인 후 공개"}
+              </span>
             </div>
             {club.nicknameRule && (
               <p className="mt-1.5 text-[11px] font-medium text-teal-800">
@@ -220,13 +227,15 @@ export default function ClubHomePage() {
                 <span>모임 상세 · 명단 보기</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
-              <CopyButton
-                text={formatSessionNotice(club, nextSession, nextParticipants)}
-                label="카톡 공지 복사"
-                size="md"
-                variant="secondary"
-                className="py-2.5 text-xs"
-              />
+              {canViewPrivateClub && (
+                <CopyButton
+                  text={formatSessionNotice(club, nextSession, nextParticipants)}
+                  label="카톡 공지 복사"
+                  size="md"
+                  variant="secondary"
+                  className="py-2.5 text-xs"
+                />
+              )}
             </div>
           </div>
         </section>
@@ -283,6 +292,11 @@ export default function ClubHomePage() {
         </div>
 
         <div className="mt-3 space-y-2">
+          {!canViewPrivateClub && (
+            <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+              비로그인/비회원 열람 중에는 회원 이름과 세부 전적이 마스킹됩니다.
+            </p>
+          )}
           {topThree.map((member) => (
             <div
               key={member.id}
@@ -293,16 +307,25 @@ export default function ClubHomePage() {
                   {member.rank}
                 </span>
                 <div>
-                  <p className="text-sm font-bold text-slate-900">{member.nickname}</p>
+                  <p className="text-sm font-bold text-slate-900">
+                    {canViewPrivateClub
+                      ? member.nickname
+                      : maskDisplayName(member.nickname)}
+                  </p>
                   <p className="text-[11px] text-slate-500">
-                    NTRP {formatNtrp(member.ntrp)} · {member.wins}승 {member.draws}무{" "}
-                    {member.losses}패
+                    {canViewPrivateClub
+                      ? `NTRP ${formatNtrp(member.ntrp)} · ${member.wins}승 ${member.draws}무 ${member.losses}패`
+                      : "NTRP · 전적 비공개"}
                   </p>
                 </div>
               </div>
               <div className="text-right">
-                <p className="text-sm font-bold text-teal-800">{member.eloRating}</p>
-                <p className="text-[11px] text-slate-500">승률 {member.winRate}%</p>
+                <p className="text-sm font-bold text-teal-800">
+                  {canViewPrivateClub ? member.eloRating : "***"}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {canViewPrivateClub ? `승률 ${member.winRate}%` : "회원 공개"}
+                </p>
               </div>
             </div>
           ))}

@@ -851,7 +851,14 @@ export async function submitGuestRequestDb(
   input: SubmitGuestRequestInput
 ): Promise<void> {
   const supabase = getClientOrThrow();
-  const { error } = await supabase.from("guest_requests").insert({
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    throw new Error("로그인 후 게스트 신청이 가능합니다.");
+  }
+
+  const basePayload = {
     club_id: clubId,
     session_id: input.sessionId,
     name: input.name.trim(),
@@ -860,8 +867,23 @@ export async function submitGuestRequestDb(
     career_months: input.careerMonths,
     phone_last4: input.phoneLast4,
     note: input.note,
+  };
+
+  const { error } = await supabase.from("guest_requests").insert({
+    ...basePayload,
+    user_id: user.id,
   });
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    if (error.message.includes("user_id")) {
+      const { error: fallbackErr } = await supabase
+        .from("guest_requests")
+        .insert(basePayload);
+      if (fallbackErr) throw new Error(fallbackErr.message);
+      return;
+    }
+    throw new Error(error.message);
+  }
 }
 
 export async function reviewGuestRequestDb(
@@ -1007,42 +1029,76 @@ export async function upsertSettlementDb(
 ): Promise<void> {
   const supabase = getClientOrThrow();
 
-  const { data: saved, error: sErr } = await supabase
+  const corePayload = {
+    session_id: settlement.sessionId,
+    club_id: settlement.clubId,
+    total_amount: settlement.totalAmount,
+    breakdown_json: settlement.breakdown,
+    rounding_unit: settlement.roundingUnit,
+    bank_info: settlement.bankInfo,
+    status: settlement.status,
+    updated_at: new Date().toISOString(),
+  };
+
+  let { data: saved, error: sErr } = await supabase
     .from("settlements")
     .upsert(
       {
-        session_id: settlement.sessionId,
-        club_id: settlement.clubId,
-        total_amount: settlement.totalAmount,
-        breakdown_json: settlement.breakdown,
-        rounding_unit: settlement.roundingUnit,
-        bank_info: settlement.bankInfo,
-        status: settlement.status,
-        updated_at: new Date().toISOString(),
+        ...corePayload,
+        split_mode: settlement.mode ?? "equal",
+        guest_fixed_fee: settlement.guestFixedFee ?? 0,
       },
       { onConflict: "session_id" }
     )
     .select("id")
     .single();
 
+  if (
+    sErr &&
+    (sErr.message.includes("split_mode") || sErr.message.includes("guest_fixed_fee"))
+  ) {
+    const retry = await supabase
+      .from("settlements")
+      .upsert(corePayload, { onConflict: "session_id" })
+      .select("id")
+      .single();
+    saved = retry.data;
+    sErr = retry.error;
+  }
+
   if (sErr || !saved) {
     throw new Error(sErr?.message ?? "정산 저장에 실패했습니다.");
   }
 
-  const rows = items.map((item) => ({
-    settlement_id: saved.id,
-    participant_id: item.participantId,
-    display_name: item.displayName,
-    weight: item.weight,
-    amount: item.amount,
-    is_paid: item.isPaid,
-    paid_at: item.isPaid ? new Date().toISOString() : null,
-  }));
+  if (items.length > 0) {
+    const rows = items.map((item) => ({
+      settlement_id: saved.id,
+      participant_id: item.participantId,
+      display_name: item.displayName,
+      weight: item.weight,
+      amount: item.amount,
+      is_paid: item.isPaid,
+      paid_at: item.isPaid ? new Date().toISOString() : null,
+    }));
 
-  const { error: iErr } = await supabase
-    .from("settlement_items")
-    .upsert(rows, { onConflict: "settlement_id,participant_id" });
-  if (iErr) throw new Error(iErr.message);
+    const { error: iErr } = await supabase
+      .from("settlement_items")
+      .upsert(rows, { onConflict: "settlement_id,participant_id" });
+    if (iErr) throw new Error(iErr.message);
+  }
+
+  await supabase
+    .from("sessions")
+    .update({
+      guest_fee:
+        settlement.mode === "guest_fixed"
+          ? Math.max(0, Math.floor(settlement.guestFixedFee ?? 0))
+          : 0,
+      settlement_config: {},
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", settlement.sessionId)
+    .eq("fee_type", "split_n");
 }
 
 export async function toggleSettlementItemPaidDb(

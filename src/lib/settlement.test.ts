@@ -165,4 +165,55 @@ describe("settlement engine", () => {
       toggled.membershipDues.find((d) => d.id === created[0].id)?.isPaid
     ).toBe(true);
   });
+
+  it("supports 10-won rounding unit and saving pre-session settlement with zero confirmed participants", () => {
+    const initial = loadFixture();
+    const withEmptySession = {
+      ...initial,
+      sessions: [
+        ...initial.sessions,
+        {
+          ...initial.sessions[0],
+          id: 99,
+          title: "예비 번개",
+          feeType: "split_n" as const,
+          memberFee: 0,
+          guestFee: 12340,
+        },
+      ],
+    };
+
+    const { snapshot: updated, settlement, items } = upsertSettlementInSnapshot(
+      withEmptySession,
+      {
+        sessionId: 99,
+        breakdown: [
+          { label: "코트 대관비 (2면)", amount: 40010 },
+          { label: "캔볼비", amount: 12000 },
+        ],
+        mode: "guest_fixed",
+        roundingUnit: 10,
+        roundingMode: "ceil",
+        bankInfo: "카카오뱅크 3333-01",
+        guestFixedFee: 12340,
+      }
+    );
+
+    expect(settlement.totalAmount).toBe(52010);
+    expect(settlement.roundingUnit).toBe(10);
+    expect(settlement.mode).toBe("guest_fixed");
+    expect(settlement.guestFixedFee).toBe(12340);
+    expect(items).toHaveLength(0);
+    expect(updated.sessions.find((s) => s.id === 99)?.guestFee).toBe(12340);
+
+    const session3Participants = initial.participants.filter(
+      (p) => p.sessionId === 3 && p.status === "confirmed"
+    );
+    const shares = calculateSettlementShares(session3Participants, 80050, {
+      mode: "equal",
+      roundingUnit: 10,
+      roundingMode: "ceil",
+    });
+    expect(shares[0].amount).toBe(10010);
+  });
 });
