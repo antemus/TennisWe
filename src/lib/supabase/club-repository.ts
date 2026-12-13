@@ -1,0 +1,706 @@
+import { ntrpToInitialElo } from "@/lib/elo";
+import type { CreateSessionInput, SubmitGuestRequestInput } from "@/lib/session-engine";
+import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import {
+  mapDbClub,
+  mapDbSnapshot,
+  type DbClubMemberRow,
+  type DbClubRow,
+  type DbGuestRequestRow,
+  type DbMatchRow,
+  type DbMembershipDueRow,
+  type DbSessionParticipantRow,
+  type DbSessionRow,
+  type DbSettlementItemRow,
+  type DbSettlementRow,
+} from "@/lib/supabase/club-mapper";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { slugifyClubName } from "@/lib/utils";
+import type {
+  Club,
+  ClubMember,
+  ClubSnapshot,
+  Gender,
+  GuestRequest,
+  Hand,
+  Match,
+  MatchEloImpact,
+  SessionStatus,
+  Settlement,
+  SettlementItem,
+} from "@/types/domain";
+
+function getClientOrThrow() {
+  if (!isSupabaseConfigured()) {
+    throw new Error("Supabase 환경변수가 설정되지 않았습니다.");
+  }
+  const client = createBrowserSupabaseClient();
+  if (!client) {
+    throw new Error("Supabase 클라이언트를 초기화할 수 없습니다.");
+  }
+  return client;
+}
+
+export async function fetchClubsLive(): Promise<Club[]> {
+  if (!isSupabaseConfigured()) return [];
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from("clubs")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error || !data) return [];
+  return (data as DbClubRow[]).map(mapDbClub);
+}
+
+export async function fetchClubSnapshotLive(
+  slug: string,
+  currentUserId?: string | null
+): Promise<{ snapshot: ClubSnapshot; myMember: ClubMember | null } | null> {
+  if (!isSupabaseConfigured()) return null;
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return null;
+
+  const { data: clubRow, error: clubError } = await supabase
+    .from("clubs")
+    .select("*")
+    .eq("slug", slug)
+    .maybeSingle();
+
+  if (clubError || !clubRow) return null;
+  const club = clubRow as DbClubRow;
+
+  const [membersRes, sessionsRes, duesRes, settlementsRes, guestRes] =
+    await Promise.all([
+      supabase
+        .from("club_members")
+        .select("*")
+        .eq("club_id", club.id)
+        .order("elo_rating", { ascending: false }),
+      supabase
+        .from("sessions")
+        .select("*")
+        .eq("club_id", club.id)
+        .order("starts_at", { ascending: false }),
+      supabase
+        .from("membership_dues")
+        .select("*")
+        .eq("club_id", club.id)
+        .order("period_key", { ascending: false }),
+      supabase
+        .from("settlements")
+        .select("*")
+        .eq("club_id", club.id)
+        .order("id", { ascending: false }),
+      supabase
+        .from("guest_requests")
+        .select("*")
+        .eq("club_id", club.id)
+        .order("created_at", { ascending: false }),
+    ]);
+
+  const sessionRows = (sessionsRes.data ?? []) as DbSessionRow[];
+  const sessionIds = sessionRows.map((s) => s.id);
+
+  let participantRows: DbSessionParticipantRow[] = [];
+  let matchRows: DbMatchRow[] = [];
+
+  if (sessionIds.length > 0) {
+    const [partRes, matchRes] = await Promise.all([
+      supabase
+        .from("session_participants")
+        .select("*")
+        .in("session_id", sessionIds)
+        .order("id", { ascending: true }),
+      supabase
+        .from("matches")
+        .select("*, match_players(participant_id, team, slot)")
+        .in("session_id", sessionIds)
+        .order("round_no", { ascending: true })
+        .order("court_no", { ascending: true }),
+    ]);
+    participantRows = (partRes.data ?? []) as DbSessionParticipantRow[];
+    matchRows = (matchRes.data ?? []) as DbMatchRow[];
+  }
+
+  const settlementRows = (settlementsRes.data ?? []) as DbSettlementRow[];
+  const settlementIds = settlementRows.map((s) => s.id);
+  let settlementItemRows: DbSettlementItemRow[] = [];
+  if (settlementIds.length > 0) {
+    const itemRes = await supabase
+      .from("settlement_items")
+      .select("*")
+      .in("settlement_id", settlementIds)
+      .order("id", { ascending: true });
+    settlementItemRows = (itemRes.data ?? []) as DbSettlementItemRow[];
+  }
+
+  const snapshot = mapDbSnapshot({
+    club,
+    members: (membersRes.data ?? []) as DbClubMemberRow[],
+    sessions: sessionRows,
+    participants: participantRows,
+    guestRequests: (guestRes.data ?? []) as DbGuestRequestRow[],
+    matches: matchRows,
+    settlements: settlementRows,
+    settlementItems: settlementItemRows,
+    membershipDues: (duesRes.data ?? []) as DbMembershipDueRow[],
+  });
+
+  const myMember = currentUserId
+    ? snapshot.members.find(
+        (m) => m.userId === currentUserId && m.status === "active"
+      ) ?? null
+    : null;
+
+  return { snapshot, myMember };
+}
+
+export async function createClubLive(
+  input: {
+    name: string;
+    description: string;
+    bankName?: string;
+    bankAccount?: string;
+    bankHolder?: string;
+  },
+  userId: string,
+  ownerNickname: string
+): Promise<Club> {
+  const supabase = getClientOrThrow();
+  const baseSlug = slugifyClubName(input.name);
+  const uniqueSuffix = Math.random().toString(36).slice(2, 6);
+  const slug = `${baseSlug}-${uniqueSuffix}`;
+  const inviteCode = `${baseSlug.replace(/-/g, "").toUpperCase().slice(0, 4)}-${uniqueSuffix.toUpperCase()}`;
+
+  const { data: clubData, error: clubErr } = await supabase
+    .from("clubs")
+    .insert({
+      slug,
+      name: input.name.trim(),
+      description:
+        input.description.trim() || "오픈채팅방에서 함께 치는 즐거운 테니스 클럽",
+      invite_code: inviteCode,
+      is_public: true,
+      bank_name: input.bankName?.trim() || "카카오뱅크",
+      bank_account: input.bankAccount?.trim() || "",
+      bank_holder: input.bankHolder?.trim() || ownerNickname,
+      created_by: userId,
+    })
+    .select("*")
+    .single();
+
+  if (clubErr || !clubData) {
+    throw new Error(clubErr?.message ?? "클럽 생성에 실패했습니다.");
+  }
+
+  const { error: memberErr } = await supabase.from("club_members").insert({
+    club_id: clubData.id,
+    user_id: userId,
+    nickname: ownerNickname,
+    role: "owner",
+    gender: "O",
+    ntrp: 3.0,
+    career_months: 24,
+    hand: "R",
+    elo_rating: ntrpToInitialElo(3.0),
+    status: "active",
+  });
+
+  if (memberErr) {
+    throw new Error(`클럽 방장 등록 오류: ${memberErr.message}`);
+  }
+
+  return mapDbClub(clubData as DbClubRow);
+}
+
+export async function joinClubLive(
+  clubId: number,
+  userId: string,
+  profile: {
+    nickname: string;
+    gender: Gender;
+    ntrp: number;
+    careerMonths: number;
+    hand: Hand;
+  }
+): Promise<ClubMember> {
+  const supabase = getClientOrThrow();
+
+  const { data, error } = await supabase
+    .from("club_members")
+    .insert({
+      club_id: clubId,
+      user_id: userId,
+      nickname: profile.nickname.trim() || "회원",
+      role: "member",
+      gender: profile.gender,
+      ntrp: profile.ntrp,
+      career_months: Math.max(0, Math.floor(profile.careerMonths)),
+      hand: profile.hand,
+      elo_rating: ntrpToInitialElo(profile.ntrp),
+      status: "active",
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "클럽 가입에 실패했습니다.");
+  }
+
+  const row = data as DbClubMemberRow;
+  return {
+    id: row.id,
+    clubId: row.club_id,
+    userId: row.user_id,
+    nickname: row.nickname,
+    role: row.role,
+    gender: row.gender,
+    ntrp: Number(row.ntrp),
+    careerMonths: row.career_months,
+    hand: row.hand,
+    eloRating: row.elo_rating,
+    status: row.status,
+    wins: 0,
+    draws: 0,
+    losses: 0,
+    attendanceCount: 0,
+  };
+}
+
+export async function createSessionDb(
+  clubId: number,
+  input: CreateSessionInput,
+  userId?: string | null
+): Promise<number> {
+  const supabase = getClientOrThrow();
+  const { data, error } = await supabase
+    .from("sessions")
+    .insert({
+      club_id: clubId,
+      type: input.type,
+      title: input.title.trim(),
+      starts_at: input.startsAt,
+      ends_at: input.endsAt,
+      location: input.location.trim(),
+      court_info: input.courtInfo.trim(),
+      court_count: input.courtCount,
+      capacity: input.capacity,
+      min_ntrp: input.minNtrp ?? null,
+      max_ntrp: input.maxNtrp ?? null,
+      member_fee: input.memberFee,
+      guest_fee: input.guestFee,
+      notice: input.notice ?? "",
+      status: "open",
+      created_by: userId ?? null,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "모임 생성에 실패했습니다.");
+  }
+  return data.id as number;
+}
+
+export async function updateSessionStatusDb(
+  sessionId: number,
+  status: SessionStatus
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error } = await supabase
+    .from("sessions")
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq("id", sessionId);
+  if (error) throw new Error(error.message);
+}
+
+export async function joinSessionDb(
+  sessionId: number
+): Promise<{ status: "confirmed" | "waitlisted"; waitlistOrder: number | null }> {
+  const supabase = getClientOrThrow();
+  const { data, error } = await supabase.rpc("join_session", {
+    p_session_id: sessionId,
+  });
+  if (error || !data) {
+    throw new Error(error?.message ?? "모임 참석 신청에 실패했습니다.");
+  }
+  const row = data as DbSessionParticipantRow;
+  return {
+    status: row.status === "waitlisted" ? "waitlisted" : "confirmed",
+    waitlistOrder: row.waitlist_order,
+  };
+}
+
+export async function cancelSelfSessionDb(
+  sessionId: number
+): Promise<{ promotedDisplayName: string | null }> {
+  const supabase = getClientOrThrow();
+  const { data, error } = await supabase.rpc("cancel_session", {
+    p_session_id: sessionId,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  const result = (data ?? {}) as { promoted_display_name?: string | null };
+  return { promotedDisplayName: result.promoted_display_name ?? null };
+}
+
+export async function adminCancelParticipantDb(
+  sessionId: number,
+  participantId: number
+): Promise<{ promotedDisplayName: string | null }> {
+  const supabase = getClientOrThrow();
+
+  const { data: target, error: tErr } = await supabase
+    .from("session_participants")
+    .select("*")
+    .eq("id", participantId)
+    .eq("session_id", sessionId)
+    .single();
+
+  if (tErr || !target) {
+    throw new Error(tErr?.message ?? "참가자를 찾을 수 없습니다.");
+  }
+
+  const wasConfirmed = target.status === "confirmed";
+  const { error: uErr } = await supabase
+    .from("session_participants")
+    .update({
+      status: "canceled",
+      waitlist_order: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", participantId);
+
+  if (uErr) throw new Error(uErr.message);
+
+  let promotedDisplayName: string | null = null;
+  if (wasConfirmed) {
+    const { data: waitlisted } = await supabase
+      .from("session_participants")
+      .select("*")
+      .eq("session_id", sessionId)
+      .eq("status", "waitlisted")
+      .order("waitlist_order", { ascending: true })
+      .order("joined_at", { ascending: true })
+      .limit(1);
+
+    const first = waitlisted?.[0] as DbSessionParticipantRow | undefined;
+    if (first) {
+      const { error: pErr } = await supabase
+        .from("session_participants")
+        .update({
+          status: "confirmed",
+          waitlist_order: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", first.id);
+      if (pErr) throw new Error(pErr.message);
+      promotedDisplayName = first.display_name;
+    }
+  }
+
+  return { promotedDisplayName };
+}
+
+export async function submitGuestRequestDb(
+  clubId: number,
+  input: SubmitGuestRequestInput
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error } = await supabase.from("guest_requests").insert({
+    club_id: clubId,
+    session_id: input.sessionId,
+    name: input.name.trim(),
+    gender: input.gender,
+    ntrp: input.ntrp,
+    career_months: input.careerMonths,
+    phone_last4: input.phoneLast4,
+    note: input.note,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function reviewGuestRequestDb(
+  request: GuestRequest,
+  decision: "approved" | "rejected",
+  capacity: number,
+  confirmedCount: number,
+  reviewerId?: string | null
+): Promise<{ addedStatus: "confirmed" | "waitlisted" | null; waitlistOrder: number | null }> {
+  const supabase = getClientOrThrow();
+
+  const { error: revErr } = await supabase
+    .from("guest_requests")
+    .update({
+      status: decision,
+      reviewed_by: reviewerId ?? null,
+      reviewed_at: new Date().toISOString(),
+    })
+    .eq("id", request.id);
+
+  if (revErr) throw new Error(revErr.message);
+  if (decision === "rejected") {
+    return { addedStatus: null, waitlistOrder: null };
+  }
+
+  const status = confirmedCount < capacity ? "confirmed" : "waitlisted";
+  let waitlistOrder: number | null = null;
+  if (status === "waitlisted") {
+    const { data: existingWait } = await supabase
+      .from("session_participants")
+      .select("waitlist_order")
+      .eq("session_id", request.sessionId)
+      .eq("status", "waitlisted")
+      .order("waitlist_order", { ascending: false })
+      .limit(1);
+    const maxOrder = (existingWait?.[0]?.waitlist_order as number | null | undefined) ?? 0;
+    waitlistOrder = maxOrder + 1;
+  }
+
+  const { error: partErr } = await supabase.from("session_participants").insert({
+    session_id: request.sessionId,
+    guest_request_id: request.id,
+    display_name: `${request.name}(게스트)`,
+    gender: request.gender,
+    ntrp: request.ntrp,
+    status,
+    waitlist_order: waitlistOrder,
+  });
+
+  if (partErr) throw new Error(partErr.message);
+  return { addedStatus: status, waitlistOrder };
+}
+
+export async function replaceBracketDb(
+  sessionId: number,
+  matches: Match[]
+): Promise<void> {
+  const supabase = getClientOrThrow();
+
+  const { error: delErr } = await supabase
+    .from("matches")
+    .delete()
+    .eq("session_id", sessionId);
+  if (delErr) {
+    throw new Error(
+      `대진표 초기화 오류(${delErr.message}). 202612130002_live_policies.sql 적용 여부를 확인하세요.`
+    );
+  }
+
+  for (const match of matches) {
+    const { data: inserted, error: mErr } = await supabase
+      .from("matches")
+      .insert({
+        session_id: sessionId,
+        round_no: match.roundNo,
+        court_no: match.courtNo,
+        format: match.format,
+        status: match.status,
+      })
+      .select("id")
+      .single();
+
+    if (mErr || !inserted) {
+      throw new Error(mErr?.message ?? "경기 저장에 실패했습니다.");
+    }
+
+    const playerRows = match.players.map((p) => ({
+      match_id: inserted.id,
+      participant_id: p.participantId,
+      team: p.team,
+      slot: p.slot,
+    }));
+
+    const { error: pErr } = await supabase.from("match_players").insert(playerRows);
+    if (pErr) throw new Error(pErr.message);
+  }
+}
+
+export async function recordMatchScoreDb(
+  clubId: number,
+  matchId: number,
+  teamAScore: number,
+  teamBScore: number,
+  updatedMembers: ClubMember[],
+  eloImpacts: MatchEloImpact[]
+): Promise<void> {
+  const supabase = getClientOrThrow();
+
+  const { error: mErr } = await supabase
+    .from("matches")
+    .update({
+      team_a_score: teamAScore,
+      team_b_score: teamBScore,
+      status: "completed",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", matchId);
+
+  if (mErr) throw new Error(mErr.message);
+
+  for (const imp of eloImpacts) {
+    const member = updatedMembers.find((m) => m.id === imp.memberId);
+    if (!member) continue;
+    await supabase
+      .from("club_members")
+      .update({ elo_rating: member.eloRating })
+      .eq("id", member.id);
+
+    await supabase.from("rating_history").insert({
+      club_id: clubId,
+      member_id: member.id,
+      match_id: matchId,
+      elo_before: member.eloRating - imp.delta,
+      elo_after: member.eloRating,
+      delta: imp.delta,
+    });
+  }
+}
+
+export async function upsertSettlementDb(
+  settlement: Settlement,
+  items: SettlementItem[]
+): Promise<void> {
+  const supabase = getClientOrThrow();
+
+  const { data: saved, error: sErr } = await supabase
+    .from("settlements")
+    .upsert(
+      {
+        session_id: settlement.sessionId,
+        club_id: settlement.clubId,
+        total_amount: settlement.totalAmount,
+        breakdown_json: settlement.breakdown,
+        rounding_unit: settlement.roundingUnit,
+        bank_info: settlement.bankInfo,
+        status: settlement.status,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "session_id" }
+    )
+    .select("id")
+    .single();
+
+  if (sErr || !saved) {
+    throw new Error(sErr?.message ?? "정산 저장에 실패했습니다.");
+  }
+
+  const rows = items.map((item) => ({
+    settlement_id: saved.id,
+    participant_id: item.participantId,
+    display_name: item.displayName,
+    weight: item.weight,
+    amount: item.amount,
+    is_paid: item.isPaid,
+    paid_at: item.isPaid ? new Date().toISOString() : null,
+  }));
+
+  const { error: iErr } = await supabase
+    .from("settlement_items")
+    .upsert(rows, { onConflict: "settlement_id,participant_id" });
+  if (iErr) throw new Error(iErr.message);
+}
+
+export async function toggleSettlementItemPaidDb(
+  settlementId: number,
+  itemId: number,
+  nextPaid: boolean,
+  allPaidAfter: boolean
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error } = await supabase
+    .from("settlement_items")
+    .update({
+      is_paid: nextPaid,
+      payment_requested: nextPaid ? false : undefined,
+      paid_at: nextPaid ? new Date().toISOString() : null,
+    })
+    .eq("id", itemId);
+  if (error) throw new Error(error.message);
+
+  await supabase
+    .from("settlements")
+    .update({
+      status: allPaidAfter ? "settled" : "open",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", settlementId);
+}
+
+export async function requestSettlementPaymentDb(itemId: number): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error } = await supabase.rpc("request_settlement_payment", {
+    p_item_id: itemId,
+  });
+  if (error) {
+    throw new Error(
+      `입금 확인 요청 오류(${error.message}). 202612130002_live_policies.sql 적용 여부를 확인하세요.`
+    );
+  }
+}
+
+export async function applyDepositMatchesDb(
+  settlementId: number,
+  itemIds: number[],
+  allPaidAfter: boolean
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error } = await supabase
+    .from("settlement_items")
+    .update({
+      is_paid: true,
+      payment_requested: false,
+      paid_at: new Date().toISOString(),
+    })
+    .in("id", itemIds);
+  if (error) throw new Error(error.message);
+
+  await supabase
+    .from("settlements")
+    .update({
+      status: allPaidAfter ? "settled" : "open",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", settlementId);
+}
+
+export async function createMembershipDuesPeriodDb(
+  clubId: number,
+  periodKey: string,
+  members: ClubMember[],
+  amount: number
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const activeMembers = members.filter((m) => m.status === "active");
+  if (activeMembers.length === 0) return;
+
+  const rows = activeMembers.map((m) => ({
+    club_id: clubId,
+    period_key: periodKey.trim(),
+    member_id: m.id,
+    amount: Math.floor(amount),
+    is_paid: false,
+  }));
+
+  const { error } = await supabase.from("membership_dues").insert(rows);
+  if (error) throw new Error(error.message);
+}
+
+export async function toggleMembershipDueDb(
+  dueId: number,
+  nextPaid: boolean
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error } = await supabase
+    .from("membership_dues")
+    .update({
+      is_paid: nextPaid,
+      paid_at: nextPaid ? new Date().toISOString() : null,
+    })
+    .eq("id", dueId);
+  if (error) throw new Error(error.message);
+}

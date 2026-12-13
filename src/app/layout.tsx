@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
+import { AuthProvider } from "@/components/providers/auth-provider";
 import { DemoProvider } from "@/components/providers/demo-provider";
 import { siteConfig } from "@/config/site";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(siteConfig.siteUrl),
   title: {
     default: `${siteConfig.name} | ${siteConfig.tagline}`,
     template: `%s | ${siteConfig.name}`,
@@ -44,7 +46,9 @@ export default function RootLayout({
   return (
     <html lang="ko">
       <body className="font-sans antialiased">
-        <DemoProvider>{children}</DemoProvider>
+        <AuthProvider>
+          <DemoProvider>{children}</DemoProvider>
+        </AuthProvider>
       </body>
     </html>
   );

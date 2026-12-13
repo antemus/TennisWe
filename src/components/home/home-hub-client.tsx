@@ -3,18 +3,21 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowRight,
   CalendarCheck2,
   CheckCircle2,
   Database,
   Plus,
+  RefreshCw,
   Sparkles,
   Trophy,
   Users,
   Wallet,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
+import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { siteConfig } from "@/config/site";
 
@@ -47,33 +50,65 @@ const FEATURES = [
 
 export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const router = useRouter();
-  const { customClubs, createDemoClub } = useDemo();
+  const { user } = useAuth();
+  const { customClubs, liveClubs, refreshLiveClubs, createClub } = useDemo();
 
   const [showCreate, setShowCreate] = useState(false);
   const [clubName, setClubName] = useState("");
   const [clubDesc, setClubDesc] = useState("");
   const [bankAccount, setBankAccount] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [inviteInput, setInviteInput] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
 
-  function handleCreateSubmit(e: FormEvent) {
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const err = params.get("auth_error");
+    if (err) {
+      setAuthError(err);
+    }
+    if (params.get("create") === "1") {
+      setShowCreate(true);
+    }
+  }, []);
+
+  async function handleCreateSubmit(e: FormEvent) {
     e.preventDefault();
     if (!clubName.trim()) return;
-    const created = createDemoClub({
-      name: clubName,
-      description: clubDesc,
-      bankAccount,
-    });
-    setClubName("");
-    setClubDesc("");
-    setBankAccount("");
-    setShowCreate(false);
-    router.push(`/c/${created.slug}`);
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const { club } = await createClub({
+        name: clubName,
+        description: clubDesc,
+        bankAccount,
+      });
+      setClubName("");
+      setClubDesc("");
+      setBankAccount("");
+      setShowCreate(false);
+      router.push(`/c/${club.slug}`);
+    } catch (err) {
+      setCreateError(
+        err instanceof Error ? err.message : "클럽 생성 중 오류가 발생했습니다."
+      );
+    } finally {
+      setCreating(false);
+    }
   }
 
   function handleInviteGo(e: FormEvent) {
     e.preventDefault();
     const code = inviteInput.trim().toLowerCase();
     if (!code) return;
+    const matchedLive = liveClubs.find(
+      (c) => c.slug.toLowerCase() === code || c.inviteCode.toLowerCase() === code
+    );
+    if (matchedLive) {
+      router.push(`/c/${matchedLive.slug}`);
+      return;
+    }
     if (code === "gn-rally" || code === "gangnam-rally") {
       router.push("/c/gangnam-rally");
       return;
@@ -136,67 +171,164 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
       </section>
 
       <div className="space-y-5 px-4 py-5">
-        {/* Create Club Form */}
-        {showCreate && (
-          <form
-            onSubmit={handleCreateSubmit}
-            className="rounded-2xl border border-teal-200 bg-white p-4 shadow-xs"
-          >
-            <h2 className="text-sm font-bold text-slate-900">새 클럽 생성 (데모 즉시 저장)</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              만든 클럽은 브라우저에 저장되며 바로 5개 탭 UI로 이동합니다.
-            </p>
-            <div className="mt-3 space-y-2.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  클럽 / 오픈채팅방 이름 *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={clubName}
-                  onChange={(e) => setClubName(e.target.value)}
-                  placeholder="예: 서초 주말 랠리방"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">한 줄 소개</label>
-                <input
-                  type="text"
-                  value={clubDesc}
-                  onChange={(e) => setClubDesc(e.target.value)}
-                  placeholder="예: NTRP 2.5~3.5 매주 토요일 오전 복식"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  총무 정산 계좌 (선택)
-                </label>
-                <input
-                  type="text"
-                  value={bankAccount}
-                  onChange={(e) => setBankAccount(e.target.value)}
-                  placeholder="예: 3333-01-1234567"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
-                />
-              </div>
-              <button
-                type="submit"
-                className="w-full rounded-xl bg-teal-700 py-2.5 text-sm font-bold text-white transition hover:bg-teal-800"
-              >
-                클럽 만들고 입장하기
-              </button>
+        {authError && (
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900">
+            <div className="flex items-center gap-1.5 font-bold">
+              <AlertTriangle className="h-4 w-4 text-rose-600" />
+              <span>카카오 로그인 확인 필요</span>
             </div>
-          </form>
+            <p className="mt-1 leading-relaxed text-rose-800">{authError}</p>
+            <p className="mt-1 text-[11px] text-rose-700">
+              • KOE205(이메일 동의) 오류 시: 카카오 디벨로퍼스에서{" "}
+              <strong>개인 개발자 비즈 앱 전환</strong> 후 이메일 동의항목을 활성화하세요.
+              <br />• KOE006(Redirect URI) 오류 시: Supabase Callback URL 등록을 확인하세요.
+            </p>
+          </div>
         )}
 
-        {/* My Custom Clubs (if created) */}
+        {/* Create Club Form (gated behind Kakao login when Supabase is configured) */}
+        {showCreate &&
+          (supabaseConfigured && !user ? (
+            <section className="space-y-3 rounded-2xl border border-amber-200 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-slate-900">
+                  새 클럽 · 오픈채팅방 만들기
+                </h2>
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  로그인 필요
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed text-slate-600">
+                실서비스 DB에 저장해 오픈채팅방 멤버들과 초대 링크로 공유하려면 먼저{" "}
+                <strong>카카오 로그인</strong>이 필요합니다. 로그인 후 방장 권한으로 바로 클럽을
+                만들 수 있습니다.
+              </p>
+              <KakaoLoginButton nextPath="/?create=1" />
+            </section>
+          ) : (
+            <form
+              onSubmit={handleCreateSubmit}
+              className="rounded-2xl border border-teal-200 bg-white p-4 shadow-xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-slate-900">새 클럽 생성</h2>
+                <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                  {supabaseConfigured ? "Supabase 실DB 저장" : "브라우저 로컬 저장"}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {supabaseConfigured
+                  ? "카카오 로그인 계정으로 Supabase 실DB에 클럽을 생성하고 방장으로 입장합니다."
+                  : "로컬 데모 환경에서 브라우저 저장소로 새 클럽을 생성합니다."}
+              </p>
+              <div className="mt-3 space-y-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    클럽 / 오픈채팅방 이름 *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={clubName}
+                    onChange={(e) => setClubName(e.target.value)}
+                    placeholder="예: 서초 주말 랠리방"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">한 줄 소개</label>
+                  <input
+                    type="text"
+                    value={clubDesc}
+                    onChange={(e) => setClubDesc(e.target.value)}
+                    placeholder="예: NTRP 2.5~3.5 매주 토요일 오전 복식"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    총무 정산 계좌 (선택)
+                  </label>
+                  <input
+                    type="text"
+                    value={bankAccount}
+                    onChange={(e) => setBankAccount(e.target.value)}
+                    placeholder="예: 3333-01-1234567"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+                  />
+                </div>
+                {createError && (
+                  <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                    {createError}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="w-full rounded-xl bg-teal-700 py-2.5 text-sm font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
+                >
+                  {creating ? "클럽 생성 중..." : "클럽 만들고 입장하기"}
+                </button>
+              </div>
+            </form>
+          ))}
+
+        {/* Live Supabase Clubs */}
+        {supabaseConfigured && (
+          <section className="rounded-2xl border border-emerald-200 bg-white p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-emerald-800 uppercase">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                Supabase 실DB 클럽 ({liveClubs.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => void refreshLiveClubs()}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              >
+                <RefreshCw className="h-3 w-3" />
+                새로고침
+              </button>
+            </div>
+            {liveClubs.length === 0 ? (
+              <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                아직 Supabase에 등록된 클럽이 없습니다. 위{" "}
+                <strong>새 클럽 / 오픈채팅방 만들기</strong>로 첫 클럽을 만들어 보세요!
+              </p>
+            ) : (
+              <div className="mt-2.5 space-y-2">
+                {liveClubs.map((club) => (
+                  <Link
+                    key={club.id}
+                    href={`/c/${club.slug}`}
+                    className="flex items-center justify-between rounded-xl border border-emerald-100 bg-emerald-50/40 px-3.5 py-2.5 transition hover:border-emerald-300 hover:bg-emerald-50"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-sm font-bold text-slate-900">
+                          {club.name}
+                        </p>
+                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                          LIVE DB
+                        </span>
+                      </div>
+                      <p className="truncate text-xs text-slate-500">
+                        초대코드 {club.inviteCode} · /c/{club.slug}
+                      </p>
+                    </div>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-emerald-700" />
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* My Custom Clubs (if created in local demo) */}
         {customClubs.length > 0 && (
           <section className="rounded-2xl border border-slate-200 bg-white p-4">
             <h2 className="text-xs font-bold tracking-wide text-slate-500 uppercase">
-              내가 만든 클럽
+              로컬 데모 클럽
             </h2>
             <div className="mt-2.5 space-y-2">
               {customClubs.map((club) => (

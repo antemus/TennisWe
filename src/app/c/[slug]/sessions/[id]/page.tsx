@@ -21,11 +21,6 @@ import { useDemo } from "@/components/providers/demo-provider";
 import { CopyButton } from "@/components/ui/copy-button";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
-  cancelSessionLive,
-  joinSessionLive,
-  submitGuestRequestLive,
-} from "@/lib/supabase/session-actions";
-import {
   cn,
   formatCareer,
   formatGenderLabel,
@@ -48,7 +43,9 @@ export default function SessionDetailPage() {
   const slug = params.slug;
   const sessionId = Number(params.id);
   const {
-    role,
+    getEffectiveRole,
+    getClubMode,
+    getMyMember,
     activeMemberId,
     setActiveMemberId,
     resolveSnapshot,
@@ -58,6 +55,9 @@ export default function SessionDetailPage() {
     submitGuestRequest,
     reviewGuestRequest,
   } = useDemo();
+  const role = getEffectiveRole(slug);
+  const mode = getClubMode(slug);
+  const myMember = getMyMember(slug);
 
   const [showNoticeText, setShowNoticeText] = useState(false);
   const [showGuestForm, setShowGuestForm] = useState(false);
@@ -95,7 +95,9 @@ export default function SessionDetailPage() {
   const { club, members, participants, guestRequests } = snapshot;
   const activeMembers = members.filter((m) => m.status === "active");
   const selectedMember =
-    activeMembers.find((m) => m.id === activeMemberId) ?? activeMembers[0] ?? null;
+    mode === "live"
+      ? myMember
+      : activeMembers.find((m) => m.id === activeMemberId) ?? activeMembers[0] ?? null;
 
   const sessionParticipants = participants.filter((p) => p.sessionId === session.id);
   const confirmed = sessionParticipants.filter((p) => p.status === "confirmed");
@@ -118,11 +120,10 @@ export default function SessionDetailPage() {
   const isFull = confirmed.length >= session.capacity;
   const noticeText = formatSessionNotice(club, session, sessionParticipants);
 
-  function handleJoin() {
+  async function handleJoin() {
     if (!selectedMember || !session) return;
     try {
-      const res = joinSession(slug, session.id, selectedMember.id);
-      void joinSessionLive(session.id);
+      const res = await joinSession(slug, session.id, selectedMember.id);
       if (res.outcome === "confirmed") {
         setFeedback({
           type: "info",
@@ -131,7 +132,7 @@ export default function SessionDetailPage() {
       } else if (res.outcome === "waitlisted") {
         setFeedback({
           type: "info",
-          text: `정원이 마감되어 ${selectedMember.nickname} 님이 대기 ${res.participant.waitlistOrder}번으로 등록되었습니다.`,
+          text: `정원이 마감되어 ${selectedMember.nickname} 님이 대기 ${res.waitlistOrder ?? ""}번으로 등록되었습니다.`,
         });
       } else {
         setFeedback({
@@ -147,20 +148,19 @@ export default function SessionDetailPage() {
     }
   }
 
-  function handleCancelParticipant(participantId: number) {
+  async function handleCancelParticipant(participantId: number, isSelf = false) {
     if (!session) return;
     try {
-      const res = cancelParticipation(slug, session.id, participantId);
-      void cancelSessionLive(session.id);
-      if (res.promoted) {
+      const res = await cancelParticipation(slug, session.id, participantId, isSelf);
+      if (res.promotedName) {
         setFeedback({
           type: "promoted",
-          text: `🎉 ${res.canceled.displayName} 님 취소로 ${res.promoted.displayName} 님이 대기 1순위에서 자동 확정되었습니다!`,
+          text: `🎉 ${res.canceledName} 님 취소로 ${res.promotedName} 님이 대기 1순위에서 자동 확정되었습니다!`,
         });
       } else {
         setFeedback({
           type: "info",
-          text: `${res.canceled.displayName} 님의 신청이 취소되었습니다.`,
+          text: `${res.canceledName} 님의 신청이 취소되었습니다.`,
         });
       }
     } catch (err) {
@@ -171,7 +171,7 @@ export default function SessionDetailPage() {
     }
   }
 
-  function handleGuestSubmit(e: FormEvent) {
+  async function handleGuestSubmit(e: FormEvent) {
     e.preventDefault();
     if (!session) return;
     try {
@@ -184,8 +184,7 @@ export default function SessionDetailPage() {
         phoneLast4: guestPhoneLast4,
         note: guestNote,
       };
-      submitGuestRequest(slug, input);
-      void submitGuestRequestLive(club.id, input);
+      await submitGuestRequest(slug, input);
       setGuestName("");
       setGuestPhoneLast4("");
       setGuestNote("");
@@ -202,23 +201,23 @@ export default function SessionDetailPage() {
     }
   }
 
-  function handleGuestReview(requestId: number, decision: "approved" | "rejected") {
+  async function handleGuestReview(requestId: number, decision: "approved" | "rejected") {
     try {
-      const res = reviewGuestRequest(slug, requestId, decision);
+      const res = await reviewGuestRequest(slug, requestId, decision);
       if (decision === "rejected") {
         setFeedback({
           type: "info",
-          text: `${res.request.name} 님의 게스트 신청을 거절했습니다.`,
+          text: `${res.requestName} 님의 게스트 신청을 거절했습니다.`,
         });
-      } else if (res.addedParticipant?.status === "confirmed") {
+      } else if (res.addedStatus === "confirmed") {
         setFeedback({
           type: "promoted",
-          text: `✅ ${res.request.name} 님을 게스트 참석 확정으로 승인했습니다.`,
+          text: `✅ ${res.requestName} 님을 게스트 참석 확정으로 승인했습니다.`,
         });
       } else {
         setFeedback({
           type: "info",
-          text: `⏳ 정원이 차서 ${res.request.name} 님을 게스트 대기 ${res.addedParticipant?.waitlistOrder ?? ""}번으로 승인했습니다.`,
+          text: `⏳ 정원이 차서 ${res.requestName} 님을 게스트 대기 ${res.waitlistOrder ?? ""}번으로 승인했습니다.`,
         });
       }
     } catch (err) {
@@ -309,7 +308,7 @@ export default function SessionDetailPage() {
                 <button
                   key={btn.value}
                   type="button"
-                  onClick={() => updateSessionStatus(slug, session.id, btn.value)}
+                  onClick={() => void updateSessionStatus(slug, session.id, btn.value)}
                   className={cn(
                     "rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
                     session.status === btn.value
@@ -387,21 +386,27 @@ export default function SessionDetailPage() {
               <Sparkles className="h-4 w-4 text-teal-700" />
               <span>참석 · 대기 신청</span>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] text-slate-500">테스트 회원:</span>
-              <select
-                aria-label="테스트 회원 선택"
-                value={selectedMember.id}
-                onChange={(e) => setActiveMemberId(Number(e.target.value))}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600"
-              >
-                {activeMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.nickname} ({formatNtrp(m.ntrp)})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {mode === "live" ? (
+              <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                {selectedMember.nickname} ({formatNtrp(selectedMember.ntrp)})
+              </span>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-slate-500">테스트 회원:</span>
+                <select
+                  aria-label="테스트 회원 선택"
+                  value={selectedMember.id}
+                  onChange={(e) => setActiveMemberId(Number(e.target.value))}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600"
+                >
+                  {activeMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.nickname} ({formatNtrp(m.ntrp)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           <div className="mt-3 flex items-center justify-between gap-3">
@@ -428,7 +433,7 @@ export default function SessionDetailPage() {
             {myParticipation ? (
               <button
                 type="button"
-                onClick={() => handleCancelParticipant(myParticipation.id)}
+                onClick={() => void handleCancelParticipant(myParticipation.id, true)}
                 className="shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
               >
                 {myParticipation.status === "confirmed" ? "참석 취소" : "대기 취소"}
@@ -437,7 +442,7 @@ export default function SessionDetailPage() {
               <button
                 type="button"
                 disabled={session.status !== "open"}
-                onClick={handleJoin}
+                onClick={() => void handleJoin()}
                 className={cn(
                   "shrink-0 rounded-xl px-4 py-2 text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-50",
                   isFull ? "bg-amber-600 hover:bg-amber-700" : "bg-teal-700 hover:bg-teal-800"

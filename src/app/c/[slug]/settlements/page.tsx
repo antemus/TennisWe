@@ -21,11 +21,6 @@ import {
   type SettlementSplitMode,
 } from "@/lib/settlement";
 import {
-  toggleMembershipDueLive,
-  toggleSettlementItemPaidLive,
-  upsertSettlementLive,
-} from "@/lib/supabase/settlement-actions";
-import {
   cn,
   formatCareer,
   formatGenderLabel,
@@ -39,7 +34,7 @@ function SettlementsContent() {
   const searchParams = useSearchParams();
   const slug = params.slug;
   const {
-    role,
+    getEffectiveRole,
     resolveSnapshot,
     reviewGuestRequest,
     upsertSettlement,
@@ -49,6 +44,7 @@ function SettlementsContent() {
     toggleMembershipDue,
     createMembershipDuesPeriod,
   } = useDemo();
+  const role = getEffectiveRole(slug);
 
   const initialTab = searchParams.get("tab") === "members" ? "members" : "settlements";
   const [activeTab, setActiveTab] = useState<"settlements" | "members">(initialTab);
@@ -183,7 +179,7 @@ function SettlementsContent() {
     setShowCalculator((prev) => !prev);
   }
 
-  function handleSaveSettlement(e: FormEvent) {
+  async function handleSaveSettlement(e: FormEvent) {
     e.preventDefault();
     if (!selectedSession) return;
     setSettlementFeedback(null);
@@ -199,7 +195,7 @@ function SettlementsContent() {
         throw new Error("최소 1개 이상의 비용 항목을 입력해 주세요.");
       }
 
-      const res = upsertSettlement(slug, {
+      const res = await upsertSettlement(slug, {
         sessionId: selectedSession.id,
         breakdown,
         mode: splitMode,
@@ -209,10 +205,9 @@ function SettlementsContent() {
         participantWeights: weights,
         guestFixedFee,
       });
-      void upsertSettlementLive(res.settlement, res.items);
       setShowCalculator(false);
       setSettlementFeedback(
-        `✅ ${selectedSession.title} 정산(${formatKRW(res.settlement.totalAmount)}, ${res.items.length}명)이 저장되었습니다.`
+        `✅ ${selectedSession.title} 정산(${formatKRW(res.totalAmount)}, ${res.itemCount}명)이 저장되었습니다.`
       );
     } catch (err) {
       setSettlementFeedback(
@@ -221,34 +216,44 @@ function SettlementsContent() {
     }
   }
 
-  function handleTogglePaid(settlementId: number, itemId: number, currentPaid: boolean) {
-    toggleSettlementItemPaid(slug, settlementId, itemId);
-    void toggleSettlementItemPaidLive(itemId, !currentPaid);
+  async function handleTogglePaid(settlementId: number, itemId: number) {
+    setSettlementFeedback(null);
+    try {
+      await toggleSettlementItemPaid(slug, settlementId, itemId);
+    } catch (err) {
+      setSettlementFeedback(
+        err instanceof Error ? err.message : "입금 상태 변경 중 오류가 발생했습니다."
+      );
+    }
   }
 
-  function handleApplyDepositMatches() {
+  async function handleApplyDepositMatches() {
     if (!activeSettlement || depositMatches.length === 0) return;
     const validIds = depositMatches.map((m) => m.itemId);
-    applyDepositMatches(slug, activeSettlement.id, validIds);
-    validIds.forEach((id) => {
-      void toggleSettlementItemPaidLive(id, true);
-    });
-    setDepositText("");
-    setShowDepositMatcher(false);
-    setSettlementFeedback(
-      `✅ 입금 내역과 매칭된 ${validIds.length}명을 일괄 입금완료 처리했습니다.`
-    );
+    setSettlementFeedback(null);
+    try {
+      await applyDepositMatches(slug, activeSettlement.id, validIds);
+      setDepositText("");
+      setShowDepositMatcher(false);
+      setSettlementFeedback(
+        `✅ 입금 내역과 매칭된 ${validIds.length}명을 일괄 입금완료 처리했습니다.`
+      );
+    } catch (err) {
+      setSettlementFeedback(
+        err instanceof Error ? err.message : "일괄 입금 처리 중 오류가 발생했습니다."
+      );
+    }
   }
 
-  function handleCreateDuesPeriod(e: FormEvent) {
+  async function handleCreateDuesPeriod(e: FormEvent) {
     e.preventDefault();
     setSettlementFeedback(null);
     try {
-      const created = createMembershipDuesPeriod(slug, newPeriodKey, newPeriodAmount);
+      const count = await createMembershipDuesPeriod(slug, newPeriodKey, newPeriodAmount);
       setSelectedPeriod(newPeriodKey.trim());
       setShowNewPeriodForm(false);
       setSettlementFeedback(
-        `✅ ${newPeriodKey.trim()} 정기 회비판(${created.length}명)을 생성했습니다.`
+        `✅ ${newPeriodKey.trim()} 정기 회비판(${count}명)을 생성했습니다.`
       );
     } catch (err) {
       setSettlementFeedback(
@@ -257,18 +262,18 @@ function SettlementsContent() {
     }
   }
 
-  function handleGuestReview(requestId: number, decision: "approved" | "rejected") {
+  async function handleGuestReview(requestId: number, decision: "approved" | "rejected") {
     try {
-      const res = reviewGuestRequest(slug, requestId, decision);
+      const res = await reviewGuestRequest(slug, requestId, decision);
       if (decision === "rejected") {
-        setGuestFeedback(`${res.request.name} 님의 게스트 신청을 거절했습니다.`);
-      } else if (res.addedParticipant?.status === "confirmed") {
+        setGuestFeedback(`${res.requestName} 님의 게스트 신청을 거절했습니다.`);
+      } else if (res.addedStatus === "confirmed") {
         setGuestFeedback(
-          `✅ ${res.request.name} 님이 게스트 참석 확정으로 모임 명단에 추가되었습니다.`
+          `✅ ${res.requestName} 님이 게스트 참석 확정으로 모임 명단에 추가되었습니다.`
         );
       } else {
         setGuestFeedback(
-          `⏳ 정원이 차서 ${res.request.name} 님이 게스트 대기 ${res.addedParticipant?.waitlistOrder ?? ""}번으로 승인되었습니다.`
+          `⏳ 정원이 차서 ${res.requestName} 님이 게스트 대기 ${res.waitlistOrder ?? ""}번으로 승인되었습니다.`
         );
       }
     } catch (err) {
@@ -735,11 +740,7 @@ function SettlementsContent() {
                           <button
                             type="button"
                             onClick={() =>
-                              handleTogglePaid(
-                                activeSettlement.id,
-                                item.id,
-                                item.isPaid
-                              )
+                              void handleTogglePaid(activeSettlement.id, item.id)
                             }
                             className={cn(
                               "rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
@@ -755,10 +756,16 @@ function SettlementsContent() {
                             type="button"
                             disabled={Boolean(item.paymentRequested)}
                             onClick={() =>
-                              requestSettlementPayment(
+                              void requestSettlementPayment(
                                 slug,
                                 activeSettlement.id,
                                 item.id
+                              ).catch((err) =>
+                                setSettlementFeedback(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "확인 요청 중 오류가 발생했습니다."
+                                )
                               )
                             }
                             className={cn(
@@ -899,8 +906,13 @@ function SettlementsContent() {
                         key={due.id}
                         type="button"
                         onClick={() => {
-                          toggleMembershipDue(slug, due.id);
-                          void toggleMembershipDueLive(due.id, !due.isPaid);
+                          void toggleMembershipDue(slug, due.id).catch((err) =>
+                            setSettlementFeedback(
+                              err instanceof Error
+                                ? err.message
+                                : "회비 상태 변경 중 오류가 발생했습니다."
+                            )
+                          );
                         }}
                         className={cn(
                           "flex items-center justify-between rounded-xl border px-3 py-2 text-xs transition active:scale-[0.99]",

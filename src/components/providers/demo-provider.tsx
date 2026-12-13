@@ -6,9 +6,11 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
+import { useAuth } from "@/components/providers/auth-provider";
 import {
   generateBracketMatches,
   summarizeBracketFairness,
@@ -40,19 +42,38 @@ import {
   upsertSettlementInSnapshot,
   type UpsertSettlementInput,
 } from "@/lib/settlement";
+import {
+  adminCancelParticipantDb,
+  applyDepositMatchesDb,
+  cancelSelfSessionDb,
+  createClubLive,
+  createMembershipDuesPeriodDb,
+  createSessionDb,
+  fetchClubSnapshotLive,
+  fetchClubsLive,
+  joinClubLive,
+  joinSessionDb,
+  recordMatchScoreDb,
+  replaceBracketDb,
+  requestSettlementPaymentDb,
+  reviewGuestRequestDb,
+  submitGuestRequestDb,
+  toggleMembershipDueDb,
+  toggleSettlementItemPaidDb,
+  updateSessionStatusDb,
+  upsertSettlementDb,
+} from "@/lib/supabase/club-repository";
 import { slugifyClubName } from "@/lib/utils";
 import type {
   Club,
+  ClubMember,
   ClubSnapshot,
   DemoRole,
-  GuestRequest,
+  Gender,
+  Hand,
   Match,
   MatchFormat,
-  MembershipDue,
-  SessionParticipant,
   SessionStatus,
-  Settlement,
-  SettlementItem,
   TennisSession,
 } from "@/types/domain";
 
@@ -61,12 +82,20 @@ const ROLE_STORAGE_KEY = "tenniswe_demo_role_v1";
 const SNAPSHOTS_STORAGE_KEY = "tenniswe_club_snapshots_v1";
 const ACTIVE_MEMBER_STORAGE_KEY = "tenniswe_active_member_v1";
 
-interface CreateClubInput {
+export interface CreateClubInput {
   name: string;
   description: string;
   bankName?: string;
   bankAccount?: string;
   bankHolder?: string;
+}
+
+export interface JoinClubProfileInput {
+  nickname: string;
+  gender: Gender;
+  ntrp: number;
+  careerMonths: number;
+  hand: Hand;
 }
 
 interface DemoContextValue {
@@ -75,79 +104,114 @@ interface DemoContextValue {
   activeMemberId: number;
   setActiveMemberId: (memberId: number) => void;
   customClubs: Club[];
+  liveClubs: Club[];
+  loadingClubSlug: string | null;
+  refreshLiveClubs: () => Promise<void>;
+  ensureClubLoaded: (slug: string) => Promise<void>;
+  refreshClub: (slug: string) => Promise<void>;
+  getClubMode: (slug: string) => "live" | "demo";
+  getMyMember: (slug: string) => ClubMember | null;
+  getEffectiveRole: (slug: string) => DemoRole;
+  createClub: (input: CreateClubInput) => Promise<{ club: Club; mode: "live" | "demo" }>;
   createDemoClub: (input: CreateClubInput) => Club;
+  joinClub: (slug: string, profile: JoinClubProfileInput) => Promise<ClubMember>;
   resolveSnapshot: (slug: string) => ClubSnapshot | null;
-  createSession: (slug: string, input: CreateSessionInput) => TennisSession;
-  updateSessionStatus: (slug: string, sessionId: number, status: SessionStatus) => void;
+  createSession: (slug: string, input: CreateSessionInput) => Promise<TennisSession>;
+  updateSessionStatus: (
+    slug: string,
+    sessionId: number,
+    status: SessionStatus
+  ) => Promise<void>;
   joinSession: (
     slug: string,
     sessionId: number,
     memberId?: number
-  ) => {
-    participant: SessionParticipant;
+  ) => Promise<{
     outcome: "confirmed" | "waitlisted" | "already_joined";
-  };
+    waitlistOrder: number | null;
+  }>;
   cancelParticipation: (
     slug: string,
     sessionId: number,
-    participantId: number
-  ) => {
-    canceled: SessionParticipant;
-    promoted: SessionParticipant | null;
-  };
-  submitGuestRequest: (slug: string, input: SubmitGuestRequestInput) => GuestRequest;
+    participantId: number,
+    isSelfCancel?: boolean
+  ) => Promise<{
+    canceledName: string;
+    promotedName: string | null;
+  }>;
+  submitGuestRequest: (slug: string, input: SubmitGuestRequestInput) => Promise<void>;
   reviewGuestRequest: (
     slug: string,
     requestId: number,
     decision: "approved" | "rejected"
-  ) => {
-    request: GuestRequest;
-    addedParticipant: SessionParticipant | null;
-  };
+  ) => Promise<{
+    requestName: string;
+    addedStatus: "confirmed" | "waitlisted" | null;
+    waitlistOrder: number | null;
+  }>;
   generateBracket: (
     slug: string,
     sessionId: number,
     options: { format: MatchFormat; rounds: number; courtCount: number; seed?: number }
-  ) => {
+  ) => Promise<{
     matches: Match[];
     fairness: BracketFairnessSummary;
-  };
+  }>;
   recordMatchScore: (
     slug: string,
     matchId: number,
     teamAScore: number,
     teamBScore: number
-  ) => {
-    match: Match;
+  ) => Promise<{
     deltaA: number;
     deltaB: number;
-  };
+  }>;
   upsertSettlement: (
     slug: string,
     input: UpsertSettlementInput
-  ) => {
-    settlement: Settlement;
-    items: SettlementItem[];
-  };
-  toggleSettlementItemPaid: (slug: string, settlementId: number, itemId: number) => void;
-  requestSettlementPayment: (slug: string, settlementId: number, itemId: number) => void;
-  applyDepositMatches: (slug: string, settlementId: number, itemIds: number[]) => void;
-  toggleMembershipDue: (slug: string, dueId: number) => void;
+  ) => Promise<{
+    totalAmount: number;
+    itemCount: number;
+  }>;
+  toggleSettlementItemPaid: (
+    slug: string,
+    settlementId: number,
+    itemId: number
+  ) => Promise<void>;
+  requestSettlementPayment: (
+    slug: string,
+    settlementId: number,
+    itemId: number
+  ) => Promise<void>;
+  applyDepositMatches: (
+    slug: string,
+    settlementId: number,
+    itemIds: number[]
+  ) => Promise<void>;
+  toggleMembershipDue: (slug: string, dueId: number) => Promise<void>;
   createMembershipDuesPeriod: (
     slug: string,
     periodKey: string,
     amount: number
-  ) => MembershipDue[];
+  ) => Promise<number>;
   resetClubSnapshot: (slug: string) => void;
 }
 
 const DemoContext = createContext<DemoContextValue | null>(null);
 
 export function DemoProvider({ children }: { children: ReactNode }) {
+  const { user, displayName: authDisplayName, isLiveAuth } = useAuth();
+
   const [role, setRoleState] = useState<DemoRole>("admin");
   const [activeMemberId, setActiveMemberIdState] = useState<number>(2);
   const [customClubs, setCustomClubs] = useState<Club[]>([]);
   const [snapshots, setSnapshots] = useState<Record<string, ClubSnapshot>>({});
+
+  const [liveClubs, setLiveClubs] = useState<Club[]>([]);
+  const [liveSnapshots, setLiveSnapshots] = useState<Record<string, ClubSnapshot>>({});
+  const [liveMyMembers, setLiveMyMembers] = useState<Record<string, ClubMember | null>>({});
+  const [loadingClubSlug, setLoadingClubSlug] = useState<string | null>(null);
+  const attemptedLiveSlugsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     try {
@@ -181,6 +245,47 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refreshLiveClubs = useCallback(async () => {
+    if (!isLiveAuth) {
+      setLiveClubs([]);
+      return;
+    }
+    const clubs = await fetchClubsLive();
+    setLiveClubs(clubs);
+  }, [isLiveAuth]);
+
+  useEffect(() => {
+    attemptedLiveSlugsRef.current.clear();
+    void refreshLiveClubs();
+  }, [refreshLiveClubs, user?.id]);
+
+  const refreshClub = useCallback(
+    async (slug: string) => {
+      if (!isLiveAuth) return;
+      setLoadingClubSlug(slug);
+      try {
+        const res = await fetchClubSnapshotLive(slug, user?.id ?? null);
+        attemptedLiveSlugsRef.current.add(slug);
+        if (res) {
+          setLiveSnapshots((prev) => ({ ...prev, [slug]: res.snapshot }));
+          setLiveMyMembers((prev) => ({ ...prev, [slug]: res.myMember }));
+        }
+      } finally {
+        setLoadingClubSlug((cur) => (cur === slug ? null : cur));
+      }
+    },
+    [isLiveAuth, user?.id]
+  );
+
+  const ensureClubLoaded = useCallback(
+    async (slug: string) => {
+      if (!isLiveAuth) return;
+      if (attemptedLiveSlugsRef.current.has(slug)) return;
+      await refreshClub(slug);
+    },
+    [isLiveAuth, refreshClub]
+  );
+
   const persistSnapshots = useCallback((next: Record<string, ClubSnapshot>) => {
     setSnapshots(next);
     try {
@@ -208,8 +313,37 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const getClubMode = useCallback(
+    (slug: string): "live" | "demo" => {
+      if (liveSnapshots[slug]) return "live";
+      if (liveClubs.some((c) => c.slug === slug)) return "live";
+      return "demo";
+    },
+    [liveSnapshots, liveClubs]
+  );
+
+  const getMyMember = useCallback(
+    (slug: string): ClubMember | null => liveMyMembers[slug] ?? null,
+    [liveMyMembers]
+  );
+
+  const getEffectiveRole = useCallback(
+    (slug: string): DemoRole => {
+      if (getClubMode(slug) === "live") {
+        const me = liveMyMembers[slug];
+        if (!me) return "guest";
+        if (me.role === "owner" || me.role === "admin") return "admin";
+        if (me.role === "member") return "member";
+        return "guest";
+      }
+      return role;
+    },
+    [getClubMode, liveMyMembers, role]
+  );
+
   const resolveSnapshot = useCallback(
     (slug: string): ClubSnapshot | null => {
+      if (liveSnapshots[slug]) return liveSnapshots[slug];
       if (snapshots[slug]) return snapshots[slug];
       const builtIn = getDemoClubSnapshot(slug);
       if (builtIn) return builtIn;
@@ -217,7 +351,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       if (custom) return buildEmptyClubSnapshot(custom);
       return null;
     },
-    [snapshots, customClubs]
+    [liveSnapshots, snapshots, customClubs]
   );
 
   const requireSnapshot = useCallback(
@@ -262,68 +396,180 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [customClubs]
   );
 
+  const createClub = useCallback(
+    async (input: CreateClubInput): Promise<{ club: Club; mode: "live" | "demo" }> => {
+      if (isLiveAuth) {
+        if (!user) {
+          throw new Error("새 클럽을 만들려면 먼저 카카오 로그인을 해주세요.");
+        }
+        const club = await createClubLive(
+          input,
+          user.id,
+          authDisplayName || "방장"
+        );
+        await refreshLiveClubs();
+        await refreshClub(club.slug);
+        return { club, mode: "live" };
+      }
+      const club = createDemoClub(input);
+      return { club, mode: "demo" };
+    },
+    [isLiveAuth, user, authDisplayName, refreshLiveClubs, refreshClub, createDemoClub]
+  );
+
+  const joinClub = useCallback(
+    async (slug: string, profile: JoinClubProfileInput): Promise<ClubMember> => {
+      if (!user) throw new Error("카카오 로그인이 필요합니다.");
+      const snap = requireSnapshot(slug);
+      const member = await joinClubLive(snap.club.id, user.id, profile);
+      await refreshClub(slug);
+      return member;
+    },
+    [user, requireSnapshot, refreshClub]
+  );
+
   const createSession = useCallback(
-    (slug: string, input: CreateSessionInput): TennisSession => {
+    async (slug: string, input: CreateSessionInput): Promise<TennisSession> => {
       const current = requireSnapshot(slug);
+      if (getClubMode(slug) === "live") {
+        const newId = await createSessionDb(current.club.id, input, user?.id);
+        await refreshClub(slug);
+        const refreshed = await fetchClubSnapshotLive(slug, user?.id ?? null);
+        const found = refreshed?.snapshot.sessions.find((s) => s.id === newId);
+        if (found) return found;
+        return {
+          ...createSessionInSnapshot(current, input).session,
+          id: newId,
+        };
+      }
       const { snapshot: updated, session } = createSessionInSnapshot(current, input);
       persistSnapshots({ ...snapshots, [slug]: updated });
       return session;
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, user?.id, refreshClub, snapshots, persistSnapshots]
   );
 
   const updateSessionStatus = useCallback(
-    (slug: string, sessionId: number, status: SessionStatus) => {
+    async (slug: string, sessionId: number, status: SessionStatus) => {
+      if (getClubMode(slug) === "live") {
+        await updateSessionStatusDb(sessionId, status);
+        await refreshClub(slug);
+        return;
+      }
       const current = requireSnapshot(slug);
       const updated = updateSessionStatusInSnapshot(current, sessionId, status);
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [getClubMode, refreshClub, requireSnapshot, snapshots, persistSnapshots]
   );
 
   const joinSession = useCallback(
-    (slug: string, sessionId: number, memberId?: number) => {
+    async (slug: string, sessionId: number, memberId?: number) => {
+      if (getClubMode(slug) === "live") {
+        const res = await joinSessionDb(sessionId);
+        await refreshClub(slug);
+        return { outcome: res.status, waitlistOrder: res.waitlistOrder };
+      }
       const current = requireSnapshot(slug);
       const targetMemberId = memberId ?? activeMemberId;
       const result = joinSessionInSnapshot(current, sessionId, targetMemberId);
       persistSnapshots({ ...snapshots, [slug]: result.snapshot });
-      return { participant: result.participant, outcome: result.outcome };
+      return {
+        outcome: result.outcome,
+        waitlistOrder: result.participant.waitlistOrder ?? null,
+      };
     },
-    [requireSnapshot, activeMemberId, snapshots, persistSnapshots]
+    [getClubMode, refreshClub, requireSnapshot, activeMemberId, snapshots, persistSnapshots]
   );
 
   const cancelParticipation = useCallback(
-    (slug: string, sessionId: number, participantId: number) => {
+    async (
+      slug: string,
+      sessionId: number,
+      participantId: number,
+      isSelfCancel = false
+    ) => {
       const current = requireSnapshot(slug);
+      const target = current.participants.find((p) => p.id === participantId);
+      const canceledName = target?.displayName ?? "참가자";
+
+      if (getClubMode(slug) === "live") {
+        const res = isSelfCancel
+          ? await cancelSelfSessionDb(sessionId)
+          : await adminCancelParticipantDb(sessionId, participantId);
+        await refreshClub(slug);
+        return {
+          canceledName,
+          promotedName: res.promotedDisplayName,
+        };
+      }
+
       const result = cancelParticipationInSnapshot(current, sessionId, participantId);
       persistSnapshots({ ...snapshots, [slug]: result.snapshot });
-      return { canceled: result.canceled, promoted: result.promoted };
+      return {
+        canceledName: result.canceled.displayName,
+        promotedName: result.promoted?.displayName ?? null,
+      };
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
   const submitGuestRequest = useCallback(
-    (slug: string, input: SubmitGuestRequestInput) => {
+    async (slug: string, input: SubmitGuestRequestInput) => {
       const current = requireSnapshot(slug);
+      if (getClubMode(slug) === "live") {
+        await submitGuestRequestDb(current.club.id, input);
+        await refreshClub(slug);
+        return;
+      }
       const result = submitGuestRequestInSnapshot(current, input);
       persistSnapshots({ ...snapshots, [slug]: result.snapshot });
-      return result.request;
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
   const reviewGuestRequest = useCallback(
-    (slug: string, requestId: number, decision: "approved" | "rejected") => {
+    async (slug: string, requestId: number, decision: "approved" | "rejected") => {
       const current = requireSnapshot(slug);
+      if (getClubMode(slug) === "live") {
+        const req = current.guestRequests.find((g) => g.id === requestId);
+        if (!req) throw new Error("게스트 신청 내역을 찾을 수 없습니다.");
+        const session = current.sessions.find((s) => s.id === req.sessionId);
+        const confirmedCount = current.participants.filter(
+          (p) => p.sessionId === req.sessionId && p.status === "confirmed"
+        ).length;
+        const res = await reviewGuestRequestDb(
+          req,
+          decision,
+          session?.capacity ?? 8,
+          confirmedCount,
+          user?.id
+        );
+        await refreshClub(slug);
+        return {
+          requestName: req.name,
+          addedStatus: res.addedStatus,
+          waitlistOrder: res.waitlistOrder,
+        };
+      }
+
       const result = reviewGuestRequestInSnapshot(current, requestId, decision);
       persistSnapshots({ ...snapshots, [slug]: result.snapshot });
-      return { request: result.request, addedParticipant: result.addedParticipant };
+      return {
+        requestName: result.request.name,
+        addedStatus: (result.addedParticipant?.status === "waitlisted"
+          ? "waitlisted"
+          : result.addedParticipant
+            ? "confirmed"
+            : null) as "confirmed" | "waitlisted" | null,
+        waitlistOrder: result.addedParticipant?.waitlistOrder ?? null,
+      };
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, user?.id, refreshClub, snapshots, persistSnapshots]
   );
 
   const generateBracket = useCallback(
-    (
+    async (
       slug: string,
       sessionId: number,
       options: { format: MatchFormat; rounds: number; courtCount: number; seed?: number }
@@ -359,16 +605,22 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       });
 
       const fairness = summarizeBracketFairness(players, matches);
+
+      if (getClubMode(slug) === "live") {
+        await replaceBracketDb(sessionId, matches);
+        await refreshClub(slug);
+        return { matches, fairness };
+      }
+
       const updated = replaceSessionMatchesInSnapshot(current, sessionId, matches);
       persistSnapshots({ ...snapshots, [slug]: updated });
-
       return { matches, fairness };
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
   const recordMatchScore = useCallback(
-    (slug: string, matchId: number, teamAScore: number, teamBScore: number) => {
+    async (slug: string, matchId: number, teamAScore: number, teamBScore: number) => {
       const current = requireSnapshot(slug);
       const result = recordMatchScoreInSnapshot(
         current,
@@ -376,70 +628,147 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         teamAScore,
         teamBScore
       );
+
+      if (getClubMode(slug) === "live") {
+        await recordMatchScoreDb(
+          current.club.id,
+          matchId,
+          teamAScore,
+          teamBScore,
+          result.snapshot.members,
+          result.match.eloApplied ?? []
+        );
+        await refreshClub(slug);
+        return { deltaA: result.deltaA, deltaB: result.deltaB };
+      }
+
       persistSnapshots({ ...snapshots, [slug]: result.snapshot });
       return {
-        match: result.match,
         deltaA: result.deltaA,
         deltaB: result.deltaB,
       };
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
   const upsertSettlement = useCallback(
-    (slug: string, input: UpsertSettlementInput) => {
+    async (slug: string, input: UpsertSettlementInput) => {
       const current = requireSnapshot(slug);
       const result = upsertSettlementInSnapshot(current, input);
+
+      if (getClubMode(slug) === "live") {
+        await upsertSettlementDb(result.settlement, result.items);
+        await refreshClub(slug);
+        return {
+          totalAmount: result.settlement.totalAmount,
+          itemCount: result.items.length,
+        };
+      }
+
       persistSnapshots({ ...snapshots, [slug]: result.snapshot });
-      return { settlement: result.settlement, items: result.items };
+      return {
+        totalAmount: result.settlement.totalAmount,
+        itemCount: result.items.length,
+      };
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
   const toggleSettlementItemPaid = useCallback(
-    (slug: string, settlementId: number, itemId: number) => {
+    async (slug: string, settlementId: number, itemId: number) => {
       const current = requireSnapshot(slug);
       const updated = toggleSettlementItemPaidInSnapshot(current, settlementId, itemId);
+
+      if (getClubMode(slug) === "live") {
+        const updatedItem = updated.settlementItems.find((i) => i.id === itemId);
+        const updatedSettlement = updated.settlements.find((s) => s.id === settlementId);
+        await toggleSettlementItemPaidDb(
+          settlementId,
+          itemId,
+          Boolean(updatedItem?.isPaid),
+          updatedSettlement?.status === "settled"
+        );
+        await refreshClub(slug);
+        return;
+      }
+
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
   const requestSettlementPayment = useCallback(
-    (slug: string, settlementId: number, itemId: number) => {
+    async (slug: string, settlementId: number, itemId: number) => {
+      if (getClubMode(slug) === "live") {
+        await requestSettlementPaymentDb(itemId);
+        await refreshClub(slug);
+        return;
+      }
       const current = requireSnapshot(slug);
       const updated = requestSettlementPaymentInSnapshot(current, settlementId, itemId);
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [getClubMode, refreshClub, requireSnapshot, snapshots, persistSnapshots]
   );
 
   const applyDepositMatches = useCallback(
-    (slug: string, settlementId: number, itemIds: number[]) => {
+    async (slug: string, settlementId: number, itemIds: number[]) => {
       const current = requireSnapshot(slug);
       const updated = applyDepositMatchesInSnapshot(current, settlementId, itemIds);
+
+      if (getClubMode(slug) === "live") {
+        const updatedSettlement = updated.settlements.find((s) => s.id === settlementId);
+        await applyDepositMatchesDb(
+          settlementId,
+          itemIds,
+          updatedSettlement?.status === "settled"
+        );
+        await refreshClub(slug);
+        return;
+      }
+
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
   const toggleMembershipDue = useCallback(
-    (slug: string, dueId: number) => {
+    async (slug: string, dueId: number) => {
       const current = requireSnapshot(slug);
       const updated = toggleMembershipDueInSnapshot(current, dueId);
+
+      if (getClubMode(slug) === "live") {
+        const nextDue = updated.membershipDues.find((d) => d.id === dueId);
+        await toggleMembershipDueDb(dueId, Boolean(nextDue?.isPaid));
+        await refreshClub(slug);
+        return;
+      }
+
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
   const createMembershipDuesPeriod = useCallback(
-    (slug: string, periodKey: string, amount: number) => {
+    async (slug: string, periodKey: string, amount: number) => {
       const current = requireSnapshot(slug);
       const result = createMembershipDuesPeriodInSnapshot(current, periodKey, amount);
+
+      if (getClubMode(slug) === "live") {
+        await createMembershipDuesPeriodDb(
+          current.club.id,
+          periodKey,
+          current.members,
+          amount
+        );
+        await refreshClub(slug);
+        return result.created.length;
+      }
+
       persistSnapshots({ ...snapshots, [slug]: result.snapshot });
-      return result.created;
+      return result.created.length;
     },
-    [requireSnapshot, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
   const resetClubSnapshot = useCallback(
@@ -458,7 +787,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       activeMemberId,
       setActiveMemberId,
       customClubs,
+      liveClubs,
+      loadingClubSlug,
+      refreshLiveClubs,
+      ensureClubLoaded,
+      refreshClub,
+      getClubMode,
+      getMyMember,
+      getEffectiveRole,
+      createClub,
       createDemoClub,
+      joinClub,
       resolveSnapshot,
       createSession,
       updateSessionStatus,
@@ -482,7 +821,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       activeMemberId,
       setActiveMemberId,
       customClubs,
+      liveClubs,
+      loadingClubSlug,
+      refreshLiveClubs,
+      ensureClubLoaded,
+      refreshClub,
+      getClubMode,
+      getMyMember,
+      getEffectiveRole,
+      createClub,
       createDemoClub,
+      joinClub,
       resolveSnapshot,
       createSession,
       updateSessionStatus,
@@ -508,7 +857,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 export function useDemo() {
   const ctx = useContext(DemoContext);
   if (!ctx) {
-    throw new Error("useDemo must be used within DemoProvider");
+    throw new Error("useAuth/useDemo must be used within DemoProvider");
   }
   return ctx;
 }

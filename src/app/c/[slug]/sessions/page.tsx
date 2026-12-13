@@ -3,11 +3,10 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { CalendarDays, MapPin, Plus, Users, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
 import { CopyButton } from "@/components/ui/copy-button";
 import { formatSessionNotice } from "@/lib/kakao-template";
-import { createSessionLive } from "@/lib/supabase/session-actions";
 import {
   cn,
   formatKRW,
@@ -24,11 +23,20 @@ export default function ClubSessionsPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
   const slug = params.slug;
-  const { role, resolveSnapshot, createSession } = useDemo();
+  const { getEffectiveRole, resolveSnapshot, createSession } = useDemo();
+  const role = getEffectiveRole(slug);
 
   const [filter, setFilter] = useState<FilterKey>("all");
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (role !== "admin") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("create") === "1") {
+      setShowCreateForm(true);
+    }
+  }, [role]);
 
   const [sessionType, setSessionType] = useState<SessionType>("flash");
   const [title, setTitle] = useState("");
@@ -90,8 +98,7 @@ export default function ClubSessionsPage() {
         guestFee,
         notice,
       };
-      const created = createSession(slug, input);
-      void createSessionLive(club.id, input);
+      const created = await createSession(slug, input);
       setShowCreateForm(false);
       router.push(`/c/${slug}/sessions/${created.id}`);
     } catch (err) {

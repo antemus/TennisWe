@@ -31,6 +31,7 @@ export interface Club {
 export interface ClubMember {
   id: number;
   clubId: number;
+  userId?: string | null;
   nickname: string;
   role: ClubRole;
   gender: Gender;

@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import { mapDbSnapshot } from "@/lib/supabase/club-mapper";
+
+describe("club-mapper", () => {
+  it("hydrates snake_case Supabase rows into ClubSnapshot and computes W/D/L and attendance", () => {
+    const snapshot = mapDbSnapshot({
+      club: {
+        id: 10,
+        slug: "seocho-club",
+        name: "서초 테니스",
+        description: "주말 모임",
+        invite_code: "SEOCHO",
+        is_public: true,
+        bank_name: "신한",
+        bank_account: "110-123-456",
+        bank_holder: "김총무",
+        scoring_rules: { win: 3, draw: 1, loss: 0 },
+      },
+      members: [
+        {
+          id: 1,
+          club_id: 10,
+          user_id: "u-1",
+          nickname: "박방장",
+          role: "owner",
+          gender: "M",
+          ntrp: "3.5",
+          career_months: 36,
+          hand: "R",
+          elo_rating: 1260,
+          status: "active",
+        },
+        {
+          id: 2,
+          club_id: 10,
+          user_id: "u-2",
+          nickname: "김회원",
+          role: "member",
+          gender: "F",
+          ntrp: "3.0",
+          career_months: 24,
+          hand: "R",
+          elo_rating: 1210,
+          status: "active",
+        },
+      ],
+      sessions: [
+        {
+          id: 100,
+          club_id: 10,
+          type: "flash",
+          title: "금요 번개",
+          starts_at: "2026-12-18T19:00:00+09:00",
+          ends_at: "2026-12-18T21:00:00+09:00",
+          location: "서초코트",
+          court_info: "1번",
+          court_count: 1,
+          capacity: 8,
+          male_limit: null,
+          female_limit: null,
+          min_ntrp: "2.5",
+          max_ntrp: "4.0",
+          member_fee: 10000,
+          guest_fee: 15000,
+          notice: "즐테",
+          status: "open",
+        },
+      ],
+      participants: [
+        {
+          id: 501,
+          session_id: 100,
+          member_id: 1,
+          guest_request_id: null,
+          display_name: "박방장",
+          gender: "M",
+          ntrp: "3.5",
+          status: "confirmed",
+          waitlist_order: null,
+        },
+        {
+          id: 502,
+          session_id: 100,
+          member_id: 2,
+          guest_request_id: null,
+          display_name: "김회원",
+          gender: "F",
+          ntrp: "3.0",
+          status: "confirmed",
+          waitlist_order: null,
+        },
+      ],
+      guestRequests: [],
+      matches: [
+        {
+          id: 900,
+          session_id: 100,
+          round_no: 1,
+          court_no: 1,
+          format: "singles",
+          team_a_score: 6,
+          team_b_score: 3,
+          status: "completed",
+          match_players: [
+            { participant_id: 501, team: "A", slot: 1 },
+            { participant_id: 502, team: "B", slot: 1 },
+          ],
+        },
+      ],
+      settlements: [
+        {
+          id: 700,
+          session_id: 100,
+          club_id: 10,
+          total_amount: 40000,
+          breakdown_json: [{ label: "코트비", amount: 40000 }],
+          rounding_unit: 100,
+          bank_info: "신한 110-123-456",
+          status: "open",
+        },
+      ],
+      settlementItems: [
+        {
+          id: 801,
+          settlement_id: 700,
+          participant_id: 501,
+          display_name: "박방장",
+          weight: "1.00",
+          amount: 20000,
+          is_paid: true,
+          payment_requested: false,
+        },
+      ],
+      membershipDues: [
+        {
+          id: 601,
+          club_id: 10,
+          period_key: "2026-12",
+          member_id: 2,
+          amount: 30000,
+          is_paid: false,
+        },
+      ],
+    });
+
+    expect(snapshot.club.slug).toBe("seocho-club");
+    expect(snapshot.members[0].wins).toBe(1);
+    expect(snapshot.members[0].attendanceCount).toBe(1);
+    expect(snapshot.members[1].losses).toBe(1);
+    expect(snapshot.matches[0].players[0].displayName).toBe("박방장");
+    expect(snapshot.membershipDues[0].memberName).toBe("김회원");
+    expect(snapshot.settlementItems[0].weight).toBe(1);
+  });
+});

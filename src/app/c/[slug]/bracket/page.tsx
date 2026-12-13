@@ -20,10 +20,6 @@ import {
 } from "@/lib/bracket/generator";
 import { computeSessionStandings, ntrpToInitialElo } from "@/lib/elo";
 import { formatBracketNotice } from "@/lib/kakao-template";
-import {
-  recordMatchScoreLive,
-  saveSessionBracketLive,
-} from "@/lib/supabase/match-actions";
 import { cn, formatMatchFormatLabel, formatNtrp, formatSessionDate } from "@/lib/utils";
 import type { Match, MatchFormat } from "@/types/domain";
 
@@ -48,7 +44,9 @@ const SCORE_PRESETS: [number, number][] = [
 export default function BracketPage() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
-  const { role, resolveSnapshot, generateBracket, recordMatchScore } = useDemo();
+  const { getEffectiveRole, resolveSnapshot, generateBracket, recordMatchScore } =
+    useDemo();
+  const role = getEffectiveRole(slug);
 
   const snapshot = resolveSnapshot(slug);
   const sessions = snapshot?.sessions ?? [];
@@ -124,19 +122,18 @@ export default function BracketPage() {
 
   const canEdit = role === "admin" || role === "member";
 
-  function handleGenerate() {
+  async function handleGenerate() {
     if (!selectedSession) return;
     setFeedback(null);
     setEditingMatchId(null);
     try {
       const seed = Math.floor(Math.random() * 1_000_000) + 1;
-      const res = generateBracket(slug, selectedSession.id, {
+      const res = await generateBracket(slug, selectedSession.id, {
         format: selectedFormat,
         rounds,
         courtCount,
         seed,
       });
-      void saveSessionBracketLive(selectedSession.id, res.matches);
       setFeedback({
         type: "ok",
         text: `✅ ${formatMatchFormatLabel(selectedFormat)} ${res.matches.length}경기가 생성되었습니다 (1인 ${res.fairness.minGames}~${res.fairness.maxGames}경기 · 파트너 중복 ${res.fairness.partnerRepeats}회).`,
@@ -155,11 +152,10 @@ export default function BracketPage() {
     setDraftScoreB(match.teamBScore ?? 4);
   }
 
-  function handleSaveScore(matchId: number) {
+  async function handleSaveScore(matchId: number) {
     setFeedback(null);
     try {
-      const res = recordMatchScore(slug, matchId, draftScoreA, draftScoreB);
-      void recordMatchScoreLive(matchId, draftScoreA, draftScoreB);
+      const res = await recordMatchScore(slug, matchId, draftScoreA, draftScoreB);
       setEditingMatchId(null);
       const signA = res.deltaA >= 0 ? `+${res.deltaA}` : `${res.deltaA}`;
       const signB = res.deltaB >= 0 ? `+${res.deltaB}` : `${res.deltaB}`;

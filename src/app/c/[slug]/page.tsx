@@ -25,7 +25,8 @@ import {
 export default function ClubHomePage() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
-  const { role, resolveSnapshot } = useDemo();
+  const { getEffectiveRole, resolveSnapshot } = useDemo();
+  const role = getEffectiveRole(slug);
 
   const snapshot = resolveSnapshot(slug);
 
@@ -194,8 +195,18 @@ export default function ClubHomePage() {
         <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
           <p className="text-sm font-bold text-slate-800">아직 등록된 모임이 없습니다</p>
           <p className="mt-1 text-xs text-slate-500">
-            Phase 2에서 번개/정기모임 생성 기능이 연결됩니다.
+            {role === "admin"
+              ? "첫 번개나 정기모임을 만들고 오픈채팅방에 공지를 공유해 보세요."
+              : "운영진이 모임을 등록하면 이곳에 바로 표시됩니다."}
           </p>
+          {role === "admin" && (
+            <Link
+              href={`/c/${slug}/sessions?create=1`}
+              className="mt-3.5 inline-flex items-center gap-1 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white transition hover:bg-teal-800"
+            >
+              + 첫 번개/정기모임 만들기
+            </Link>
+          )}
         </section>
       )}
 
