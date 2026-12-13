@@ -39,6 +39,7 @@ export interface DbClubRow {
   bank_holder: string | null;
   nickname_rule?: string | null;
   require_join_approval?: boolean | null;
+  show_real_name?: boolean | null;
   scoring_rules: Partial<ScoringRules> | null;
 }
 
@@ -188,6 +189,7 @@ export function mapDbClub(row: DbClubRow): Club {
     bankHolder: row.bank_holder ?? "",
     nicknameRule: row.nickname_rule ?? "",
     requireJoinApproval: Boolean(row.require_join_approval),
+    showRealName: Boolean(row.show_real_name),
     scoringRules: {
       win: typeof rules.win === "number" ? rules.win : 3,
       draw: typeof rules.draw === "number" ? rules.draw : 1,

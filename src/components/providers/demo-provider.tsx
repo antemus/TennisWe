@@ -102,6 +102,7 @@ export interface CreateClubInput {
   ownerNickname?: string;
   nicknameRule?: string;
   requireJoinApproval?: boolean;
+  showRealName?: boolean;
   bankName?: string;
   bankAccount?: string;
   bankHolder?: string;
@@ -136,6 +137,7 @@ export interface UpdateClubSettingsInput {
   bankHolder: string;
   nicknameRule: string;
   requireJoinApproval: boolean;
+  showRealName?: boolean;
 }
 
 interface DemoContextValue {
@@ -503,6 +505,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         bankHolder: input.bankHolder?.trim() || "총무",
         nicknameRule: input.nicknameRule?.trim() || "",
         requireJoinApproval: Boolean(input.requireJoinApproval),
+        showRealName: Boolean(input.showRealName),
         scoringRules: { win: 3, draw: 1, loss: 0 },
       };
 
@@ -585,6 +588,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         bankHolder: input.bankHolder.trim(),
         nicknameRule: input.nicknameRule.trim(),
         requireJoinApproval: input.requireJoinApproval,
+        showRealName: input.showRealName ?? current.club.showRealName ?? false,
       };
       const updated: ClubSnapshot = {
         ...current,

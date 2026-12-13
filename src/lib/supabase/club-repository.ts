@@ -292,6 +292,7 @@ export async function createClubLive(
     bankHolder?: string;
     nicknameRule?: string;
     requireJoinApproval?: boolean;
+    showRealName?: boolean;
   },
   userId: string,
   ownerNickname: string,
@@ -321,6 +322,7 @@ export async function createClubLive(
       bank_holder: input.bankHolder?.trim() || cleanDepositor || cleanOwnerNickname,
       nickname_rule: input.nicknameRule?.trim() || "",
       require_join_approval: Boolean(input.requireJoinApproval),
+      show_real_name: Boolean(input.showRealName),
       created_by: userId,
     })
     .select("*")
@@ -418,6 +420,7 @@ export async function updateClubSettingsDb(
     bankHolder: string;
     nicknameRule: string;
     requireJoinApproval: boolean;
+    showRealName?: boolean;
   }
 ): Promise<void> {
   const supabase = getClientOrThrow();
@@ -438,10 +441,16 @@ export async function updateClubSettingsDb(
       bank_holder: input.bankHolder.trim(),
       nickname_rule: input.nicknameRule.trim(),
       require_join_approval: input.requireJoinApproval,
+      show_real_name: Boolean(input.showRealName),
       updated_at: new Date().toISOString(),
     })
     .eq("id", clubId);
   if (error) {
+    if (error.message.includes("show_real_name")) {
+      throw new Error(
+        `실명 공개 설정 스키마 오류(${error.message}). Supabase SQL Editor에서 202612130012_club_show_real_name.sql을 실행해 주세요.`
+      );
+    }
     throw new Error(
       `클럽 정보 저장 오류(${error.message}). 202612130004_openchat_identity_and_approval.sql 적용 여부를 확인하세요.`
     );

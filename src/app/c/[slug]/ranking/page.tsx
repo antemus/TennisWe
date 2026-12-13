@@ -6,7 +6,12 @@ import { ChevronRight, Lock, Medal } from "lucide-react";
 import { useState } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
 import { computeMemberRankings } from "@/lib/demo-data";
-import { isClubMemberRole, maskDisplayName } from "@/lib/privacy";
+import {
+  canViewRealName,
+  formatMemberDisplayName,
+  isClubMemberRole,
+  maskDisplayName,
+} from "@/lib/privacy";
 import { cn, formatGenderLabel, formatNtrp } from "@/lib/utils";
 
 type SortKey = "elo" | "points" | "winRate" | "attendance";
@@ -34,6 +39,8 @@ export default function RankingPage() {
       </div>
     );
   }
+
+  const showRealNames = canViewRealName(role, snapshot.club);
 
   const rankings = computeMemberRankings(
     snapshot.members,
@@ -92,7 +99,11 @@ export default function RankingPage() {
                 </div>
                 <p className="mt-1.5 truncate text-xs font-bold text-slate-900">
                   {canViewMemberDetails
-                    ? member.nickname
+                    ? formatMemberDisplayName(
+                        member.nickname,
+                        member.depositorName,
+                        showRealNames
+                      )
                     : maskDisplayName(member.nickname)}
                 </p>
                 <p className="text-[11px] text-slate-500">
@@ -171,7 +182,11 @@ export default function RankingPage() {
                     <div className="flex items-center gap-1.5">
                       <span className="text-sm font-bold text-slate-900">
                         {canViewMemberDetails
-                          ? member.nickname
+                          ? formatMemberDisplayName(
+                              member.nickname,
+                              member.depositorName,
+                              showRealNames
+                            )
                           : maskDisplayName(member.nickname)}
                       </span>
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">

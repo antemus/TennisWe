@@ -502,7 +502,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">
-                  입금자명 (정산 확인용)
+                  실명 / 입금자명 (정산·표시용)
                 </label>
                 <input
                   type="text"
@@ -674,7 +674,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 type="text"
                 value={joinDepositorName}
                 onChange={(e) => setJoinDepositorName(e.target.value)}
-                placeholder="입금자명 (정산 확인용 · 운영진만 열람)"
+                placeholder="실명 / 입금자명 (정산 확인 · 클럽 설정에 따라 공개)"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
               />
             </div>
@@ -865,7 +865,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                   type="text"
                   value={joinDepositorName}
                   onChange={(e) => setJoinDepositorName(e.target.value)}
-                  placeholder="입금자명 (정산 확인용 · 운영진만 열람)"
+                  placeholder="실명 / 입금자명 (정산 확인 · 클럽 설정에 따라 공개)"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
                 />
                 {joinError && (

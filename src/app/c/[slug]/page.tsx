@@ -14,7 +14,12 @@ import { useDemo } from "@/components/providers/demo-provider";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { computeMemberRankings } from "@/lib/demo-data";
 import { formatSessionNotice } from "@/lib/kakao-template";
-import { isClubMemberRole, maskDisplayName } from "@/lib/privacy";
+import {
+  canViewRealName,
+  formatMemberDisplayName,
+  isClubMemberRole,
+  maskDisplayName,
+} from "@/lib/privacy";
 import {
   formatKRW,
   formatNtrp,
@@ -32,6 +37,7 @@ export default function ClubHomePage() {
 
   const snapshot = resolveSnapshot(slug);
   const canViewPrivateClub = isClubMemberRole(role);
+  const showRealNames = snapshot ? canViewRealName(role, snapshot.club) : false;
 
   if (!snapshot) {
     return (
@@ -325,7 +331,11 @@ export default function ClubHomePage() {
                 <div>
                   <p className="text-sm font-bold text-slate-900">
                     {canViewPrivateClub
-                      ? member.nickname
+                      ? formatMemberDisplayName(
+                          member.nickname,
+                          member.depositorName,
+                          showRealNames
+                        )
                       : maskDisplayName(member.nickname)}
                   </p>
                   <p className="text-[11px] text-slate-500">

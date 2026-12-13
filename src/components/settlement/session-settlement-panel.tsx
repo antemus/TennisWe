@@ -17,7 +17,9 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { formatSettlementNotice } from "@/lib/kakao-template";
 import {
+  canViewRealName,
   canViewSessionPrivateData,
+  formatMemberDisplayName,
   getGuestParticipationInfo,
   isClubMemberRole,
 } from "@/lib/privacy";
@@ -115,6 +117,7 @@ export function SessionSettlementPanel({
     session.id,
     allowedSessionIds
   );
+  const showRealNames = canViewRealName(role, club);
 
   function openCalculatorForSession() {
     const defaultBank = `${club.bankName} ${club.bankAccount} ${club.bankHolder}`.trim();
@@ -628,16 +631,12 @@ export function SessionSettlementPanel({
                     )}
                     <div>
                       <span className="font-semibold text-slate-900">
-                        {item.displayName}
-                      </span>
-                      {role === "admin" &&
-                        depositorNameByParticipantId[item.participantId] &&
-                        depositorNameByParticipantId[item.participantId] !==
-                          item.displayName && (
-                          <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                            입금: {depositorNameByParticipantId[item.participantId]}
-                          </span>
+                        {formatMemberDisplayName(
+                          item.displayName,
+                          depositorNameByParticipantId[item.participantId],
+                          showRealNames
                         )}
+                      </span>
                       {item.weight !== 1 && (
                         <span className="ml-1 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-600">
                           {item.weight}배

@@ -1,7 +1,34 @@
-import type { ClubSnapshot, DemoRole } from "@/types/domain";
+import type { Club, ClubSnapshot, DemoRole } from "@/types/domain";
 
 export function isClubMemberRole(role: DemoRole): boolean {
   return role === "admin" || role === "member";
+}
+
+/**
+ * Admins always see real names regardless of club visibility setting.
+ * Regular members see real names only when `club.showRealName` is enabled.
+ * Guests and anonymous users never see real names.
+ */
+export function canViewRealName(
+  role: DemoRole,
+  club: Pick<Club, "showRealName">
+): boolean {
+  if (role === "admin") return true;
+  if (role === "member") return Boolean(club.showRealName);
+  return false;
+}
+
+export function formatMemberDisplayName(
+  nickname: string,
+  realName?: string | null,
+  showRealName = false
+): string {
+  const cleanNick = nickname.trim();
+  const cleanReal = (realName ?? "").trim();
+  if (showRealName && cleanReal && cleanReal !== cleanNick) {
+    return `${cleanNick}(${cleanReal})`;
+  }
+  return cleanNick;
 }
 
 /**

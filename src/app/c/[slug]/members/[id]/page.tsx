@@ -5,7 +5,11 @@ import { useParams } from "next/navigation";
 import { ArrowLeft, HeartHandshake, History, Lock, Swords, Trophy } from "lucide-react";
 import { useDemo } from "@/components/providers/demo-provider";
 import { computeMemberProfileStats } from "@/lib/elo";
-import { isClubMemberRole } from "@/lib/privacy";
+import {
+  canViewRealName,
+  formatMemberDisplayName,
+  isClubMemberRole,
+} from "@/lib/privacy";
 import {
   cn,
   formatCareer,
@@ -61,6 +65,7 @@ export default function MemberProfilePage() {
   }
 
   const { member, bestPartners, rivals, recentMatches } = profile;
+  const showRealNames = canViewRealName(role, snapshot.club);
 
   return (
     <div className="space-y-4">
@@ -77,7 +82,13 @@ export default function MemberProfilePage() {
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold">{member.nickname}</h2>
+              <h2 className="text-xl font-bold">
+                {formatMemberDisplayName(
+                  member.nickname,
+                  member.depositorName,
+                  showRealNames
+                )}
+              </h2>
               {member.role !== "member" && (
                 <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-lime-300">
                   {member.role === "owner" ? "방장" : "운영진"}

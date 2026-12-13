@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { getDemoClubSnapshot } from "@/lib/demo-data";
 import {
+  canViewRealName,
   canViewSessionPrivateData,
+  formatMemberDisplayName,
   getGuestParticipationInfo,
   isClubMemberRole,
   maskDisplayName,
@@ -75,5 +77,19 @@ describe("privacy helpers", () => {
       userId: "other-user",
     });
     expect(otherGuest.allowedSessionIds.size).toBe(0);
+  });
+
+  it("controls real-name visibility by role and club setting", () => {
+    expect(canViewRealName("admin", { showRealName: false })).toBe(true);
+    expect(canViewRealName("admin", { showRealName: true })).toBe(true);
+    expect(canViewRealName("member", { showRealName: false })).toBe(false);
+    expect(canViewRealName("member", { showRealName: true })).toBe(true);
+    expect(canViewRealName("guest", { showRealName: true })).toBe(false);
+    expect(canViewRealName("anonymous", { showRealName: true })).toBe(false);
+
+    expect(formatMemberDisplayName("플로우", "조영진", true)).toBe("플로우(조영진)");
+    expect(formatMemberDisplayName("플로우", "조영진", false)).toBe("플로우");
+    expect(formatMemberDisplayName("조영진", "조영진", true)).toBe("조영진");
+    expect(formatMemberDisplayName("플로우", "", true)).toBe("플로우");
   });
 });

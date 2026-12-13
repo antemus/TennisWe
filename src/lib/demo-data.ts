@@ -25,6 +25,7 @@ const demoClub: Club = {
   bankHolder: "김민수(총무)",
   nicknameRule: "오픈채팅방 닉네임 (예: 이름 또는 닉네임/구력)",
   requireJoinApproval: false,
+  showRealName: false,
   scoringRules: { win: 3, draw: 1, loss: 0 },
 };
 

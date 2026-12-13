@@ -28,7 +28,9 @@ import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fiel
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
+  canViewRealName,
   canViewSessionPrivateData,
+  formatMemberDisplayName,
   getGuestParticipationInfo,
   isClubMemberRole,
   maskDisplayName,
@@ -205,6 +207,8 @@ export default function SessionDetailPage() {
     session.id,
     allowedSessionIds
   );
+  const showRealNames = canViewRealName(role, club);
+  const memberById = new Map(members.map((m) => [m.id, m]));
   const noticeText = formatSessionNotice(club, session, sessionParticipants);
   const canManageSession =
     role === "admin" ||
@@ -1128,7 +1132,10 @@ export default function SessionDetailPage() {
         )}
 
         <div className="mt-3 grid grid-cols-2 gap-2">
-          {confirmed.map((p, index) => (
+          {confirmed.map((p, index) => {
+            const realName =
+              p.memberId != null ? memberById.get(p.memberId)?.depositorName : null;
+            return (
             <div
               key={p.id}
               className="flex items-center justify-between gap-1 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2"
@@ -1137,7 +1144,7 @@ export default function SessionDetailPage() {
                 <p className="truncate text-xs font-bold text-slate-900">
                   {index + 1}.{" "}
                   {canViewThisSession
-                    ? p.displayName
+                    ? formatMemberDisplayName(p.displayName, realName, showRealNames)
                     : maskDisplayName(p.displayName)}
                 </p>
                 <p className="text-[11px] text-slate-500">
@@ -1164,7 +1171,8 @@ export default function SessionDetailPage() {
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -1178,7 +1186,10 @@ export default function SessionDetailPage() {
             결원 발생 시 대기 1번부터 자동 확정됩니다.
           </p>
           <div className="mt-2.5 space-y-2">
-            {waitlisted.map((p, idx) => (
+            {waitlisted.map((p, idx) => {
+              const realName =
+                p.memberId != null ? memberById.get(p.memberId)?.depositorName : null;
+              return (
               <div
                 key={p.id}
                 className="flex items-center justify-between rounded-xl bg-amber-50/70 px-3 py-2"
@@ -1189,7 +1200,7 @@ export default function SessionDetailPage() {
                   </span>
                   <span className="text-xs font-bold text-slate-900">
                     {canViewThisSession
-                      ? p.displayName
+                      ? formatMemberDisplayName(p.displayName, realName, showRealNames)
                       : maskDisplayName(p.displayName)}
                   </span>
                 </div>
@@ -1210,7 +1221,8 @@ export default function SessionDetailPage() {
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

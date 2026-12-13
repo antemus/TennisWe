@@ -23,7 +23,9 @@ import {
 import { computeSessionStandings, ntrpToInitialElo } from "@/lib/elo";
 import { formatBracketNotice } from "@/lib/kakao-template";
 import {
+  canViewRealName,
   canViewSessionPrivateData,
+  formatMemberDisplayName,
   getGuestParticipationInfo,
   isClubMemberRole,
   maskDisplayName,
@@ -112,6 +114,8 @@ export default function BracketPage() {
   );
 
   const memberMap = new Map(members.map((m) => [m.id, m]));
+  const participantMap = new Map(participants.map((p) => [p.id, p]));
+  const showRealNames = canViewRealName(role, club);
   const bracketInputs: BracketPlayerInput[] = confirmedParticipants.map((p) => {
     const member = p.memberId != null ? memberMap.get(p.memberId) : undefined;
     return {
@@ -445,7 +449,13 @@ export default function BracketPage() {
                               className="truncate text-xs font-bold text-slate-900"
                             >
                               {canViewThisSession
-                                ? player.displayName
+                                ? formatMemberDisplayName(
+                                    player.displayName,
+                                    player.memberId != null
+                                      ? memberMap.get(player.memberId)?.depositorName
+                                      : null,
+                                    showRealNames
+                                  )
                                 : maskDisplayName(player.displayName)}{" "}
                               {canViewThisSession && (
                                 <span className="font-normal text-slate-500">
@@ -499,7 +509,13 @@ export default function BracketPage() {
                                 </span>
                               )}{" "}
                               {canViewThisSession
-                                ? player.displayName
+                                ? formatMemberDisplayName(
+                                    player.displayName,
+                                    player.memberId != null
+                                      ? memberMap.get(player.memberId)?.depositorName
+                                      : null,
+                                    showRealNames
+                                  )
                                 : maskDisplayName(player.displayName)}
                             </p>
                           ))}
@@ -626,7 +642,14 @@ export default function BracketPage() {
                   <span className="w-4 text-center font-bold text-teal-700">{idx + 1}</span>
                   <span className="font-bold text-slate-900">
                     {canViewThisSession
-                      ? row.displayName
+                      ? formatMemberDisplayName(
+                          row.displayName,
+                          (() => {
+                            const mId = participantMap.get(row.participantId)?.memberId;
+                            return mId != null ? memberMap.get(mId)?.depositorName : null;
+                          })(),
+                          showRealNames
+                        )
                       : maskDisplayName(row.displayName)}
                   </span>
                 </div>

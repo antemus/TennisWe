@@ -16,7 +16,12 @@ import { useDemo } from "@/components/providers/demo-provider";
 import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { formatDuesNotice } from "@/lib/kakao-template";
-import { getGuestParticipationInfo, isClubMemberRole } from "@/lib/privacy";
+import {
+  canViewRealName,
+  formatMemberDisplayName,
+  getGuestParticipationInfo,
+  isClubMemberRole,
+} from "@/lib/privacy";
 import {
   KOREA_REGIONS,
   cn,
@@ -81,6 +86,7 @@ function SettlementsContent() {
   const [nicknameRuleInput, setNicknameRuleInput] = useState("");
   const [requireApprovalInput, setRequireApprovalInput] = useState(false);
   const [isPublicInput, setIsPublicInput] = useState(true);
+  const [showRealNameInput, setShowRealNameInput] = useState(false);
   const [savingClubSettings, setSavingClubSettings] = useState(false);
   const [editingMemberId, setEditingMemberId] = useState<number | null>(null);
   const [editMemberNickname, setEditMemberNickname] = useState("");
@@ -106,6 +112,7 @@ function SettlementsContent() {
     setNicknameRuleInput(snapshot.club.nicknameRule ?? "");
     setRequireApprovalInput(Boolean(snapshot.club.requireJoinApproval));
     setIsPublicInput(snapshot.club.isPublic);
+    setShowRealNameInput(Boolean(snapshot.club.showRealName));
   }, [
     snapshot?.club.id,
     snapshot?.club.name,
@@ -117,6 +124,7 @@ function SettlementsContent() {
     snapshot?.club.bankHolder,
     snapshot?.club.nicknameRule,
     snapshot?.club.requireJoinApproval,
+    snapshot?.club.showRealName,
   ]);
 
   useEffect(() => {
@@ -145,6 +153,8 @@ function SettlementsContent() {
   } = snapshot;
 
   const canViewMemberDetails = isClubMemberRole(role);
+  const showRealNames = canViewRealName(role, club);
+  const memberById = new Map(members.map((m) => [m.id, m]));
   const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
     mode,
     role,
@@ -208,6 +218,7 @@ function SettlementsContent() {
         bankHolder: bankHolderInput.trim(),
         nicknameRule: nicknameRuleInput.trim(),
         requireJoinApproval: requireApprovalInput,
+        showRealName: showRealNameInput,
       });
       setMemberFeedback("✅ 클럽 정보 및 운영 설정이 저장되었습니다.");
     } catch (err) {
@@ -539,9 +550,16 @@ function SettlementsContent() {
               <>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   {currentPeriodDues.map((due) => {
+                    const displayMemberName = formatMemberDisplayName(
+                      due.memberName,
+                      memberById.get(due.memberId)?.depositorName,
+                      showRealNames
+                    );
                     const cardContent = (
                       <>
-                        <span className="font-bold text-slate-900">{due.memberName}</span>
+                        <span className="truncate font-bold text-slate-900">
+                          {displayMemberName}
+                        </span>
                         <span
                           className={cn(
                             "text-[11px] font-bold",
@@ -753,6 +771,20 @@ function SettlementsContent() {
                   <strong>비공개 클럽</strong>으로 전환 (회원 외 입장 불가 · 초대코드로만 가입)
                 </span>
               </label>
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={showRealNameInput}
+                  onChange={(e) => setShowRealNameInput(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700"
+                />
+                <span>
+                  <strong>회원 실명(입금자명) 공개</strong>
+                  <span className="mt-0.5 block text-[11px] text-slate-500">
+                    회원 목록·입금 현황·랭킹 등에 &apos;닉네임(실명)&apos;으로 표시합니다. 비공개로 설정해도 운영진에게는 실명이 표시됩니다.
+                  </span>
+                </span>
+              </label>
               <button
                 type="submit"
                 disabled={savingClubSettings}
@@ -788,12 +820,13 @@ function SettlementsContent() {
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-bold text-slate-900">{pm.nickname}</span>
-                          {role === "admin" && pm.depositorName && (
-                            <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600 ring-1 ring-slate-200">
-                              입금: {pm.depositorName}
-                            </span>
-                          )}
+                          <span className="font-bold text-slate-900">
+                            {formatMemberDisplayName(
+                              pm.nickname,
+                              pm.depositorName,
+                              showRealNames
+                            )}
+                          </span>
                         </div>
                         <p className="mt-0.5 text-[11px] text-slate-500">
                           {formatGenderLabel(pm.gender)} · NTRP {formatNtrp(pm.ntrp)}
@@ -842,20 +875,17 @@ function SettlementsContent() {
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-sm font-bold text-slate-900">
-                            {member.nickname}
+                            {formatMemberDisplayName(
+                              member.nickname,
+                              member.depositorName,
+                              showRealNames
+                            )}
                           </span>
                           {member.role !== "member" && (
                             <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
                               {member.role === "owner" ? "방장" : "운영진"}
                             </span>
                           )}
-                          {role === "admin" &&
-                            member.depositorName &&
-                            member.depositorName !== member.nickname && (
-                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                                입금: {member.depositorName}
-                              </span>
-                            )}
                         </div>
                         <p className="mt-0.5 text-[11px] text-slate-500">
                           {formatGenderLabel(member.gender)} · 구력{" "}
@@ -1043,7 +1073,13 @@ function SettlementsContent() {
                     className="flex items-center justify-between gap-2 py-2 text-xs"
                   >
                     <div className="min-w-0">
-                      <span className="font-bold text-slate-700">{im.nickname}</span>
+                      <span className="font-bold text-slate-700">
+                        {formatMemberDisplayName(
+                          im.nickname,
+                          im.depositorName,
+                          showRealNames
+                        )}
+                      </span>
                       <span className="ml-1.5 text-[11px] text-slate-400">
                         {formatGenderLabel(im.gender)} · NTRP {formatNtrp(im.ntrp)}
                       </span>

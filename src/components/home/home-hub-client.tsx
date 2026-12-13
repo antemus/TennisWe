@@ -82,6 +82,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [nicknameRule, setNicknameRule] = useState("");
   const [requireJoinApproval, setRequireJoinApproval] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
+  const [showRealName, setShowRealName] = useState(false);
   const [clubDesc, setClubDesc] = useState("");
   const [bankAccount, setBankAccount] = useState("");
   const [creating, setCreating] = useState(false);
@@ -173,6 +174,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
         ownerNickname: ownerNickname.trim(),
         nicknameRule: nicknameRule.trim(),
         requireJoinApproval,
+        showRealName,
         bankAccount,
       });
       setClubName("");
@@ -181,6 +183,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
       setNicknameRule("");
       setRequireJoinApproval(false);
       setIsPrivate(false);
+      setShowRealName(false);
       setClubDesc("");
       setBankAccount("");
       setShowCreate(false);
@@ -433,6 +436,20 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   />
                   <span>
                     <strong>비공개 클럽</strong>으로 만들기 (회원 외 입장 불가 · 초대코드 가입)
+                  </span>
+                </label>
+                <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={showRealName}
+                    onChange={(e) => setShowRealName(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700"
+                  />
+                  <span>
+                    <strong>회원 실명(입금자명) 공개</strong>
+                    <span className="mt-0.5 block text-[11px] text-slate-500">
+                      회원 목록·입금 현황·랭킹에 &apos;닉네임(실명)&apos;을 표시합니다 (비공개 시 운영진만 열람).
+                    </span>
                   </span>
                 </label>
                 {createError && (

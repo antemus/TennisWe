@@ -29,6 +29,7 @@ export interface Club {
   bankHolder: string;
   nicknameRule?: string;
   requireJoinApproval?: boolean;
+  showRealName?: boolean;
   memberCount?: number;
   myRole?: ClubRole | null;
   myMemberStatus?: "active" | "pending" | "inactive" | null;
