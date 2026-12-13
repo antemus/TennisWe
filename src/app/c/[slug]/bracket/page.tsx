@@ -27,6 +27,7 @@ import {
   type BracketPlayerInput,
 } from "@/lib/bracket/generator";
 import {
+  canManageSessionBracket,
   computeSessionStandings,
   countSessionScoredMatches,
   isMatchScored,
@@ -74,8 +75,10 @@ export default function BracketPage() {
   const slug = params.slug;
   const { user } = useAuth();
   const {
+    activeMemberId,
     getClubMode,
     getEffectiveRole,
+    getMyMember,
     resolveSnapshot,
     generateBracket,
     recordMatchScore,
@@ -168,8 +171,15 @@ export default function BracketPage() {
     ? computeSessionStandings(snapshot, selectedSession.id)
     : [];
 
-  const canEdit = role === "admin" || role === "member";
-  const isAdmin = role === "admin";
+  const myMemberId = mode === "live" ? (getMyMember(slug)?.id ?? null) : activeMemberId;
+  const canManageBracket = selectedSession
+    ? canManageSessionBracket({
+        role,
+        participants,
+        sessionId: selectedSession.id,
+        myMemberId,
+      })
+    : role === "admin";
   const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
     mode,
     role,
@@ -445,7 +455,7 @@ export default function BracketPage() {
           {canViewThisSession && (
             <div className="space-y-2 pt-0.5">
               <div className="flex items-center gap-2">
-                {canEdit && (
+                {canManageBracket && (
                   <button
                     type="button"
                     disabled={generating || hasScoredMatches}
@@ -475,7 +485,7 @@ export default function BracketPage() {
                     </span>
                   </button>
                 )}
-                {isAdmin && (
+                {canManageBracket && (
                   <button
                     type="button"
                     disabled={editablePlayerOptions.length < 2}
@@ -499,11 +509,17 @@ export default function BracketPage() {
                   label="대진표 카톡 공유"
                   variant="kakao"
                   size="md"
-                  className={canEdit ? "py-2.5 text-xs" : "w-full py-2.5 text-xs"}
+                  className={canManageBracket ? "py-2.5 text-xs" : "w-full py-2.5 text-xs"}
                 />
               </div>
 
-              {isAdmin && showAddMatch && (
+              {role === "member" && !canManageBracket && (
+                <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600">
+                  본인이 확정 참가한 모임의 대진표만 수정·점수 입력할 수 있습니다.
+                </p>
+              )}
+
+              {canManageBracket && showAddMatch && (
                 <MatchEditorPanel
                   mode="create"
                   formatOptions={FORMAT_OPTIONS}
@@ -520,7 +536,7 @@ export default function BracketPage() {
                 />
               )}
 
-              {canEdit && hasScoredMatches && (
+              {canManageBracket && hasScoredMatches && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium">
@@ -669,7 +685,7 @@ export default function BracketPage() {
                           >
                             {isDone ? "경기 종료" : "경기 예정"}
                           </span>
-                          {isAdmin && !isEditingLineup && (
+                          {canManageBracket && !isEditingLineup && (
                             <button
                               type="button"
                               onClick={() => openLineupEditor(match)}
@@ -679,7 +695,7 @@ export default function BracketPage() {
                               대진 수정
                             </button>
                           )}
-                          {canEdit && !isEditing && (
+                          {canManageBracket && !isEditing && (
                             <button
                               type="button"
                               onClick={() => openScoreEditor(match)}
@@ -805,7 +821,7 @@ export default function BracketPage() {
                       </div>
 
                       {/* Inline Match Lineup Editor */}
-                      {isAdmin && isEditingLineup && (
+                      {canManageBracket && isEditingLineup && (
                         <MatchEditorPanel
                           key={`edit-${match.id}-${match.roundNo}-${match.courtNo}-${match.format}`}
                           mode="edit"

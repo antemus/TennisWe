@@ -1083,11 +1083,25 @@ export async function reviewGuestRequestDb(
   return { addedStatus: status, waitlistOrder };
 }
 
+const BRACKET_MIGRATION_HINT =
+  "202612140002_member_participant_bracket_edit.sql 적용 여부를 확인하세요.";
+
 async function rollbackMatchEloInDb(
   supabase: BrowserSupabaseClient,
+  sessionId: number,
   matchIds: number[]
 ): Promise<void> {
   if (matchIds.length === 0) return;
+
+  const { error: rpcErr } = await supabase.rpc("rollback_match_elo", {
+    p_session_id: sessionId,
+    p_match_ids: matchIds,
+  });
+  if (!rpcErr) return;
+
+  if (!isMissingSchemaError(rpcErr, "rollback_match_elo")) {
+    throw new Error(rpcErr.message);
+  }
 
   const { data: rhRows, error: rhErr } = await supabase
     .from("rating_history")
@@ -1134,6 +1148,47 @@ async function rollbackMatchEloInDb(
   await supabase.from("rating_history").delete().in("match_id", matchIds);
 }
 
+async function applyMatchEloInDb(
+  supabase: BrowserSupabaseClient,
+  clubId: number,
+  matchId: number,
+  updatedMembers: ClubMember[],
+  eloImpacts: MatchEloImpact[]
+): Promise<void> {
+  if (eloImpacts.length === 0) return;
+
+  const { error: rpcErr } = await supabase.rpc("apply_match_elo", {
+    p_match_id: matchId,
+    p_impacts: eloImpacts.map((imp) => ({
+      memberId: imp.memberId,
+      delta: imp.delta,
+    })),
+  });
+  if (!rpcErr) return;
+
+  if (!isMissingSchemaError(rpcErr, "apply_match_elo")) {
+    throw new Error(rpcErr.message);
+  }
+
+  for (const imp of eloImpacts) {
+    const member = updatedMembers.find((m) => m.id === imp.memberId);
+    if (!member) continue;
+    await supabase
+      .from("club_members")
+      .update({ elo_rating: member.eloRating })
+      .eq("id", member.id);
+
+    await supabase.from("rating_history").insert({
+      club_id: clubId,
+      member_id: member.id,
+      match_id: matchId,
+      elo_before: member.eloRating - imp.delta,
+      elo_after: member.eloRating,
+      delta: imp.delta,
+    });
+  }
+}
+
 async function insertMatchRowWithPlayers(
   supabase: BrowserSupabaseClient,
   sessionId: number,
@@ -1154,7 +1209,9 @@ async function insertMatchRowWithPlayers(
     .single();
 
   if (mErr || !inserted) {
-    throw new Error(mErr?.message ?? "경기 저장에 실패했습니다.");
+    throw new Error(
+      `${mErr?.message ?? "경기 저장에 실패했습니다."} (${BRACKET_MIGRATION_HINT})`
+    );
   }
 
   const playerRows = match.players.map((p) => ({
@@ -1183,7 +1240,7 @@ export async function replaceBracketDb(
     (row: { id: number }) => row.id
   );
 
-  await rollbackMatchEloInDb(supabase, existingIds);
+  await rollbackMatchEloInDb(supabase, sessionId, existingIds);
 
   const { error: delErr } = await supabase
     .from("matches")
@@ -1191,7 +1248,7 @@ export async function replaceBracketDb(
     .eq("session_id", sessionId);
   if (delErr) {
     throw new Error(
-      `대진표 초기화 오류(${delErr.message}). 202612130002_live_policies.sql 적용 여부를 확인하세요.`
+      `대진표 초기화 오류(${delErr.message}). ${BRACKET_MIGRATION_HINT}`
     );
   }
 
@@ -1215,7 +1272,7 @@ export async function updateMatchDb(
   updatedMembers: ClubMember[]
 ): Promise<void> {
   const supabase = getClientOrThrow();
-  await rollbackMatchEloInDb(supabase, [oldMatchId]);
+  await rollbackMatchEloInDb(supabase, updatedMatch.sessionId, [oldMatchId]);
 
   const { error: delErr } = await supabase
     .from("matches")
@@ -1223,7 +1280,7 @@ export async function updateMatchDb(
     .eq("id", oldMatchId);
   if (delErr) {
     throw new Error(
-      `경기 수정 오류(${delErr.message}). 202612130002_live_policies.sql 적용 여부를 확인하세요.`
+      `경기 수정 오류(${delErr.message}). ${BRACKET_MIGRATION_HINT}`
     );
   }
 
@@ -1233,39 +1290,33 @@ export async function updateMatchDb(
     updatedMatch
   );
 
-  for (const imp of updatedMatch.eloApplied ?? []) {
-    const member = updatedMembers.find((m) => m.id === imp.memberId);
-    if (!member) continue;
-    await supabase
-      .from("club_members")
-      .update({ elo_rating: member.eloRating })
-      .eq("id", member.id);
-
-    await supabase.from("rating_history").insert({
-      club_id: clubId,
-      member_id: member.id,
-      match_id: newMatchId,
-      elo_before: member.eloRating - imp.delta,
-      elo_after: member.eloRating,
-      delta: imp.delta,
-    });
-  }
+  await applyMatchEloInDb(
+    supabase,
+    clubId,
+    newMatchId,
+    updatedMembers,
+    updatedMatch.eloApplied ?? []
+  );
 }
 
-export async function deleteMatchDb(matchId: number): Promise<void> {
+export async function deleteMatchDb(
+  sessionId: number,
+  matchId: number
+): Promise<void> {
   const supabase = getClientOrThrow();
-  await rollbackMatchEloInDb(supabase, [matchId]);
+  await rollbackMatchEloInDb(supabase, sessionId, [matchId]);
 
   const { error } = await supabase.from("matches").delete().eq("id", matchId);
   if (error) {
     throw new Error(
-      `경기 삭제 오류(${error.message}). 202612130002_live_policies.sql 적용 여부를 확인하세요.`
+      `경기 삭제 오류(${error.message}). ${BRACKET_MIGRATION_HINT}`
     );
   }
 }
 
 export async function recordMatchScoreDb(
   clubId: number,
+  sessionId: number,
   matchId: number,
   teamAScore: number,
   teamBScore: number,
@@ -1273,6 +1324,8 @@ export async function recordMatchScoreDb(
   eloImpacts: MatchEloImpact[]
 ): Promise<void> {
   const supabase = getClientOrThrow();
+
+  await rollbackMatchEloInDb(supabase, sessionId, [matchId]);
 
   const { error: mErr } = await supabase
     .from("matches")
@@ -1284,25 +1337,17 @@ export async function recordMatchScoreDb(
     })
     .eq("id", matchId);
 
-  if (mErr) throw new Error(mErr.message);
-
-  for (const imp of eloImpacts) {
-    const member = updatedMembers.find((m) => m.id === imp.memberId);
-    if (!member) continue;
-    await supabase
-      .from("club_members")
-      .update({ elo_rating: member.eloRating })
-      .eq("id", member.id);
-
-    await supabase.from("rating_history").insert({
-      club_id: clubId,
-      member_id: member.id,
-      match_id: matchId,
-      elo_before: member.eloRating - imp.delta,
-      elo_after: member.eloRating,
-      delta: imp.delta,
-    });
+  if (mErr) {
+    throw new Error(`${mErr.message} (${BRACKET_MIGRATION_HINT})`);
   }
+
+  await applyMatchEloInDb(
+    supabase,
+    clubId,
+    matchId,
+    updatedMembers,
+    eloImpacts
+  );
 }
 
 export async function upsertSettlementDb(

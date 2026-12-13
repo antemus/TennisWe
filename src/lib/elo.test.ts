@@ -3,11 +3,13 @@ import { getDemoClubSnapshot } from "@/lib/demo-data";
 import {
   addManualMatchInSnapshot,
   calculateTeamEloDelta,
+  canManageSessionBracket,
   computeMemberProfileStats,
   computeSessionStandings,
   countSessionScoredMatches,
   deleteMatchInSnapshot,
   isMatchScored,
+  isMemberSessionParticipant,
   ntrpToInitialElo,
   recordMatchScoreInSnapshot,
   replaceSessionMatchesInSnapshot,
@@ -182,5 +184,46 @@ describe("elo engine", () => {
     expect(afterDelete.members.find((m) => m.id === 3)?.losses).toBe(
       p3Before.losses
     );
+  });
+
+  it("allows confirmed regular members to manage brackets only for sessions they participate in", () => {
+    const initial = loadFixture();
+    // In demo fixture Session 1: member 2 is confirmed, member 9 is waitlisted, member 10 is waitlisted
+    expect(isMemberSessionParticipant(initial.participants, 1, 2)).toBe(true);
+    expect(isMemberSessionParticipant(initial.participants, 1, 9)).toBe(false);
+    expect(isMemberSessionParticipant(initial.participants, 1, null)).toBe(false);
+
+    expect(
+      canManageSessionBracket({
+        role: "admin",
+        participants: initial.participants,
+        sessionId: 1,
+        myMemberId: 999,
+      })
+    ).toBe(true);
+    expect(
+      canManageSessionBracket({
+        role: "member",
+        participants: initial.participants,
+        sessionId: 1,
+        myMemberId: 2,
+      })
+    ).toBe(true);
+    expect(
+      canManageSessionBracket({
+        role: "member",
+        participants: initial.participants,
+        sessionId: 1,
+        myMemberId: 9,
+      })
+    ).toBe(false);
+    expect(
+      canManageSessionBracket({
+        role: "guest",
+        participants: initial.participants,
+        sessionId: 1,
+        myMemberId: 2,
+      })
+    ).toBe(false);
   });
 });

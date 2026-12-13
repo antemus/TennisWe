@@ -2,11 +2,13 @@ import { computeMemberRankings } from "@/lib/demo-data";
 import type {
   ClubMember,
   ClubSnapshot,
+  DemoRole,
   Match,
   MatchEloImpact,
   MatchFormat,
   MatchPlayer,
   MemberStats,
+  SessionParticipant,
 } from "@/types/domain";
 
 export function ntrpToInitialElo(ntrp: number): number {
@@ -255,6 +257,37 @@ export function deleteMatchInSnapshot(
     members: rolledBackMembers,
     matches: snapshot.matches.filter((m) => m.id !== matchId),
   };
+}
+
+export function isMemberSessionParticipant(
+  participants: SessionParticipant[],
+  sessionId: number,
+  memberId: number | null | undefined
+): boolean {
+  if (memberId == null) return false;
+  return participants.some(
+    (p) =>
+      p.sessionId === sessionId &&
+      p.memberId === memberId &&
+      p.status === "confirmed"
+  );
+}
+
+export function canManageSessionBracket(options: {
+  role: DemoRole;
+  participants: SessionParticipant[];
+  sessionId: number;
+  myMemberId: number | null | undefined;
+}): boolean {
+  if (options.role === "admin") return true;
+  if (options.role === "member") {
+    return isMemberSessionParticipant(
+      options.participants,
+      options.sessionId,
+      options.myMemberId
+    );
+  }
+  return false;
 }
 
 export function isMatchScored(

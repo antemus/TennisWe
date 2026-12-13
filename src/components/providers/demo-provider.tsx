@@ -24,6 +24,7 @@ import {
 } from "@/lib/demo-data";
 import {
   addManualMatchInSnapshot,
+  canManageSessionBracket,
   countSessionScoredMatches,
   deleteMatchInSnapshot,
   ntrpToInitialElo,
@@ -546,6 +547,30 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       return role;
     },
     [getClubMode, liveMyMembers, role, user]
+  );
+
+  const assertCanManageBracket = useCallback(
+    (slug: string, current: ClubSnapshot, sessionId: number) => {
+      const effectiveRole = getEffectiveRole(slug);
+      const myMemberId =
+        getClubMode(slug) === "live"
+          ? (liveMyMembers[slug]?.id ?? null)
+          : activeMemberId;
+      if (
+        !canManageSessionBracket({
+          role: effectiveRole,
+          participants: current.participants,
+          sessionId,
+          myMemberId,
+        })
+      ) {
+        throw new Error(
+          "운영진 또는 해당 모임에 확정 참가한 정회원만 대진표를 수정할 수 있습니다."
+        );
+      }
+      return effectiveRole;
+    },
+    [activeMemberId, getClubMode, getEffectiveRole, liveMyMembers]
   );
 
   const resolveSnapshot = useCallback(
@@ -1291,11 +1316,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }
     ) => {
       const current = requireSnapshot(slug);
+      const effectiveRole = assertCanManageBracket(slug, current, sessionId);
       const scoredCount = countSessionScoredMatches(current.matches, sessionId);
-      if (scoredCount > 0 && !options.allowOverwriteScored) {
-        throw new Error(
-          `이미 점수가 입력된 경기가 ${scoredCount}건 있어 대진표를 바로 다시 섞을 수 없습니다.`
-        );
+      if (scoredCount > 0) {
+        if (!options.allowOverwriteScored) {
+          throw new Error(
+            `이미 점수가 입력된 경기가 ${scoredCount}건 있어 대진표를 바로 다시 섞을 수 없습니다.`
+          );
+        }
+        if (effectiveRole !== "admin") {
+          throw new Error("점수가 기록된 대진표 초기화는 운영진만 실행할 수 있습니다.");
+        }
       }
       const confirmed = current.participants.filter(
         (p) => p.sessionId === sessionId && p.status === "confirmed"
@@ -1338,12 +1369,25 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       persistSnapshots({ ...snapshots, [slug]: updated });
       return { matches, fairness };
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [
+      assertCanManageBracket,
+      requireSnapshot,
+      getClubMode,
+      refreshClub,
+      snapshots,
+      persistSnapshots,
+    ]
   );
 
   const recordMatchScore = useCallback(
     async (slug: string, matchId: number, teamAScore: number, teamBScore: number) => {
       const current = requireSnapshot(slug);
+      const targetMatch = current.matches.find((m) => m.id === matchId);
+      if (!targetMatch) {
+        throw new Error("경기를 찾을 수 없습니다.");
+      }
+      assertCanManageBracket(slug, current, targetMatch.sessionId);
+
       const result = recordMatchScoreInSnapshot(
         current,
         matchId,
@@ -1354,6 +1398,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       if (getClubMode(slug) === "live") {
         await recordMatchScoreDb(
           current.club.id,
+          targetMatch.sessionId,
           matchId,
           teamAScore,
           teamBScore,
@@ -1370,12 +1415,20 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         deltaB: result.deltaB,
       };
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [
+      assertCanManageBracket,
+      requireSnapshot,
+      getClubMode,
+      refreshClub,
+      snapshots,
+      persistSnapshots,
+    ]
   );
 
   const addManualMatch = useCallback(
     async (slug: string, sessionId: number, input: UpsertManualMatchInput) => {
       const current = requireSnapshot(slug);
+      assertCanManageBracket(slug, current, sessionId);
       const result = addManualMatchInSnapshot(current, sessionId, input);
 
       if (getClubMode(slug) === "live") {
@@ -1387,12 +1440,25 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       persistSnapshots({ ...snapshots, [slug]: result.snapshot });
       return result.created;
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [
+      assertCanManageBracket,
+      requireSnapshot,
+      getClubMode,
+      refreshClub,
+      snapshots,
+      persistSnapshots,
+    ]
   );
 
   const updateBracketMatch = useCallback(
     async (slug: string, matchId: number, input: UpsertManualMatchInput) => {
       const current = requireSnapshot(slug);
+      const targetMatch = current.matches.find((m) => m.id === matchId);
+      if (!targetMatch) {
+        throw new Error("경기를 찾을 수 없습니다.");
+      }
+      assertCanManageBracket(slug, current, targetMatch.sessionId);
+
       const result = updateMatchInSnapshot(current, matchId, input);
 
       if (getClubMode(slug) === "live") {
@@ -1409,23 +1475,43 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       persistSnapshots({ ...snapshots, [slug]: result.snapshot });
       return result.match;
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [
+      assertCanManageBracket,
+      requireSnapshot,
+      getClubMode,
+      refreshClub,
+      snapshots,
+      persistSnapshots,
+    ]
   );
 
   const deleteBracketMatch = useCallback(
     async (slug: string, matchId: number) => {
       const current = requireSnapshot(slug);
+      const targetMatch = current.matches.find((m) => m.id === matchId);
+      if (!targetMatch) {
+        throw new Error("경기를 찾을 수 없습니다.");
+      }
+      assertCanManageBracket(slug, current, targetMatch.sessionId);
+
       const updated = deleteMatchInSnapshot(current, matchId);
 
       if (getClubMode(slug) === "live") {
-        await deleteMatchDb(matchId);
+        await deleteMatchDb(targetMatch.sessionId, matchId);
         await refreshClub(slug);
         return;
       }
 
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [
+      assertCanManageBracket,
+      requireSnapshot,
+      getClubMode,
+      refreshClub,
+      snapshots,
+      persistSnapshots,
+    ]
   );
 
   const upsertSettlement = useCallback(
