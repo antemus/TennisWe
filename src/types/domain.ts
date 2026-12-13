@@ -220,6 +220,22 @@ export interface MembershipDue {
   memberName: string;
   amount: number;
   isPaid: boolean;
+  paymentRequested?: boolean;
+  note?: string;
+}
+
+export type LedgerEntryType = "income" | "expense";
+
+export interface ClubLedgerEntry {
+  id: number;
+  clubId: number;
+  entryType: LedgerEntryType;
+  category: string;
+  title: string;
+  amount: number;
+  occurredOn: string;
+  note?: string;
+  createdAt: string;
 }
 
 export interface MemberStats extends ClubMember {
@@ -239,4 +255,5 @@ export interface ClubSnapshot {
   settlements: Settlement[];
   settlementItems: SettlementItem[];
   membershipDues: MembershipDue[];
+  ledgerEntries?: ClubLedgerEntry[];
 }

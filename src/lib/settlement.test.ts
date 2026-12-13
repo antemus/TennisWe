@@ -1,16 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { getDemoClubSnapshot } from "@/lib/demo-data";
 import {
+  addClubLedgerEntryInSnapshot,
+  addMemberToDuesPeriodInSnapshot,
   applyDepositMatchesInSnapshot,
   applyDuesDepositMatchesInSnapshot,
+  bulkUpdatePeriodDuesAmountInSnapshot,
   calculateSettlementShares,
+  computeClubLedgerSummary,
   createMembershipDuesPeriodInSnapshot,
+  deleteClubLedgerEntryInSnapshot,
+  getMemberUnpaidDuesSummary,
   matchBankDepositsFromText,
   matchDuesDepositsFromText,
+  removeMembershipDueInSnapshot,
+  requestMembershipDuePaymentInSnapshot,
   requestSettlementPaymentInSnapshot,
   summarizeAllUnpaidDues,
   toggleMembershipDueInSnapshot,
   toggleSettlementItemPaidInSnapshot,
+  updateMembershipDueInSnapshot,
   upsertSettlementInSnapshot,
 } from "@/lib/settlement";
 
@@ -281,5 +290,94 @@ describe("settlement engine", () => {
       applied.members
     );
     expect(summaryAfter.totalUnpaidCount).toBe(11);
+  });
+
+  it("supports dues payment requests, individual/bulk editing, long-term unpaid detection, and ledger balance", () => {
+    const initial = loadFixture();
+    // 1) Request payment on unpaid due #9 (백핸드호) then mark paid -> clears request flag
+    const unpaidDue9 = initial.membershipDues.find((d) => d.memberId === 9)!;
+    const requested = requestMembershipDuePaymentInSnapshot(initial, unpaidDue9.id);
+    expect(
+      requested.membershipDues.find((d) => d.id === unpaidDue9.id)?.paymentRequested
+    ).toBe(true);
+    const paid = toggleMembershipDueInSnapshot(requested, unpaidDue9.id);
+    expect(
+      paid.membershipDues.find((d) => d.id === unpaidDue9.id)?.paymentRequested
+    ).toBe(false);
+
+    // 2) Create 2027-01 so unpaid member 10 (드롭샷빈) reaches 2 months -> isLongTermUnpaid = true
+    const { snapshot: withJan } = createMembershipDuesPeriodInSnapshot(
+      initial,
+      "2027-01",
+      30000
+    );
+    const member10Status = getMemberUnpaidDuesSummary(withJan.membershipDues, 10);
+    expect(member10Status.isLongTermUnpaid).toBe(true);
+    expect(member10Status.unpaidCount).toBe(2);
+    expect(member10Status.totalAmount).toBe(60000);
+
+    // 3) Individual update (amount + note), remove & re-add member, and bulk update only unpaid
+    const targetDue = withJan.membershipDues.find(
+      (d) => d.periodKey === "2027-01" && d.memberId === 10
+    )!;
+    const edited = updateMembershipDueInSnapshot(withJan, targetDue.id, {
+      amount: 15000,
+      note: "신규 월할 50%",
+    });
+    expect(edited.membershipDues.find((d) => d.id === targetDue.id)?.note).toBe(
+      "신규 월할 50%"
+    );
+
+    const removed = removeMembershipDueInSnapshot(edited, targetDue.id);
+    expect(removed.membershipDues.some((d) => d.id === targetDue.id)).toBe(false);
+    const { snapshot: reAdded, created } = addMemberToDuesPeriodInSnapshot(
+      removed,
+      "2027-01",
+      10,
+      15000,
+      "면제 예외"
+    );
+    expect(created.note).toBe("면제 예외");
+
+    const { snapshot: bulkUpdated, updatedCount } =
+      bulkUpdatePeriodDuesAmountInSnapshot(reAdded, "2026-12", 35000, true);
+    expect(updatedCount).toBe(3); // only 3 unpaid members in 2026-12 updated
+
+    // 4) Club ledger summary + add/delete entry
+    const baseLedger = computeClubLedgerSummary(
+      bulkUpdated.membershipDues,
+      bulkUpdated.ledgerEntries ?? []
+    );
+    // Paid dues: 7 * 30,000 = 210,000; extra income: 350,000; expense: 144,000 + 64,000 + 28,000 = 236,000
+    expect(baseLedger.paidDuesTotal).toBe(210000);
+    expect(baseLedger.extraIncomeTotal).toBe(350000);
+    expect(baseLedger.expenseTotal).toBe(236000);
+    expect(baseLedger.balance).toBe(324000);
+
+    const { snapshot: withExpense, created: newEntry } = addClubLedgerEntryInSnapshot(
+      bulkUpdated,
+      {
+        entryType: "expense",
+        category: "볼/용품",
+        title: "추가 공 10캔",
+        amount: 40000,
+        occurredOn: "2026-12-14",
+        note: "송년회용",
+      }
+    );
+    expect(
+      computeClubLedgerSummary(
+        withExpense.membershipDues,
+        withExpense.ledgerEntries ?? []
+      ).balance
+    ).toBe(284000);
+
+    const afterDelete = deleteClubLedgerEntryInSnapshot(withExpense, newEntry.id);
+    expect(
+      computeClubLedgerSummary(
+        afterDelete.membershipDues,
+        afterDelete.ledgerEntries ?? []
+      ).balance
+    ).toBe(324000);
   });
 });

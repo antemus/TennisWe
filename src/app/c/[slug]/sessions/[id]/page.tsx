@@ -35,7 +35,10 @@ import {
   isClubMemberRole,
   maskDisplayName,
 } from "@/lib/privacy";
-import type { SettlementSplitMode } from "@/lib/settlement";
+import {
+  getMemberUnpaidDuesSummary,
+  type SettlementSplitMode,
+} from "@/lib/settlement";
 import {
   cn,
   extractKstDateTimeParts,
@@ -990,6 +993,28 @@ export default function SessionDetailPage() {
                 (현재 NTRP {formatNtrp(selectedMember.ntrp)}). 참고 후 신청해 주세요.
               </p>
             )}
+
+          {(() => {
+            const duesStatus = getMemberUnpaidDuesSummary(
+              snapshot.membershipDues,
+              selectedMember.id
+            );
+            if (!duesStatus.isLongTermUnpaid) return null;
+            return (
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-900">
+                <span>
+                  미납 회비 <strong>{duesStatus.unpaidCount}개월</strong> (
+                  {formatKRW(duesStatus.totalAmount)})이 남아 있습니다.
+                </span>
+                <Link
+                  href={`/c/${slug}/settlements`}
+                  className="shrink-0 font-bold text-rose-700 underline"
+                >
+                  회비 확인 →
+                </Link>
+              </div>
+            );
+          })()}
         </section>
       )}
 

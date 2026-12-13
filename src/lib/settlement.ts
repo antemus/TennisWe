@@ -1,6 +1,8 @@
 import type {
+  ClubLedgerEntry,
   ClubMember,
   ClubSnapshot,
+  LedgerEntryType,
   MembershipDue,
   SessionParticipant,
   Settlement,
@@ -46,13 +48,22 @@ export interface DuesDepositMatchResult {
   depositorName?: string;
 }
 
+export interface AllUnpaidDuesPeriodItem {
+  dueId: number;
+  periodKey: string;
+  amount: number;
+  paymentRequested?: boolean;
+  note?: string;
+}
+
 export interface AllUnpaidDuesMemberSummary {
   memberId: number;
   memberName: string;
   depositorName?: string;
   unpaidCount: number;
+  isLongTermUnpaid: boolean;
   totalAmount: number;
-  unpaidPeriods: { dueId: number; periodKey: string; amount: number }[];
+  unpaidPeriods: AllUnpaidDuesPeriodItem[];
 }
 
 export interface AllUnpaidDuesSummary {
@@ -60,6 +71,23 @@ export interface AllUnpaidDuesSummary {
   totalUnpaidAmount: number;
   unpaidMemberCount: number;
   byMember: AllUnpaidDuesMemberSummary[];
+}
+
+export interface ClubLedgerSummary {
+  paidDuesTotal: number;
+  extraIncomeTotal: number;
+  expenseTotal: number;
+  totalIncome: number;
+  balance: number;
+}
+
+export interface CreateLedgerEntryInput {
+  entryType: LedgerEntryType;
+  category: string;
+  title: string;
+  amount: number;
+  occurredOn: string;
+  note?: string;
 }
 
 function nextId(items: { id: number }[]): number {
@@ -411,9 +439,143 @@ export function toggleMembershipDueInSnapshot(
 
   return {
     ...snapshot,
+    membershipDues: snapshot.membershipDues.map((d) => {
+      if (d.id !== dueId) return d;
+      const nextPaid = !d.isPaid;
+      return {
+        ...d,
+        isPaid: nextPaid,
+        paymentRequested: nextPaid ? false : d.paymentRequested,
+      };
+    }),
+  };
+}
+
+export function requestMembershipDuePaymentInSnapshot(
+  snapshot: ClubSnapshot,
+  dueId: number
+): ClubSnapshot {
+  const target = snapshot.membershipDues.find((d) => d.id === dueId);
+  if (!target) throw new Error("회비 내역을 찾을 수 없습니다.");
+  if (target.isPaid) return snapshot;
+
+  return {
+    ...snapshot,
     membershipDues: snapshot.membershipDues.map((d) =>
-      d.id === dueId ? { ...d, isPaid: !d.isPaid } : d
+      d.id === dueId ? { ...d, paymentRequested: true } : d
     ),
+  };
+}
+
+export function updateMembershipDueInSnapshot(
+  snapshot: ClubSnapshot,
+  dueId: number,
+  input: { amount?: number; note?: string }
+): ClubSnapshot {
+  const target = snapshot.membershipDues.find((d) => d.id === dueId);
+  if (!target) throw new Error("회비 내역을 찾을 수 없습니다.");
+
+  const nextAmount =
+    input.amount !== undefined ? Math.floor(input.amount) : target.amount;
+  if (!Number.isFinite(nextAmount) || nextAmount < 0) {
+    throw new Error("회비 금액은 0원 이상이어야 합니다.");
+  }
+
+  return {
+    ...snapshot,
+    membershipDues: snapshot.membershipDues.map((d) =>
+      d.id === dueId
+        ? {
+            ...d,
+            amount: nextAmount,
+            note: input.note !== undefined ? input.note.trim() : d.note,
+          }
+        : d
+    ),
+  };
+}
+
+export function bulkUpdatePeriodDuesAmountInSnapshot(
+  snapshot: ClubSnapshot,
+  periodKey: string,
+  amount: number,
+  onlyUnpaid = true
+): { snapshot: ClubSnapshot; updatedCount: number } {
+  const cleanAmount = Math.floor(amount);
+  if (!Number.isFinite(cleanAmount) || cleanAmount < 0) {
+    throw new Error("회비 금액을 올바르게 입력해 주세요.");
+  }
+
+  let updatedCount = 0;
+  const nextDues = snapshot.membershipDues.map((d) => {
+    if (d.periodKey !== periodKey) return d;
+    if (onlyUnpaid && d.isPaid) return d;
+    updatedCount += 1;
+    return { ...d, amount: cleanAmount };
+  });
+
+  return {
+    snapshot: { ...snapshot, membershipDues: nextDues },
+    updatedCount,
+  };
+}
+
+export function addMemberToDuesPeriodInSnapshot(
+  snapshot: ClubSnapshot,
+  periodKey: string,
+  memberId: number,
+  amount: number,
+  note = ""
+): { snapshot: ClubSnapshot; created: MembershipDue } {
+  const cleanPeriod = periodKey.trim();
+  if (!/^\d{4}-\d{2}$/.test(cleanPeriod)) {
+    throw new Error("회비 기간은 YYYY-MM 형식이어야 합니다.");
+  }
+  const cleanAmount = Math.floor(amount);
+  if (!Number.isFinite(cleanAmount) || cleanAmount < 0) {
+    throw new Error("회비 금액을 올바르게 입력해 주세요.");
+  }
+  const member = snapshot.members.find((m) => m.id === memberId);
+  if (!member) throw new Error("회원을 찾을 수 없습니다.");
+
+  const dup = snapshot.membershipDues.some(
+    (d) => d.periodKey === cleanPeriod && d.memberId === memberId
+  );
+  if (dup) {
+    throw new Error(`${member.nickname} 님은 이미 ${cleanPeriod} 회비판에 등록되어 있습니다.`);
+  }
+
+  const created: MembershipDue = {
+    id: nextId(snapshot.membershipDues),
+    clubId: snapshot.club.id,
+    periodKey: cleanPeriod,
+    memberId: member.id,
+    memberName: member.nickname,
+    amount: cleanAmount,
+    isPaid: false,
+    paymentRequested: false,
+    note: note.trim(),
+  };
+
+  return {
+    snapshot: {
+      ...snapshot,
+      membershipDues: [...snapshot.membershipDues, created],
+    },
+    created,
+  };
+}
+
+export function removeMembershipDueInSnapshot(
+  snapshot: ClubSnapshot,
+  dueId: number
+): ClubSnapshot {
+  const exists = snapshot.membershipDues.some((d) => d.id === dueId);
+  if (!exists) throw new Error("회비 내역을 찾을 수 없습니다.");
+
+  return {
+    ...snapshot,
+    membershipDues: snapshot.membershipDues.filter((d) => d.id !== dueId),
   };
 }
 
@@ -526,7 +688,7 @@ export function applyDuesDepositMatchesInSnapshot(
   return {
     ...snapshot,
     membershipDues: snapshot.membershipDues.map((d) =>
-      idSet.has(d.id) ? { ...d, isPaid: true } : d
+      idSet.has(d.id) ? { ...d, isPaid: true, paymentRequested: false } : d
     ),
   };
 }
@@ -548,26 +710,29 @@ export function summarizeAllUnpaidDues(
     const liveMember = memberById.get(due.memberId);
     const resolvedName = liveMember?.nickname ?? due.memberName;
     const resolvedDepositor = liveMember?.depositorName?.trim() || undefined;
+    const periodItem: AllUnpaidDuesPeriodItem = {
+      dueId: due.id,
+      periodKey: due.periodKey,
+      amount: due.amount,
+      paymentRequested: Boolean(due.paymentRequested),
+      note: due.note?.trim() || undefined,
+    };
 
     const existing = grouped.get(due.memberId);
     if (existing) {
       existing.unpaidCount += 1;
+      existing.isLongTermUnpaid = existing.unpaidCount >= 2;
       existing.totalAmount += due.amount;
-      existing.unpaidPeriods.push({
-        dueId: due.id,
-        periodKey: due.periodKey,
-        amount: due.amount,
-      });
+      existing.unpaidPeriods.push(periodItem);
     } else {
       grouped.set(due.memberId, {
         memberId: due.memberId,
         memberName: resolvedName,
         depositorName: resolvedDepositor,
         unpaidCount: 1,
+        isLongTermUnpaid: false,
         totalAmount: due.amount,
-        unpaidPeriods: [
-          { dueId: due.id, periodKey: due.periodKey, amount: due.amount },
-        ],
+        unpaidPeriods: [periodItem],
       });
     }
   }
@@ -575,6 +740,7 @@ export function summarizeAllUnpaidDues(
   const byMember = Array.from(grouped.values())
     .map((entry) => ({
       ...entry,
+      isLongTermUnpaid: entry.unpaidCount >= 2,
       unpaidPeriods: [...entry.unpaidPeriods].sort((a, b) =>
         a.periodKey.localeCompare(b.periodKey)
       ),
@@ -591,5 +757,103 @@ export function summarizeAllUnpaidDues(
     totalUnpaidAmount,
     unpaidMemberCount: byMember.length,
     byMember,
+  };
+}
+
+export function getMemberUnpaidDuesSummary(
+  dues: MembershipDue[],
+  memberId: number
+): {
+  unpaidCount: number;
+  totalAmount: number;
+  periods: AllUnpaidDuesPeriodItem[];
+  isLongTermUnpaid: boolean;
+} {
+  const periods = dues
+    .filter((d) => d.memberId === memberId && !d.isPaid)
+    .map((d) => ({
+      dueId: d.id,
+      periodKey: d.periodKey,
+      amount: d.amount,
+      paymentRequested: Boolean(d.paymentRequested),
+      note: d.note?.trim() || undefined,
+    }))
+    .sort((a, b) => a.periodKey.localeCompare(b.periodKey));
+
+  return {
+    unpaidCount: periods.length,
+    totalAmount: periods.reduce((sum, p) => sum + p.amount, 0),
+    periods,
+    isLongTermUnpaid: periods.length >= 2,
+  };
+}
+
+export function computeClubLedgerSummary(
+  dues: MembershipDue[],
+  ledgerEntries: ClubLedgerEntry[]
+): ClubLedgerSummary {
+  const paidDuesTotal = dues
+    .filter((d) => d.isPaid)
+    .reduce((sum, d) => sum + d.amount, 0);
+
+  let extraIncomeTotal = 0;
+  let expenseTotal = 0;
+  for (const entry of ledgerEntries) {
+    if (entry.entryType === "income") extraIncomeTotal += entry.amount;
+    else expenseTotal += entry.amount;
+  }
+
+  const totalIncome = paidDuesTotal + extraIncomeTotal;
+  return {
+    paidDuesTotal,
+    extraIncomeTotal,
+    expenseTotal,
+    totalIncome,
+    balance: totalIncome - expenseTotal,
+  };
+}
+
+export function addClubLedgerEntryInSnapshot(
+  snapshot: ClubSnapshot,
+  input: CreateLedgerEntryInput
+): { snapshot: ClubSnapshot; created: ClubLedgerEntry } {
+  const cleanTitle = input.title.trim();
+  if (!cleanTitle) throw new Error("항목 내용을 입력해 주세요.");
+
+  const cleanAmount = Math.floor(input.amount);
+  if (!Number.isFinite(cleanAmount) || cleanAmount < 0) {
+    throw new Error("금액을 0원 이상으로 입력해 주세요.");
+  }
+
+  const currentEntries = snapshot.ledgerEntries ?? [];
+  const created: ClubLedgerEntry = {
+    id: nextId(currentEntries),
+    clubId: snapshot.club.id,
+    entryType: input.entryType,
+    category: input.category.trim() || "기타",
+    title: cleanTitle,
+    amount: cleanAmount,
+    occurredOn: input.occurredOn || new Date().toISOString().slice(0, 10),
+    note: input.note?.trim() || "",
+    createdAt: new Date().toISOString(),
+  };
+
+  return {
+    snapshot: {
+      ...snapshot,
+      ledgerEntries: [created, ...currentEntries],
+    },
+    created,
+  };
+}
+
+export function deleteClubLedgerEntryInSnapshot(
+  snapshot: ClubSnapshot,
+  entryId: number
+): ClubSnapshot {
+  const currentEntries = snapshot.ledgerEntries ?? [];
+  return {
+    ...snapshot,
+    ledgerEntries: currentEntries.filter((e) => e.id !== entryId),
   };
 }

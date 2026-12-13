@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   ClipboardPaste,
   Lock,
   Pencil,
   Plus,
   Settings,
+  Trash2,
   UserCheck,
   Users,
   Wallet,
@@ -28,6 +31,7 @@ import {
   isClubMemberRole,
 } from "@/lib/privacy";
 import {
+  computeClubLedgerSummary,
   matchDuesDepositsFromText,
   summarizeAllUnpaidDues,
 } from "@/lib/settlement";
@@ -39,7 +43,12 @@ import {
   formatKRW,
   formatNtrp,
 } from "@/lib/utils";
-import type { Gender } from "@/types/domain";
+import type { Gender, LedgerEntryType } from "@/types/domain";
+
+const LEDGER_CATEGORIES: Record<LedgerEntryType, string[]> = {
+  expense: ["코트비", "볼/용품", "음료/간식", "대회/교류전", "기타 지출"],
+  income: ["이월/찬조", "게스트비 잔여", "지원금", "기타 수입"],
+};
 
 function SettlementsContent() {
   const params = useParams<{ slug: string }>();
@@ -51,8 +60,15 @@ function SettlementsContent() {
     getEffectiveRole,
     resolveSnapshot,
     toggleMembershipDue,
+    requestMembershipDuePayment,
+    updateMembershipDue,
+    bulkUpdatePeriodDuesAmount,
+    addMemberToDuesPeriod,
+    removeMembershipDue,
     applyDuesDepositMatches,
     createMembershipDuesPeriod,
+    addClubLedgerEntry,
+    deleteClubLedgerEntry,
     updateClubSettings,
     updateMemberProfile,
     reviewMemberJoin,
@@ -80,10 +96,33 @@ function SettlementsContent() {
   const [showNewPeriodForm, setShowNewPeriodForm] = useState(false);
   const [newPeriodKey, setNewPeriodKey] = useState("2027-01");
   const [newPeriodAmount, setNewPeriodAmount] = useState(30000);
+  const [showBulkAmountForm, setShowBulkAmountForm] = useState(false);
+  const [bulkAmountInput, setBulkAmountInput] = useState(30000);
+  const [bulkOnlyUnpaid, setBulkOnlyUnpaid] = useState(true);
+  const [showAddDueMemberForm, setShowAddDueMemberForm] = useState(false);
+  const [addDueMemberId, setAddDueMemberId] = useState<number>(0);
+  const [addDueAmount, setAddDueAmount] = useState(30000);
+  const [addDueNote, setAddDueNote] = useState("");
+  const [editingDueId, setEditingDueId] = useState<number | null>(null);
+  const [editDueAmount, setEditDueAmount] = useState(30000);
+  const [editDueNote, setEditDueNote] = useState("");
   const [showDuesMatcher, setShowDuesMatcher] = useState(false);
   const [duesMatchScope, setDuesMatchScope] = useState<"period" | "all">("period");
   const [duesDepositText, setDuesDepositText] = useState("");
   const [applyingDuesMatches, setApplyingDuesMatches] = useState(false);
+
+  // Club ledger (income/expense/balance) state
+  const [ledgerFilter, setLedgerFilter] = useState<"all" | LedgerEntryType>("all");
+  const [showLedgerForm, setShowLedgerForm] = useState(false);
+  const [ledgerEntryType, setLedgerEntryType] = useState<LedgerEntryType>("expense");
+  const [ledgerCategory, setLedgerCategory] = useState("코트비");
+  const [ledgerTitle, setLedgerTitle] = useState("");
+  const [ledgerAmount, setLedgerAmount] = useState(0);
+  const [ledgerDate, setLedgerDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [ledgerNote, setLedgerNote] = useState("");
+  const [savingLedger, setSavingLedger] = useState(false);
 
   // Club settings & member profile edit state
   const [clubNameInput, setClubNameInput] = useState("");
@@ -163,6 +202,7 @@ function SettlementsContent() {
     club,
     members,
     membershipDues,
+    ledgerEntries = [],
   } = snapshot;
 
   const canViewMemberDetails = isClubMemberRole(role);
@@ -209,6 +249,15 @@ function SettlementsContent() {
 
   const clubBankText = `${club.bankName} ${club.bankAccount} ${club.bankHolder}`.trim();
 
+  const existingPeriodMemberIds = new Set(currentPeriodDues.map((d) => d.memberId));
+  const missingActiveMembers = activeMembers.filter(
+    (m) => !existingPeriodMemberIds.has(m.id)
+  );
+  const ledgerSummary = computeClubLedgerSummary(resolvedDues, ledgerEntries);
+  const filteredLedgerEntries = ledgerEntries.filter(
+    (entry) => ledgerFilter === "all" || entry.entryType === ledgerFilter
+  );
+
   async function handleApplyDuesMatches() {
     if (duesMatches.length === 0) return;
     const dueIds = duesMatches.map((m) => m.dueId);
@@ -227,6 +276,100 @@ function SettlementsContent() {
       );
     } finally {
       setApplyingDuesMatches(false);
+    }
+  }
+
+  async function handleSaveBulkAmount(e: FormEvent) {
+    e.preventDefault();
+    setSettlementFeedback(null);
+    try {
+      const updatedCount = await bulkUpdatePeriodDuesAmount(
+        slug,
+        currentPeriodKey,
+        bulkAmountInput,
+        bulkOnlyUnpaid
+      );
+      setShowBulkAmountForm(false);
+      setSettlementFeedback(
+        `✅ ${currentPeriodKey} 회비 ${updatedCount}건의 금액을 ${formatKRW(Math.floor(bulkAmountInput))}으로 수정했습니다.`
+      );
+    } catch (err) {
+      setSettlementFeedback(
+        err instanceof Error ? err.message : "회비 금액 일괄 수정 중 오류가 발생했습니다."
+      );
+    }
+  }
+
+  async function handleAddDueMember(e: FormEvent) {
+    e.preventDefault();
+    const targetId = addDueMemberId || missingActiveMembers[0]?.id || 0;
+    if (!targetId) return;
+    setSettlementFeedback(null);
+    try {
+      await addMemberToDuesPeriod(
+        slug,
+        currentPeriodKey,
+        targetId,
+        addDueAmount,
+        addDueNote
+      );
+      setShowAddDueMemberForm(false);
+      setAddDueNote("");
+      setSettlementFeedback(
+        `✅ ${currentPeriodKey} 회비판에 회원을 추가했습니다.`
+      );
+    } catch (err) {
+      setSettlementFeedback(
+        err instanceof Error ? err.message : "회원 추가 중 오류가 발생했습니다."
+      );
+    }
+  }
+
+  async function handleSaveDueEdit(e: FormEvent, dueId: number) {
+    e.preventDefault();
+    setSettlementFeedback(null);
+    try {
+      await updateMembershipDue(slug, dueId, {
+        amount: editDueAmount,
+        note: editDueNote,
+      });
+      setEditingDueId(null);
+      setSettlementFeedback("✅ 개별 회비 금액 및 메모가 저장되었습니다.");
+    } catch (err) {
+      setSettlementFeedback(
+        err instanceof Error ? err.message : "회비 수정 중 오류가 발생했습니다."
+      );
+    }
+  }
+
+  async function handleAddLedgerEntry(e: FormEvent) {
+    e.preventDefault();
+    if (!ledgerTitle.trim()) {
+      setSettlementFeedback("장부 항목 내용을 입력해 주세요.");
+      return;
+    }
+    setSavingLedger(true);
+    setSettlementFeedback(null);
+    try {
+      await addClubLedgerEntry(slug, {
+        entryType: ledgerEntryType,
+        category: ledgerCategory,
+        title: ledgerTitle,
+        amount: ledgerAmount,
+        occurredOn: ledgerDate,
+        note: ledgerNote,
+      });
+      setLedgerTitle("");
+      setLedgerAmount(0);
+      setLedgerNote("");
+      setShowLedgerForm(false);
+      setSettlementFeedback("✅ 회비 장부 내역이 추가되었습니다.");
+    } catch (err) {
+      setSettlementFeedback(
+        err instanceof Error ? err.message : "장부 기록 저장 중 오류가 발생했습니다."
+      );
+    } finally {
+      setSavingLedger(false);
     }
   }
 
@@ -520,14 +663,22 @@ function SettlementsContent() {
                       {allUnpaidSummary.byMember.map((row) => (
                         <li key={row.memberId} className="py-2.5 text-xs">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-slate-900">
-                              {formatMemberDisplayName(
-                                row.memberName,
-                                row.depositorName,
-                                showRealNames
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-bold text-slate-900">
+                                {formatMemberDisplayName(
+                                  row.memberName,
+                                  row.depositorName,
+                                  showRealNames
+                                )}
+                              </span>
+                              {row.isLongTermUnpaid && (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                                  <AlertTriangle className="h-2.5 w-2.5" />
+                                  장기 미납
+                                </span>
                               )}
-                            </span>
-                            <span className="font-bold text-amber-800">
+                            </div>
+                            <span className="shrink-0 font-bold text-amber-800">
                               {formatKRW(row.totalAmount)} ({row.unpaidCount}개월)
                             </span>
                           </div>
@@ -553,16 +704,40 @@ function SettlementsContent() {
                                       );
                                   }}
                                   title="눌러서 납부 완료 처리"
-                                  className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-900 transition hover:bg-emerald-50 hover:text-emerald-800"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-900 transition hover:bg-emerald-50 hover:text-emerald-800"
                                 >
-                                  {up.periodKey} · {formatKRW(up.amount)}
+                                  <span>
+                                    {up.periodKey} · {formatKRW(up.amount)}
+                                  </span>
+                                  {up.paymentRequested && (
+                                    <span className="rounded bg-sky-100 px-1 py-0.5 text-[9px] font-bold text-sky-800">
+                                      확인요청
+                                    </span>
+                                  )}
+                                  {up.note && (
+                                    <span className="text-[10px] text-slate-500">
+                                      ({up.note})
+                                    </span>
+                                  )}
                                 </button>
                               ) : (
                                 <span
                                   key={up.dueId}
-                                  className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-900"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-900"
                                 >
-                                  {up.periodKey} · {formatKRW(up.amount)}
+                                  <span>
+                                    {up.periodKey} · {formatKRW(up.amount)}
+                                  </span>
+                                  {up.paymentRequested && (
+                                    <span className="rounded bg-sky-100 px-1 py-0.5 text-[9px] font-bold text-sky-800">
+                                      확인요청
+                                    </span>
+                                  )}
+                                  {up.note && (
+                                    <span className="text-[10px] text-slate-500">
+                                      ({up.note})
+                                    </span>
+                                  )}
                                 </span>
                               )
                             )}
@@ -609,20 +784,56 @@ function SettlementsContent() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs font-semibold text-teal-700">
                       {currentPeriodDues.filter((d) => d.isPaid).length}/
                       {currentPeriodDues.length}명
                     </span>
                     {role === "admin" && (
-                      <button
-                        type="button"
-                        onClick={() => setShowNewPeriodForm((prev) => !prev)}
-                        className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                      >
-                        <Plus className="h-3 w-3" />
-                        새 월
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowNewPeriodForm((prev) => !prev);
+                            setShowBulkAmountForm(false);
+                            setShowAddDueMemberForm(false);
+                          }}
+                          className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          <Plus className="h-3 w-3" />
+                          새 월
+                        </button>
+                        {currentPeriodDues.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBulkAmountInput(currentPeriodDues[0]?.amount ?? 30000);
+                              setShowBulkAmountForm((prev) => !prev);
+                              setShowNewPeriodForm(false);
+                              setShowAddDueMemberForm(false);
+                            }}
+                            className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                          >
+                            금액 수정
+                          </button>
+                        )}
+                        {missingActiveMembers.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddDueMemberId(missingActiveMembers[0]?.id ?? 0);
+                              setAddDueAmount(currentPeriodDues[0]?.amount ?? 30000);
+                              setShowAddDueMemberForm((prev) => !prev);
+                              setShowNewPeriodForm(false);
+                              setShowBulkAmountForm(false);
+                            }}
+                            className="inline-flex items-center gap-0.5 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+                          >
+                            <Plus className="h-3 w-3" />
+                            회원 추가
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -682,6 +893,106 @@ function SettlementsContent() {
                     >
                       생성
                     </button>
+                  </form>
+                )}
+
+                {role === "admin" && showBulkAmountForm && (
+                  <form
+                    onSubmit={handleSaveBulkAmount}
+                    className="mt-3 space-y-2 rounded-xl border border-teal-200 bg-teal-50/50 p-2.5 text-xs"
+                  >
+                    <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-600">
+                          {currentPeriodKey} 회비 금액 일괄 변경(원)
+                        </label>
+                        <input
+                          aria-label="일괄 회비 금액(원)"
+                          type="number"
+                          min={0}
+                          step={10}
+                          value={bulkAmountInput}
+                          onChange={(e) => setBulkAmountInput(Number(e.target.value))}
+                          className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
+                      >
+                        일괄 적용
+                      </button>
+                    </div>
+                    <label className="flex items-center gap-1.5 text-[11px] text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={bulkOnlyUnpaid}
+                        onChange={(e) => setBulkOnlyUnpaid(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded accent-teal-700"
+                      />
+                      <span>미납 회원 금액만 변경 (이미 납부한 회원 금액 유지)</span>
+                    </label>
+                  </form>
+                )}
+
+                {role === "admin" && showAddDueMemberForm && missingActiveMembers.length > 0 && (
+                  <form
+                    onSubmit={handleAddDueMember}
+                    className="mt-3 space-y-2 rounded-xl border border-teal-200 bg-teal-50/50 p-2.5 text-xs"
+                  >
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-600">
+                          추가할 정회원
+                        </label>
+                        <select
+                          aria-label="회비판에 추가할 정회원"
+                          value={addDueMemberId || missingActiveMembers[0]?.id || 0}
+                          onChange={(e) => setAddDueMemberId(Number(e.target.value))}
+                          className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
+                        >
+                          {missingActiveMembers.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {formatMemberDisplayName(
+                                m.nickname,
+                                m.depositorName,
+                                showRealNames
+                              )}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-600">
+                          금액(원)
+                        </label>
+                        <input
+                          aria-label="추가 회원 회비 금액(원)"
+                          type="number"
+                          min={0}
+                          step={10}
+                          value={addDueAmount}
+                          onChange={(e) => setAddDueAmount(Number(e.target.value))}
+                          className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        aria-label="사유 메모 (선택)"
+                        type="text"
+                        value={addDueNote}
+                        onChange={(e) => setAddDueNote(e.target.value)}
+                        placeholder="메모 (예: 신규 월할 50%, 면제 등)"
+                        className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="shrink-0 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
+                      >
+                        추가
+                      </button>
+                    </div>
                   </form>
                 )}
 
@@ -815,66 +1126,217 @@ function SettlementsContent() {
                   <p className="mt-3 text-xs text-slate-500">등록된 회비 내역이 없습니다.</p>
                 ) : (
                   <>
-                    <div className="mt-3 grid grid-cols-2 gap-2">
+                    <ul className="mt-3 divide-y divide-slate-100">
                       {currentPeriodDues.map((due) => {
                         const displayMemberName = formatMemberDisplayName(
                           due.memberName,
                           memberById.get(due.memberId)?.depositorName,
                           showRealNames
                         );
-                        const cardContent = (
-                          <>
-                            <span className="truncate font-bold text-slate-900">
-                              {displayMemberName}
-                            </span>
-                            <span
-                              className={cn(
-                                "shrink-0 text-[11px] font-bold",
-                                due.isPaid ? "text-emerald-700" : "text-amber-700"
-                              )}
-                            >
-                              {due.isPaid ? "납부" : "미납"}
-                            </span>
-                          </>
-                        );
+                        const unpaidCount =
+                          allUnpaidSummary.byMember.find(
+                            (b) => b.memberId === due.memberId
+                          )?.unpaidCount ?? 0;
+                        const canRequestThisDue =
+                          role === "member" &&
+                          !due.isPaid &&
+                          (mode === "demo" || myMember?.id === due.memberId);
+                        const isEditingThisDue = editingDueId === due.id;
 
-                        return role === "admin" ? (
-                          <button
-                            key={due.id}
-                            type="button"
-                            onClick={() => {
-                              void toggleMembershipDue(slug, due.id).catch((err) =>
-                                setSettlementFeedback(
-                                  err instanceof Error
-                                    ? err.message
-                                    : "회비 상태 변경 중 오류가 발생했습니다."
-                                )
-                              );
-                            }}
-                            className={cn(
-                              "flex items-center justify-between gap-1 rounded-xl border px-3 py-2 text-xs transition active:scale-[0.99]",
-                              due.isPaid
-                                ? "border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50"
-                                : "border-amber-200 bg-amber-50/50 hover:bg-amber-50"
+                        return (
+                          <li key={due.id} className="py-2.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-bold text-slate-900">
+                                    {displayMemberName}
+                                  </span>
+                                  {!due.isPaid && unpaidCount >= 2 && (
+                                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                                      장기 미납
+                                    </span>
+                                  )}
+                                  {!due.isPaid && due.paymentRequested && (
+                                    <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
+                                      확인요청
+                                    </span>
+                                  )}
+                                </div>
+                                {due.note && (
+                                  <p className="mt-0.5 text-[11px] text-slate-500">
+                                    메모: {due.note}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <span className="font-bold text-slate-800">
+                                  {formatKRW(due.amount)}
+                                </span>
+
+                                {role === "admin" ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        void toggleMembershipDue(slug, due.id).catch((err) =>
+                                          setSettlementFeedback(
+                                            err instanceof Error
+                                              ? err.message
+                                              : "회비 상태 변경 중 오류가 발생했습니다."
+                                          )
+                                        );
+                                      }}
+                                      className={cn(
+                                        "rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
+                                        due.isPaid
+                                          ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                                          : "bg-amber-100 text-amber-800 hover:bg-amber-200"
+                                      )}
+                                    >
+                                      {due.isPaid ? "납부" : "미납"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`${due.memberName} 회비 수정`}
+                                      onClick={() => {
+                                        if (isEditingThisDue) {
+                                          setEditingDueId(null);
+                                        } else {
+                                          setEditingDueId(due.id);
+                                          setEditDueAmount(due.amount);
+                                          setEditDueNote(due.note ?? "");
+                                        }
+                                      }}
+                                      className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                                    >
+                                      <Pencil className="h-3 w-3" />
+                                    </button>
+                                  </>
+                                ) : canRequestThisDue ? (
+                                  <button
+                                    type="button"
+                                    disabled={due.paymentRequested}
+                                    onClick={() => {
+                                      void requestMembershipDuePayment(slug, due.id)
+                                        .then(() =>
+                                          setSettlementFeedback(
+                                            `📩 ${due.periodKey} 회비 입금 확인 요청을 총무에게 전달했습니다.`
+                                          )
+                                        )
+                                        .catch((err) =>
+                                          setSettlementFeedback(
+                                            err instanceof Error
+                                              ? err.message
+                                              : "입금 확인 요청 중 오류가 발생했습니다."
+                                          )
+                                        );
+                                    }}
+                                    className={cn(
+                                      "rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
+                                      due.paymentRequested
+                                        ? "bg-sky-50 text-sky-700"
+                                        : "border border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100"
+                                    )}
+                                  >
+                                    {due.paymentRequested ? "확인요청됨" : "입금했어요"}
+                                  </button>
+                                ) : (
+                                  <span
+                                    className={cn(
+                                      "rounded-lg px-2 py-1 text-[11px] font-bold",
+                                      due.isPaid
+                                        ? "bg-emerald-50 text-emerald-700"
+                                        : "bg-amber-50 text-amber-700"
+                                    )}
+                                  >
+                                    {due.isPaid ? "납부" : "미납"}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {role === "admin" && isEditingThisDue && (
+                              <form
+                                onSubmit={(e) => void handleSaveDueEdit(e, due.id)}
+                                className="mt-2 space-y-2 rounded-xl border border-teal-200 bg-teal-50/40 p-2.5"
+                              >
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label className="block text-[10px] font-semibold text-slate-600">
+                                      금액(원)
+                                    </label>
+                                    <input
+                                      aria-label="개별 회비 금액(원)"
+                                      type="number"
+                                      min={0}
+                                      step={10}
+                                      value={editDueAmount}
+                                      onChange={(e) =>
+                                        setEditDueAmount(Number(e.target.value))
+                                      }
+                                      className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs outline-none"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10px] font-semibold text-slate-600">
+                                      사유 메모
+                                    </label>
+                                    <input
+                                      aria-label="개별 회비 사유 메모"
+                                      type="text"
+                                      value={editDueNote}
+                                      onChange={(e) => setEditDueNote(e.target.value)}
+                                      placeholder="예: 면제, 휴회, 월할"
+                                      className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs outline-none"
+                                    />
+                                  </div>
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void removeMembershipDue(slug, due.id)
+                                        .then(() => {
+                                          setEditingDueId(null);
+                                          setSettlementFeedback(
+                                            `${due.memberName} 님을 ${due.periodKey} 회비판에서 제외했습니다.`
+                                          );
+                                        })
+                                        .catch((err) =>
+                                          setSettlementFeedback(
+                                            err instanceof Error
+                                              ? err.message
+                                              : "회비 제외 중 오류가 발생했습니다."
+                                          )
+                                        );
+                                    }}
+                                    className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                                  >
+                                    대상 제외
+                                  </button>
+                                  <div className="flex gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingDueId(null)}
+                                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+                                    >
+                                      취소
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      className="rounded-lg bg-teal-700 px-3 py-1 text-[11px] font-bold text-white hover:bg-teal-800"
+                                    >
+                                      저장
+                                    </button>
+                                  </div>
+                                </div>
+                              </form>
                             )}
-                          >
-                            {cardContent}
-                          </button>
-                        ) : (
-                          <div
-                            key={due.id}
-                            className={cn(
-                              "flex items-center justify-between gap-1 rounded-xl border px-3 py-2 text-xs",
-                              due.isPaid
-                                ? "border-emerald-200 bg-emerald-50/50"
-                                : "border-amber-200 bg-amber-50/50"
-                            )}
-                          >
-                            {cardContent}
-                          </div>
+                          </li>
                         );
                       })}
-                    </div>
+                    </ul>
 
                     <div className="mt-3">
                       <KakaoShareButton
@@ -891,6 +1353,272 @@ function SettlementsContent() {
                     </div>
                   </>
                 )}
+              </section>
+
+              {/* Club Ledger (Income / Expense / Balance) */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <BookOpen className="h-4 w-4 text-teal-700" />
+                    <h3 className="text-sm font-bold text-slate-900">
+                      회비 장부 · 클럽 잔액
+                    </h3>
+                  </div>
+                  {role === "admin" && (
+                    <button
+                      type="button"
+                      onClick={() => setShowLedgerForm((prev) => !prev)}
+                      className="inline-flex items-center gap-0.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+                    >
+                      <Plus className="h-3 w-3" />
+                      {showLedgerForm ? "닫기" : "내역 추가"}
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-3 rounded-xl bg-gradient-to-br from-teal-900 to-emerald-800 p-3.5 text-white">
+                  <p className="text-[11px] text-teal-100">현재 클럽 회비 잔액</p>
+                  <p className="mt-0.5 text-xl font-extrabold text-lime-300">
+                    {formatKRW(ledgerSummary.balance)}
+                  </p>
+                  <div className="mt-2.5 grid grid-cols-3 gap-2 border-t border-white/15 pt-2.5 text-[11px]">
+                    <div>
+                      <p className="text-teal-100/80">회비 수입</p>
+                      <p className="font-bold">{formatKRW(ledgerSummary.paidDuesTotal)}</p>
+                    </div>
+                    <div>
+                      <p className="text-teal-100/80">기타 수입</p>
+                      <p className="font-bold">{formatKRW(ledgerSummary.extraIncomeTotal)}</p>
+                    </div>
+                    <div>
+                      <p className="text-teal-100/80">총 지출</p>
+                      <p className="font-bold text-rose-200">
+                        -{formatKRW(ledgerSummary.expenseTotal)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {role === "admin" && showLedgerForm && (
+                  <form
+                    onSubmit={handleAddLedgerEntry}
+                    className="mt-3 space-y-2.5 rounded-xl border border-teal-200 bg-teal-50/40 p-3 text-xs"
+                  >
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(["expense", "income"] as const).map((type) => (
+                        <button
+                          key={type}
+                          type="button"
+                          onClick={() => {
+                            setLedgerEntryType(type);
+                            setLedgerCategory(LEDGER_CATEGORIES[type][0]);
+                          }}
+                          className={cn(
+                            "rounded-lg py-1.5 text-xs font-bold transition",
+                            ledgerEntryType === type
+                              ? type === "expense"
+                                ? "bg-rose-600 text-white"
+                                : "bg-teal-700 text-white"
+                              : "bg-white text-slate-600 ring-1 ring-slate-200"
+                          )}
+                        >
+                          {type === "expense" ? "지출 기록" : "수입 기록"}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-600">
+                          분류
+                        </label>
+                        <select
+                          aria-label="장부 항목 분류"
+                          value={ledgerCategory}
+                          onChange={(e) => setLedgerCategory(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
+                        >
+                          {LEDGER_CATEGORIES[ledgerEntryType].map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-600">
+                          일자
+                        </label>
+                        <input
+                          aria-label="장부 발생 일자"
+                          type="date"
+                          value={ledgerDate}
+                          onChange={(e) => setLedgerDate(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-[1fr_110px] gap-2">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-600">
+                          내용 *
+                        </label>
+                        <input
+                          aria-label="장부 항목 내용"
+                          type="text"
+                          required
+                          value={ledgerTitle}
+                          onChange={(e) => setLedgerTitle(e.target.value)}
+                          placeholder="예: 시합구 1박스 구매"
+                          className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-600">
+                          금액(원) *
+                        </label>
+                        <input
+                          aria-label="장부 금액(원)"
+                          type="number"
+                          min={0}
+                          step={10}
+                          required
+                          value={ledgerAmount}
+                          onChange={(e) => setLedgerAmount(Number(e.target.value))}
+                          className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <input
+                        aria-label="장부 비고"
+                        type="text"
+                        value={ledgerNote}
+                        onChange={(e) => setLedgerNote(e.target.value)}
+                        placeholder="비고 (선택)"
+                        className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingLedger}
+                        className="shrink-0 rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+                      >
+                        {savingLedger ? "저장 중..." : "저장"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="mt-3 flex items-center gap-1.5">
+                  {(
+                    [
+                      { key: "all", label: "전체" },
+                      { key: "income", label: "수입" },
+                      { key: "expense", label: "지출" },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setLedgerFilter(f.key)}
+                      className={cn(
+                        "rounded-full px-3 py-1 text-[11px] font-semibold transition",
+                        ledgerFilter === f.key
+                          ? "bg-slate-900 text-white"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      )}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                <ul className="mt-2.5 divide-y divide-slate-100">
+                  {ledgerFilter !== "expense" && (
+                    <li className="flex items-center justify-between gap-2 py-2.5 text-xs">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                            정기회비
+                          </span>
+                          <span className="font-bold text-slate-900">
+                            월별 회비 납부 합계 (자동 집계)
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          납부 완료 처리된 정기 회비가 자동 합산됩니다
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-bold text-emerald-700">
+                        +{formatKRW(ledgerSummary.paidDuesTotal)}
+                      </span>
+                    </li>
+                  )}
+                  {filteredLedgerEntries.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="flex items-center justify-between gap-2 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={cn(
+                              "rounded px-1.5 py-0.5 text-[10px] font-bold",
+                              entry.entryType === "income"
+                                ? "bg-teal-100 text-teal-800"
+                                : "bg-rose-100 text-rose-700"
+                            )}
+                          >
+                            {entry.category}
+                          </span>
+                          <span className="font-bold text-slate-900">{entry.title}</span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {entry.occurredOn}
+                          {entry.note ? ` · ${entry.note}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "font-bold",
+                            entry.entryType === "income"
+                              ? "text-teal-700"
+                              : "text-rose-600"
+                          )}
+                        >
+                          {entry.entryType === "income" ? "+" : "-"}
+                          {formatKRW(entry.amount)}
+                        </span>
+                        {role === "admin" && (
+                          <button
+                            type="button"
+                            aria-label={`${entry.title} 장부 내역 삭제`}
+                            onClick={() => {
+                              void deleteClubLedgerEntry(slug, entry.id).catch((err) =>
+                                setSettlementFeedback(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "장부 내역 삭제 중 오류가 발생했습니다."
+                                )
+                              );
+                            }}
+                            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                  {filteredLedgerEntries.length === 0 && ledgerFilter === "expense" && (
+                    <li className="py-4 text-center text-xs text-slate-500">
+                      등록된 지출 내역이 없습니다.
+                    </li>
+                  )}
+                </ul>
               </section>
             </>
           )}

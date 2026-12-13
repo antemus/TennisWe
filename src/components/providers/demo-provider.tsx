@@ -41,23 +41,35 @@ import {
   type UpdateSessionInput,
 } from "@/lib/session-engine";
 import {
+  addClubLedgerEntryInSnapshot,
+  addMemberToDuesPeriodInSnapshot,
   applyDepositMatchesInSnapshot,
   applyDuesDepositMatchesInSnapshot,
+  bulkUpdatePeriodDuesAmountInSnapshot,
   createMembershipDuesPeriodInSnapshot,
+  deleteClubLedgerEntryInSnapshot,
+  removeMembershipDueInSnapshot,
+  requestMembershipDuePaymentInSnapshot,
   requestSettlementPaymentInSnapshot,
   toggleMembershipDueInSnapshot,
   toggleSettlementItemPaidInSnapshot,
+  updateMembershipDueInSnapshot,
   upsertSettlementInSnapshot,
+  type CreateLedgerEntryInput,
   type UpsertSettlementInput,
 } from "@/lib/settlement";
 import {
+  addClubLedgerEntryDb,
+  addMemberToDuesPeriodDb,
   adminCancelParticipantDb,
   applyDepositMatchesDb,
   applyDuesDepositMatchesDb,
+  bulkUpdatePeriodDuesAmountDb,
   cancelSelfSessionDb,
   createClubLive,
   createMembershipDuesPeriodDb,
   createSessionDb,
+  deleteClubLedgerEntryDb,
   fetchClubGateInfoLive,
   fetchClubSnapshotLive,
   fetchClubsLive,
@@ -65,7 +77,9 @@ import {
   joinClubLive,
   joinSessionDb,
   recordMatchScoreDb,
+  removeMembershipDueDb,
   replaceBracketDb,
+  requestMembershipDuePaymentDb,
   requestSettlementPaymentDb,
   reviewGuestRequestDb,
   reviewMemberJoinDb,
@@ -77,6 +91,7 @@ import {
   transferClubOwnerDb,
   updateClubSettingsDb,
   updateMemberProfileDb,
+  updateMembershipDueDb,
   updateSessionDb,
   updateSessionStatusDb,
   upsertSettlementDb,
@@ -265,12 +280,34 @@ interface DemoContextValue {
     itemIds: number[]
   ) => Promise<void>;
   toggleMembershipDue: (slug: string, dueId: number) => Promise<void>;
+  requestMembershipDuePayment: (slug: string, dueId: number) => Promise<void>;
+  updateMembershipDue: (
+    slug: string,
+    dueId: number,
+    input: { amount?: number; note?: string }
+  ) => Promise<void>;
+  bulkUpdatePeriodDuesAmount: (
+    slug: string,
+    periodKey: string,
+    amount: number,
+    onlyUnpaid?: boolean
+  ) => Promise<number>;
+  addMemberToDuesPeriod: (
+    slug: string,
+    periodKey: string,
+    memberId: number,
+    amount: number,
+    note?: string
+  ) => Promise<void>;
+  removeMembershipDue: (slug: string, dueId: number) => Promise<void>;
   applyDuesDepositMatches: (slug: string, dueIds: number[]) => Promise<void>;
   createMembershipDuesPeriod: (
     slug: string,
     periodKey: string,
     amount: number
   ) => Promise<number>;
+  addClubLedgerEntry: (slug: string, input: CreateLedgerEntryInput) => Promise<void>;
+  deleteClubLedgerEntry: (slug: string, entryId: number) => Promise<void>;
   resetClubSnapshot: (slug: string) => void;
 }
 
@@ -1408,6 +1445,152 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
+  const requestMembershipDuePayment = useCallback(
+    async (slug: string, dueId: number) => {
+      const current = requireSnapshot(slug);
+      const updated = requestMembershipDuePaymentInSnapshot(current, dueId);
+
+      if (getClubMode(slug) === "live") {
+        await requestMembershipDuePaymentDb(dueId);
+        await refreshClub(slug);
+        return;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
+  const updateMembershipDue = useCallback(
+    async (
+      slug: string,
+      dueId: number,
+      input: { amount?: number; note?: string }
+    ) => {
+      const current = requireSnapshot(slug);
+      const updated = updateMembershipDueInSnapshot(current, dueId, input);
+
+      if (getClubMode(slug) === "live") {
+        await updateMembershipDueDb(dueId, input);
+        await refreshClub(slug);
+        return;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
+  const bulkUpdatePeriodDuesAmount = useCallback(
+    async (
+      slug: string,
+      periodKey: string,
+      amount: number,
+      onlyUnpaid = true
+    ) => {
+      const current = requireSnapshot(slug);
+      const { snapshot: updated, updatedCount } =
+        bulkUpdatePeriodDuesAmountInSnapshot(current, periodKey, amount, onlyUnpaid);
+
+      if (getClubMode(slug) === "live") {
+        await bulkUpdatePeriodDuesAmountDb(
+          current.club.id,
+          periodKey,
+          amount,
+          onlyUnpaid
+        );
+        await refreshClub(slug);
+        return updatedCount;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+      return updatedCount;
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
+  const addMemberToDuesPeriod = useCallback(
+    async (
+      slug: string,
+      periodKey: string,
+      memberId: number,
+      amount: number,
+      note = ""
+    ) => {
+      const current = requireSnapshot(slug);
+      const { snapshot: updated } = addMemberToDuesPeriodInSnapshot(
+        current,
+        periodKey,
+        memberId,
+        amount,
+        note
+      );
+
+      if (getClubMode(slug) === "live") {
+        await addMemberToDuesPeriodDb(
+          current.club.id,
+          periodKey,
+          memberId,
+          amount,
+          note
+        );
+        await refreshClub(slug);
+        return;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
+  const removeMembershipDue = useCallback(
+    async (slug: string, dueId: number) => {
+      const current = requireSnapshot(slug);
+      const updated = removeMembershipDueInSnapshot(current, dueId);
+
+      if (getClubMode(slug) === "live") {
+        await removeMembershipDueDb(dueId);
+        await refreshClub(slug);
+        return;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
+  const addClubLedgerEntry = useCallback(
+    async (slug: string, input: CreateLedgerEntryInput) => {
+      const current = requireSnapshot(slug);
+      const { snapshot: updated } = addClubLedgerEntryInSnapshot(current, input);
+
+      if (getClubMode(slug) === "live") {
+        await addClubLedgerEntryDb(current.club.id, user?.id ?? null, input);
+        await refreshClub(slug);
+        return;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, user?.id, refreshClub, snapshots, persistSnapshots]
+  );
+
+  const deleteClubLedgerEntry = useCallback(
+    async (slug: string, entryId: number) => {
+      const current = requireSnapshot(slug);
+      const updated = deleteClubLedgerEntryInSnapshot(current, entryId);
+
+      if (getClubMode(slug) === "live") {
+        await deleteClubLedgerEntryDb(entryId);
+        await refreshClub(slug);
+        return;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
   const createMembershipDuesPeriod = useCallback(
     async (slug: string, periodKey: string, amount: number) => {
       const current = requireSnapshot(slug);
@@ -1479,8 +1662,15 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       requestSettlementPayment,
       applyDepositMatches,
       toggleMembershipDue,
+      requestMembershipDuePayment,
+      updateMembershipDue,
+      bulkUpdatePeriodDuesAmount,
+      addMemberToDuesPeriod,
+      removeMembershipDue,
       applyDuesDepositMatches,
       createMembershipDuesPeriod,
+      addClubLedgerEntry,
+      deleteClubLedgerEntry,
       resetClubSnapshot,
     }),
     [
@@ -1522,8 +1712,15 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       requestSettlementPayment,
       applyDepositMatches,
       toggleMembershipDue,
+      requestMembershipDuePayment,
+      updateMembershipDue,
+      bulkUpdatePeriodDuesAmount,
+      addMemberToDuesPeriod,
+      removeMembershipDue,
       applyDuesDepositMatches,
       createMembershipDuesPeriod,
+      addClubLedgerEntry,
+      deleteClubLedgerEntry,
       resetClubSnapshot,
     ]
   );

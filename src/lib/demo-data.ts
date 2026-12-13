@@ -1,5 +1,6 @@
 import type {
   Club,
+  ClubLedgerEntry,
   ClubMember,
   ClubSnapshot,
   GuestRequest,
@@ -466,7 +467,56 @@ const demoMembershipDues: MembershipDue[] = demoMembers.map((member, index) => (
   memberName: member.nickname,
   amount: 30000,
   isPaid: index < 7,
+  paymentRequested: index === 7,
+  note: index === 0 ? "방장" : "",
 }));
+
+const demoLedgerEntries: ClubLedgerEntry[] = [
+  {
+    id: 1,
+    clubId: 1,
+    entryType: "income",
+    category: "이월/찬조",
+    title: "2026년 11월 회비 이월 잔액",
+    amount: 350000,
+    occurredOn: "2026-12-01",
+    note: "전월 총무 인수인계 잔액",
+    createdAt: "2026-12-01T09:00:00+09:00",
+  },
+  {
+    id: 2,
+    clubId: 1,
+    entryType: "expense",
+    category: "볼/용품",
+    title: "윌슨 US오픈 1박스(24캔) 공동 구매",
+    amount: 144000,
+    occurredOn: "2026-12-05",
+    note: "12월 정기모임·번개용",
+    createdAt: "2026-12-05T14:20:00+09:00",
+  },
+  {
+    id: 3,
+    clubId: 1,
+    entryType: "expense",
+    category: "코트비",
+    title: "잠원한강 주말 예비 코트 예약",
+    amount: 64000,
+    occurredOn: "2026-12-08",
+    note: "우천 대비 예비 2면",
+    createdAt: "2026-12-08T11:00:00+09:00",
+  },
+  {
+    id: 4,
+    clubId: 1,
+    entryType: "expense",
+    category: "음료/간식",
+    title: "이온음료 & 바나나 간식",
+    amount: 28000,
+    occurredOn: "2026-12-09",
+    note: "수요 퇴근 랠리 현장 지원",
+    createdAt: "2026-12-09T19:10:00+09:00",
+  },
+];
 
 export function getDemoClubSnapshot(slug: string): ClubSnapshot | null {
   if (slug !== demoClub.slug) {
@@ -482,6 +532,7 @@ export function getDemoClubSnapshot(slug: string): ClubSnapshot | null {
     settlements: demoSettlements,
     settlementItems: demoSettlementItems,
     membershipDues: demoMembershipDues,
+    ledgerEntries: demoLedgerEntries,
   };
 }
 
@@ -624,6 +675,7 @@ export function buildEmptyClubSnapshot(
     settlements: [],
     settlementItems: [],
     membershipDues: [],
+    ledgerEntries: [],
   };
 }
 

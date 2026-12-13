@@ -1,6 +1,7 @@
 import { resolveAutoSessionStatus } from "@/lib/session-engine";
 import type {
   Club,
+  ClubLedgerEntry,
   ClubMember,
   ClubRole,
   ClubSnapshot,
@@ -8,6 +9,7 @@ import type {
   GuestRequest,
   GuestRequestStatus,
   Hand,
+  LedgerEntryType,
   Match,
   MatchFormat,
   MatchPlayer,
@@ -160,6 +162,20 @@ export interface DbMembershipDueRow {
   member_id: number;
   amount: number;
   is_paid: boolean;
+  payment_requested?: boolean | null;
+  note?: string | null;
+}
+
+export interface DbClubLedgerEntryRow {
+  id: number;
+  club_id: number;
+  entry_type: LedgerEntryType;
+  category: string;
+  title: string;
+  amount: number;
+  occurred_on: string;
+  note: string | null;
+  created_at: string;
 }
 
 export interface RawClubBundle {
@@ -172,6 +188,7 @@ export interface RawClubBundle {
   settlements: DbSettlementRow[];
   settlementItems: DbSettlementItemRow[];
   membershipDues: DbMembershipDueRow[];
+  ledgerEntries?: DbClubLedgerEntryRow[];
 }
 
 export function mapDbClub(row: DbClubRow): Club {
@@ -389,6 +406,20 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
     memberName: memberNameMap.get(row.member_id) ?? `회원 #${row.member_id}`,
     amount: row.amount,
     isPaid: row.is_paid,
+    paymentRequested: Boolean(row.payment_requested),
+    note: row.note ?? "",
+  }));
+
+  const ledgerEntries: ClubLedgerEntry[] = (bundle.ledgerEntries ?? []).map((row) => ({
+    id: row.id,
+    clubId: row.club_id,
+    entryType: row.entry_type,
+    category: row.category,
+    title: row.title,
+    amount: row.amount,
+    occurredOn: row.occurred_on,
+    note: row.note ?? "",
+    createdAt: row.created_at,
   }));
 
   return {
@@ -401,5 +432,6 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
     settlements,
     settlementItems,
     membershipDues,
+    ledgerEntries,
   };
 }
