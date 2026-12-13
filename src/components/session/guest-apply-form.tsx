@@ -165,33 +165,32 @@ export function GuestApplyForm({
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_76px] gap-1.5">
         <input
-          aria-label="닉네임 또는 이름"
+          aria-label="닉네임"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="닉네임 또는 이름 *"
+          placeholder="닉네임 *"
           required
-          className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400"
+          className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400"
         />
         <input
-          aria-label="실명 / 입금자명"
+          aria-label="실명"
           value={depositorName}
           onChange={(e) => setDepositorName(e.target.value)}
-          placeholder="실명 / 입금자명 (정산 확인용)"
-          className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400"
+          placeholder="실명 (입금확인)"
+          className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400"
         />
+        <select
+          aria-label="성별"
+          value={gender}
+          onChange={(e) => setGender(e.target.value as Gender)}
+          className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-900"
+        >
+          <option value="M">남</option>
+          <option value="F">여</option>
+        </select>
       </div>
-
-      <select
-        aria-label="성별"
-        value={gender}
-        onChange={(e) => setGender(e.target.value as Gender)}
-        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900"
-      >
-        <option value="M">남성</option>
-        <option value="F">여성</option>
-      </select>
 
       <div className="grid grid-cols-3 gap-2">
         <div>

@@ -1080,40 +1080,39 @@ export default function SessionDetailPage() {
           </p>
         ) : (
           <form onSubmit={handleGuestSubmit} className="mt-3 space-y-2.5">
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600">닉네임 / 이름 *</label>
-                <input aria-label="닉네임 / 이름"
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_76px] gap-1.5">
+              <div className="min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-600">닉네임 *</label>
+                <input aria-label="닉네임"
                   type="text"
                   required
                   value={guestName}
                   onChange={(e) => setGuestName(e.target.value)}
                   placeholder="예: 홍길동"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
+                  className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
                 />
               </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600">실명 / 입금자명</label>
-                <input aria-label="실명 / 입금자명"
+              <div className="min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-600">실명</label>
+                <input aria-label="실명"
                   type="text"
                   value={guestDepositorName}
                   onChange={(e) => setGuestDepositorName(e.target.value)}
-                  placeholder="정산 · 운영진 확인용"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
+                  placeholder="입금·확인용"
+                  className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
                 />
               </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">성별</label>
-              <select aria-label="성별"
-                value={guestGender}
-                onChange={(e) => setGuestGender(e.target.value as Gender)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-teal-600"
-              >
-                <option value="M">남성</option>
-                <option value="F">여성</option>
-              </select>
+              <div className="min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-600">성별</label>
+                <select aria-label="성별"
+                  value={guestGender}
+                  onChange={(e) => setGuestGender(e.target.value as Gender)}
+                  className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs outline-none focus:border-teal-600"
+                >
+                  <option value="M">남</option>
+                  <option value="F">여</option>
+                </select>
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
