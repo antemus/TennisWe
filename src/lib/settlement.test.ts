@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import { getDemoClubSnapshot } from "@/lib/demo-data";
 import {
   applyDepositMatchesInSnapshot,
+  applyDuesDepositMatchesInSnapshot,
   calculateSettlementShares,
   createMembershipDuesPeriodInSnapshot,
   matchBankDepositsFromText,
+  matchDuesDepositsFromText,
   requestSettlementPaymentInSnapshot,
+  summarizeAllUnpaidDues,
   toggleMembershipDueInSnapshot,
   toggleSettlementItemPaidInSnapshot,
   upsertSettlementInSnapshot,
@@ -215,5 +218,68 @@ describe("settlement engine", () => {
       roundingMode: "ceil",
     });
     expect(shares[0].amount).toBe(10010);
+  });
+
+  it("matches bank deposit lines for unpaid membership dues and summarizes all-period unpaid totals", () => {
+    const initial = loadFixture();
+    // Create a second unpaid period (2027-01) so member 8, 9, 10 have 2 unpaid months
+    const { snapshot: withTwoPeriods } = createMembershipDuesPeriodInSnapshot(
+      initial,
+      "2027-01",
+      30000
+    );
+
+    const summaryBefore = summarizeAllUnpaidDues(
+      withTwoPeriods.membershipDues,
+      withTwoPeriods.members
+    );
+    // 2026-12 had 3 unpaid (members 8,9,10) + 2027-01 has 10 unpaid = 13 total unpaid dues
+    expect(summaryBefore.totalUnpaidCount).toBe(13);
+    expect(summaryBefore.totalUnpaidAmount).toBe(390000);
+    expect(summaryBefore.unpaidMemberCount).toBe(10);
+    // Members with 2 unpaid months come first
+    expect(summaryBefore.byMember[0].unpaidCount).toBe(2);
+    expect(summaryBefore.byMember[0].unpaidPeriods.map((p) => p.periodKey)).toEqual([
+      "2026-12",
+      "2027-01",
+    ]);
+
+    const depositorMap: Record<number, string> = {};
+    for (const m of withTwoPeriods.members) {
+      if (m.depositorName) depositorMap[m.id] = m.depositorName;
+    }
+
+    const rawText = [
+      "12/14 10:00 정하은 30,000원 입금",
+      "12/14 10:05 백핸드호 25000",
+      "12/14 10:10 무관한입금 10,000원",
+    ].join("\n");
+
+    const matches = matchDuesDepositsFromText(
+      rawText,
+      withTwoPeriods.membershipDues,
+      depositorMap
+    );
+    expect(matches).toHaveLength(2);
+    // Oldest unpaid month (2026-12) is matched first and 1 line claims only 1 due
+    expect(matches[0].memberName).toBe("테린이은");
+    expect(matches[0].matchedBy).toBe("depositor");
+    expect(matches[0].periodKey).toBe("2026-12");
+    expect(matches[0].amountMatched).toBe(true);
+
+    expect(matches[1].memberName).toBe("백핸드호");
+    expect(matches[1].matchedBy).toBe("nickname");
+    expect(matches[1].periodKey).toBe("2026-12");
+    expect(matches[1].amountMatched).toBe(false);
+
+    const applied = applyDuesDepositMatchesInSnapshot(
+      withTwoPeriods,
+      matches.map((m) => m.dueId)
+    );
+    const summaryAfter = summarizeAllUnpaidDues(
+      applied.membershipDues,
+      applied.members
+    );
+    expect(summaryAfter.totalUnpaidCount).toBe(11);
   });
 });

@@ -68,8 +68,16 @@ export default function ClubHomePage() {
     );
   }
 
-  const { club, members, sessions, participants, guestRequests, settlements, settlementItems } =
-    snapshot;
+  const {
+    club,
+    members,
+    sessions,
+    participants,
+    guestRequests,
+    settlements,
+    settlementItems,
+    membershipDues,
+  } = snapshot;
 
   const upcomingSessions = sessions.filter((s) => s.status === "open");
   const nextSession = upcomingSessions[0] ?? sessions[0] ?? null;
@@ -91,6 +99,11 @@ export default function ClubHomePage() {
   const pendingMembers = members.filter((m) => m.status === "pending");
   const activeMembers = members.filter((m) => m.status === "active");
   const unpaidItems = settlementItems.filter((item) => !item.isPaid);
+  const firstUnpaidSessionId =
+    unpaidItems.length > 0
+      ? settlements.find((st) => st.id === unpaidItems[0].settlementId)?.sessionId ?? null
+      : null;
+  const unpaidDues = membershipDues.filter((d) => !d.isPaid);
 
   const avgNtrp =
     activeMembers.length > 0
@@ -151,7 +164,10 @@ export default function ClubHomePage() {
 
       {/* Admin Action Alert */}
       {role === "admin" &&
-        (pendingMembers.length > 0 || pendingGuests.length > 0 || unpaidItems.length > 0) && (
+        (pendingMembers.length > 0 ||
+          pendingGuests.length > 0 ||
+          unpaidItems.length > 0 ||
+          unpaidDues.length > 0) && (
           <section className="rounded-2xl border border-amber-200 bg-amber-50/90 p-3.5">
             <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
               <AlertCircle className="h-4 w-4 text-amber-700" />
@@ -176,10 +192,22 @@ export default function ClubHomePage() {
               )}
               {unpaidItems.length > 0 && (
                 <Link
-                  href={`/c/${slug}/settlements`}
+                  href={
+                    firstUnpaidSessionId != null
+                      ? `/c/${slug}/sessions/${firstUnpaidSessionId}#settlement`
+                      : `/c/${slug}/sessions`
+                  }
                   className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200 transition hover:bg-amber-100/50"
                 >
                   미입금 정산 {unpaidItems.length}명 →
+                </Link>
+              )}
+              {unpaidDues.length > 0 && (
+                <Link
+                  href={`/c/${slug}/settlements`}
+                  className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200 transition hover:bg-amber-100/50"
+                >
+                  미납 회비 {unpaidDues.length}건 →
                 </Link>
               )}
             </div>

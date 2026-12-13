@@ -42,6 +42,7 @@ import {
 } from "@/lib/session-engine";
 import {
   applyDepositMatchesInSnapshot,
+  applyDuesDepositMatchesInSnapshot,
   createMembershipDuesPeriodInSnapshot,
   requestSettlementPaymentInSnapshot,
   toggleMembershipDueInSnapshot,
@@ -52,6 +53,7 @@ import {
 import {
   adminCancelParticipantDb,
   applyDepositMatchesDb,
+  applyDuesDepositMatchesDb,
   cancelSelfSessionDb,
   createClubLive,
   createMembershipDuesPeriodDb,
@@ -263,6 +265,7 @@ interface DemoContextValue {
     itemIds: number[]
   ) => Promise<void>;
   toggleMembershipDue: (slug: string, dueId: number) => Promise<void>;
+  applyDuesDepositMatches: (slug: string, dueIds: number[]) => Promise<void>;
   createMembershipDuesPeriod: (
     slug: string,
     periodKey: string,
@@ -1388,6 +1391,23 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
+  const applyDuesDepositMatches = useCallback(
+    async (slug: string, dueIds: number[]) => {
+      if (dueIds.length === 0) return;
+      const current = requireSnapshot(slug);
+      const updated = applyDuesDepositMatchesInSnapshot(current, dueIds);
+
+      if (getClubMode(slug) === "live") {
+        await applyDuesDepositMatchesDb(dueIds);
+        await refreshClub(slug);
+        return;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
   const createMembershipDuesPeriod = useCallback(
     async (slug: string, periodKey: string, amount: number) => {
       const current = requireSnapshot(slug);
@@ -1459,6 +1479,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       requestSettlementPayment,
       applyDepositMatches,
       toggleMembershipDue,
+      applyDuesDepositMatches,
       createMembershipDuesPeriod,
       resetClubSnapshot,
     }),
@@ -1501,6 +1522,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       requestSettlementPayment,
       applyDepositMatches,
       toggleMembershipDue,
+      applyDuesDepositMatches,
       createMembershipDuesPeriod,
       resetClubSnapshot,
     ]

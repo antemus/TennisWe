@@ -1297,3 +1297,16 @@ export async function toggleMembershipDueDb(
     .eq("id", dueId);
   if (error) throw new Error(error.message);
 }
+
+export async function applyDuesDepositMatchesDb(dueIds: number[]): Promise<void> {
+  if (dueIds.length === 0) return;
+  const supabase = getClientOrThrow();
+  const { error } = await supabase
+    .from("membership_dues")
+    .update({
+      is_paid: true,
+      paid_at: new Date().toISOString(),
+    })
+    .in("id", dueIds);
+  if (error) throw new Error(error.message);
+}

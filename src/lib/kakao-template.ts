@@ -1,4 +1,5 @@
 import { siteConfig } from "@/config/site";
+import type { AllUnpaidDuesSummary } from "@/lib/settlement";
 import {
   formatKRW,
   formatMatchFormatLabel,
@@ -184,6 +185,33 @@ export function formatDuesNotice(
     unpaid.forEach((d) => {
       lines.push(`- ${d.memberName}: ${formatKRW(d.amount)}`);
     });
+  }
+
+  return lines.join("\n");
+}
+
+export function formatAllUnpaidDuesNotice(
+  club: Club,
+  summary: AllUnpaidDuesSummary
+): string {
+  const lines: string[] = [
+    `💳 [${club.name}] 전체 누적 회비 미납 안내`,
+    `🏦 입금 계좌: ${club.bankName} ${club.bankAccount} ${club.bankHolder}`,
+  ];
+
+  if (summary.totalUnpaidCount === 0) {
+    lines.push("🎉 현재 누적 미납 회비가 없습니다! 감사합니다.");
+    return lines.join("\n");
+  }
+
+  lines.push(
+    `📊 미납 인원 ${summary.unpaidMemberCount}명 · 총 ${summary.totalUnpaidCount}건 (${formatKRW(summary.totalUnpaidAmount)})`
+  );
+  lines.push("");
+
+  for (const row of summary.byMember) {
+    const months = row.unpaidPeriods.map((p) => p.periodKey).join(", ");
+    lines.push(`- ${row.memberName}: ${months} (${formatKRW(row.totalAmount)})`);
   }
 
   return lines.join("\n");

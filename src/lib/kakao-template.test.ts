@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { getDemoClubSnapshot } from "@/lib/demo-data";
 import {
+  formatAllUnpaidDuesNotice,
   formatBracketNotice,
   formatDuesNotice,
   formatSessionNotice,
   formatSettlementNotice,
 } from "@/lib/kakao-template";
+import { summarizeAllUnpaidDues } from "@/lib/settlement";
 
 describe("kakao-template", () => {
   it("formats a KakaoTalk session notice with confirmed and waitlisted players", () => {
@@ -91,5 +93,18 @@ describe("kakao-template", () => {
       []
     );
     expect(splitNotice).toContain("1/N 사후 정산");
+  });
+
+  it("formats cumulative all-period unpaid membership dues notice", () => {
+    const snapshot = getDemoClubSnapshot("gangnam-rally");
+    expect(snapshot).not.toBeNull();
+    if (!snapshot) return;
+
+    const summary = summarizeAllUnpaidDues(snapshot.membershipDues, snapshot.members);
+    const notice = formatAllUnpaidDuesNotice(snapshot.club, summary);
+
+    expect(notice).toContain("[강남 랠리방] 전체 누적 회비 미납 안내");
+    expect(notice).toContain("미납 인원 3명 · 총 3건 (90,000원)");
+    expect(notice).toContain("드롭샷빈: 2026-12 (30,000원)");
   });
 });

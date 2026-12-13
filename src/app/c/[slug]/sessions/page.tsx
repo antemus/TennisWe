@@ -91,7 +91,8 @@ export default function ClubSessionsPage() {
     );
   }
 
-  const { club, sessions, participants, guestRequests, settlements } = snapshot;
+  const { club, sessions, participants, guestRequests, settlements, settlementItems } =
+    snapshot;
   const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
     mode,
     role,
@@ -568,6 +569,31 @@ export default function ClubSessionsPage() {
             const sessionSettlement = settlements.find(
               (st) => st.sessionId === session.id
             );
+            const sessionSettleItems = sessionSettlement
+              ? settlementItems.filter((item) => item.settlementId === sessionSettlement.id)
+              : [];
+            const sessionPaidCount = sessionSettleItems.filter((item) => item.isPaid).length;
+            const settlementStatusBadge =
+              session.feeType === "free"
+                ? { text: "무료", cls: "bg-slate-100 text-slate-600" }
+                : sessionSettlement
+                  ? sessionSettlement.status === "settled" ||
+                    (sessionSettleItems.length > 0 &&
+                      sessionPaidCount === sessionSettleItems.length)
+                    ? {
+                        text: "정산완료",
+                        cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
+                      }
+                    : sessionSettleItems.length > 0
+                      ? {
+                          text: `정산중 ${sessionPaidCount}/${sessionSettleItems.length}`,
+                          cls: "bg-sky-50 text-sky-800 ring-1 ring-sky-200",
+                        }
+                      : {
+                          text: "정산대기",
+                          cls: "bg-amber-50 text-amber-800 ring-1 ring-amber-200",
+                        }
+                  : { text: "미정산", cls: "bg-slate-100 text-slate-600" };
             const totalCost =
               sessionSettlement?.totalAmount ??
               (session.settlementConfig?.courtFee ?? 0) +
@@ -628,6 +654,17 @@ export default function ClubSessionsPage() {
                       <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-800 ring-1 ring-sky-200">
                         게스트 참여중
                       </span>
+                    )}
+                    {canViewSessionPrivateData(role, session.id, allowedSessionIds) && (
+                      <Link
+                        href={`/c/${slug}/sessions/${session.id}#settlement`}
+                        className={cn(
+                          "rounded-md px-2 py-0.5 text-[11px] font-bold transition hover:opacity-85",
+                          settlementStatusBadge.cls
+                        )}
+                      >
+                        {settlementStatusBadge.text}
+                      </Link>
                     )}
                   </div>
                   <span className="text-xs font-semibold text-slate-500">

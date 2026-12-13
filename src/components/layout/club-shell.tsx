@@ -201,7 +201,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     { href: `${base}/sessions`, label: "모임", icon: CalendarDays, exact: false },
     { href: `${base}/bracket`, label: "대진표", icon: Trophy, exact: false },
     { href: `${base}/ranking`, label: "랭킹", icon: BarChart3, exact: false },
-    { href: `${base}/settlements`, label: "정산/관리", icon: Wallet, exact: false },
+    { href: `${base}/settlements`, label: "회비/관리", icon: Wallet, exact: false },
   ];
 
   async function handleShareLink() {

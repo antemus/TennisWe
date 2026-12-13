@@ -1,4 +1,5 @@
 import type {
+  ClubMember,
   ClubSnapshot,
   MembershipDue,
   SessionParticipant,
@@ -30,6 +31,35 @@ export interface DepositMatchResult {
   amountMatched: boolean;
   matchedBy?: "nickname" | "depositor";
   depositorName?: string;
+}
+
+export interface DuesDepositMatchResult {
+  dueId: number;
+  memberId: number;
+  periodKey: string;
+  memberName: string;
+  expectedAmount: number;
+  matchedLine: string;
+  parsedAmount: number | null;
+  amountMatched: boolean;
+  matchedBy: "nickname" | "depositor";
+  depositorName?: string;
+}
+
+export interface AllUnpaidDuesMemberSummary {
+  memberId: number;
+  memberName: string;
+  depositorName?: string;
+  unpaidCount: number;
+  totalAmount: number;
+  unpaidPeriods: { dueId: number; periodKey: string; amount: number }[];
+}
+
+export interface AllUnpaidDuesSummary {
+  totalUnpaidCount: number;
+  totalUnpaidAmount: number;
+  unpaidMemberCount: number;
+  byMember: AllUnpaidDuesMemberSummary[];
 }
 
 function nextId(items: { id: number }[]): number {
@@ -425,5 +455,141 @@ export function createMembershipDuesPeriodInSnapshot(
       membershipDues: [...created, ...snapshot.membershipDues],
     },
     created,
+  };
+}
+
+/**
+ * Matches pasted bank deposit SMS/notification lines against unpaid membership dues.
+ * Oldest unpaid months are matched first, and each line claims at most one due item.
+ */
+export function matchDuesDepositsFromText(
+  rawText: string,
+  dues: MembershipDue[],
+  depositorNameByMemberId?: Record<number, string>
+): DuesDepositMatchResult[] {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const unpaidDues = dues
+    .filter((d) => !d.isPaid)
+    .sort((a, b) => a.periodKey.localeCompare(b.periodKey) || a.id - b.id);
+  const matchedDueIds = new Set<number>();
+  const results: DuesDepositMatchResult[] = [];
+
+  for (const line of lines) {
+    for (const due of unpaidDues) {
+      if (matchedDueIds.has(due.id)) continue;
+      const baseName = normalizeNameForMatch(due.memberName);
+      const rawDepositor = depositorNameByMemberId?.[due.memberId] ?? "";
+      const depositorName = normalizeNameForMatch(rawDepositor);
+
+      let matchedBy: "nickname" | "depositor" | null = null;
+      if (baseName && line.includes(baseName)) {
+        matchedBy = "nickname";
+      } else if (depositorName && line.includes(depositorName)) {
+        matchedBy = "depositor";
+      }
+
+      if (!matchedBy) continue;
+
+      const parsedAmount = parseAmountFromLine(line);
+      const amountMatched = parsedAmount === null || parsedAmount === due.amount;
+
+      matchedDueIds.add(due.id);
+      results.push({
+        dueId: due.id,
+        memberId: due.memberId,
+        periodKey: due.periodKey,
+        memberName: due.memberName,
+        expectedAmount: due.amount,
+        matchedLine: line,
+        parsedAmount,
+        amountMatched,
+        matchedBy,
+        depositorName: depositorName || undefined,
+      });
+      break;
+    }
+  }
+
+  return results;
+}
+
+export function applyDuesDepositMatchesInSnapshot(
+  snapshot: ClubSnapshot,
+  dueIds: number[]
+): ClubSnapshot {
+  if (dueIds.length === 0) return snapshot;
+  const idSet = new Set(dueIds);
+  return {
+    ...snapshot,
+    membershipDues: snapshot.membershipDues.map((d) =>
+      idSet.has(d.id) ? { ...d, isPaid: true } : d
+    ),
+  };
+}
+
+export function summarizeAllUnpaidDues(
+  dues: MembershipDue[],
+  members: ClubMember[]
+): AllUnpaidDuesSummary {
+  const memberById = new Map(members.map((m) => [m.id, m]));
+  const grouped = new Map<number, AllUnpaidDuesMemberSummary>();
+  let totalUnpaidCount = 0;
+  let totalUnpaidAmount = 0;
+
+  for (const due of dues) {
+    if (due.isPaid) continue;
+    totalUnpaidCount += 1;
+    totalUnpaidAmount += due.amount;
+
+    const liveMember = memberById.get(due.memberId);
+    const resolvedName = liveMember?.nickname ?? due.memberName;
+    const resolvedDepositor = liveMember?.depositorName?.trim() || undefined;
+
+    const existing = grouped.get(due.memberId);
+    if (existing) {
+      existing.unpaidCount += 1;
+      existing.totalAmount += due.amount;
+      existing.unpaidPeriods.push({
+        dueId: due.id,
+        periodKey: due.periodKey,
+        amount: due.amount,
+      });
+    } else {
+      grouped.set(due.memberId, {
+        memberId: due.memberId,
+        memberName: resolvedName,
+        depositorName: resolvedDepositor,
+        unpaidCount: 1,
+        totalAmount: due.amount,
+        unpaidPeriods: [
+          { dueId: due.id, periodKey: due.periodKey, amount: due.amount },
+        ],
+      });
+    }
+  }
+
+  const byMember = Array.from(grouped.values())
+    .map((entry) => ({
+      ...entry,
+      unpaidPeriods: [...entry.unpaidPeriods].sort((a, b) =>
+        a.periodKey.localeCompare(b.periodKey)
+      ),
+    }))
+    .sort(
+      (a, b) =>
+        b.unpaidCount - a.unpaidCount ||
+        b.totalAmount - a.totalAmount ||
+        a.memberName.localeCompare(b.memberName, "ko")
+    );
+
+  return {
+    totalUnpaidCount,
+    totalUnpaidAmount,
+    unpaidMemberCount: byMember.length,
+    byMember,
   };
 }

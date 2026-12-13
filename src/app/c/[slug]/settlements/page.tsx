@@ -1,7 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import {
+  ArrowRight,
+  CheckCircle2,
+  ClipboardPaste,
   Lock,
   Pencil,
   Plus,
@@ -11,24 +15,29 @@ import {
   Wallet,
 } from "lucide-react";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
-import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
-import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
+import { CopyButton } from "@/components/ui/copy-button";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
-import { formatDuesNotice } from "@/lib/kakao-template";
+import {
+  formatAllUnpaidDuesNotice,
+  formatDuesNotice,
+} from "@/lib/kakao-template";
 import {
   canViewRealName,
   formatMemberDisplayName,
-  getGuestParticipationInfo,
   isClubMemberRole,
 } from "@/lib/privacy";
+import {
+  matchDuesDepositsFromText,
+  summarizeAllUnpaidDues,
+} from "@/lib/settlement";
 import {
   KOREA_REGIONS,
   cn,
   formatCareer,
   formatGenderLabel,
+  formatKRW,
   formatNtrp,
-  formatSessionDate,
 } from "@/lib/utils";
 import type { Gender } from "@/types/domain";
 
@@ -36,13 +45,13 @@ function SettlementsContent() {
   const params = useParams<{ slug: string }>();
   const searchParams = useSearchParams();
   const slug = params.slug;
-  const { user } = useAuth();
   const {
     getClubMode,
     getMyMember,
     getEffectiveRole,
     resolveSnapshot,
     toggleMembershipDue,
+    applyDuesDepositMatches,
     createMembershipDuesPeriod,
     updateClubSettings,
     updateMemberProfile,
@@ -66,15 +75,15 @@ function SettlementsContent() {
 
   const snapshot = resolveSnapshot(slug);
 
-  const defaultSessionId =
-    snapshot?.settlements[0]?.sessionId ?? snapshot?.sessions[0]?.id ?? 0;
-  const [selectedSessionId, setSelectedSessionId] = useState<number>(defaultSessionId);
-
-  // Monthly dues state
+  // Monthly dues & bank deposit auto-matcher state
   const [selectedPeriod, setSelectedPeriod] = useState<string>("2026-12");
   const [showNewPeriodForm, setShowNewPeriodForm] = useState(false);
   const [newPeriodKey, setNewPeriodKey] = useState("2027-01");
   const [newPeriodAmount, setNewPeriodAmount] = useState(30000);
+  const [showDuesMatcher, setShowDuesMatcher] = useState(false);
+  const [duesMatchScope, setDuesMatchScope] = useState<"period" | "all">("period");
+  const [duesDepositText, setDuesDepositText] = useState("");
+  const [applyingDuesMatches, setApplyingDuesMatches] = useState(false);
 
   // Club settings & member profile edit state
   const [clubNameInput, setClubNameInput] = useState("");
@@ -142,15 +151,6 @@ function SettlementsContent() {
     syncShowRealName,
   ]);
 
-  useEffect(() => {
-    if (!snapshot) return;
-    if (!snapshot.sessions.some((s) => s.id === selectedSessionId)) {
-      setSelectedSessionId(
-        snapshot.settlements[0]?.sessionId ?? snapshot.sessions[0]?.id ?? 0
-      );
-    }
-  }, [snapshot, selectedSessionId]);
-
   if (!snapshot) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-600">
@@ -162,44 +162,73 @@ function SettlementsContent() {
   const {
     club,
     members,
-    sessions,
-    settlements,
     membershipDues,
   } = snapshot;
 
   const canViewMemberDetails = isClubMemberRole(role);
   const showRealNames = canViewRealName(role, club);
   const memberById = new Map(members.map((m) => [m.id, m]));
-  const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
-    mode,
-    role,
-    userId: user?.id,
-  });
-  const guestParticipatedSessions =
-    role === "guest"
-      ? sessions.filter((s) => allowedSessionIds.has(s.id))
-      : [];
-
-  const selectedSession =
-    sessions.find((s) => s.id === selectedSessionId) ??
-    guestParticipatedSessions[0] ??
-    sessions[0] ??
-    null;
 
   const activeMembers = members.filter((m) => m.status === "active");
   const pendingMembers = members.filter((m) => m.status === "pending");
   const inactiveMembers = members.filter((m) => m.status === "inactive");
 
+  const resolvedDues = membershipDues.map((d) => ({
+    ...d,
+    memberName: memberById.get(d.memberId)?.nickname ?? d.memberName,
+  }));
+
   const availablePeriods = Array.from(
-    new Set(membershipDues.map((d) => d.periodKey))
+    new Set(resolvedDues.map((d) => d.periodKey))
   ).sort((a, b) => b.localeCompare(a));
 
   const currentPeriodKey = availablePeriods.includes(selectedPeriod)
     ? selectedPeriod
     : availablePeriods[0] ?? "2026-12";
-  const currentPeriodDues = membershipDues.filter(
+  const currentPeriodDues = resolvedDues.filter(
     (d) => d.periodKey === currentPeriodKey
   );
+
+  const allUnpaidSummary = summarizeAllUnpaidDues(resolvedDues, members);
+  const depositorNameByMemberId: Record<number, string> = {};
+  for (const m of members) {
+    if (m.depositorName?.trim()) {
+      depositorNameByMemberId[m.id] = m.depositorName.trim();
+    }
+  }
+  const matcherTargetDues =
+    duesMatchScope === "all" ? resolvedDues : currentPeriodDues;
+  const matcherUnpaidDues = matcherTargetDues.filter((d) => !d.isPaid);
+  const duesMatches = duesDepositText.trim()
+    ? matchDuesDepositsFromText(
+        duesDepositText,
+        matcherTargetDues,
+        depositorNameByMemberId
+      )
+    : [];
+
+  const clubBankText = `${club.bankName} ${club.bankAccount} ${club.bankHolder}`.trim();
+
+  async function handleApplyDuesMatches() {
+    if (duesMatches.length === 0) return;
+    const dueIds = duesMatches.map((m) => m.dueId);
+    setApplyingDuesMatches(true);
+    setSettlementFeedback(null);
+    try {
+      await applyDuesDepositMatches(slug, dueIds);
+      setDuesDepositText("");
+      setShowDuesMatcher(false);
+      setSettlementFeedback(
+        `✅ 회비 입금 내역과 매칭된 ${dueIds.length}건을 일괄 납부 완료 처리했습니다.`
+      );
+    } catch (err) {
+      setSettlementFeedback(
+        err instanceof Error ? err.message : "일괄 회비 납부 처리 중 오류가 발생했습니다."
+      );
+    } finally {
+      setApplyingDuesMatches(false);
+    }
+  }
 
   async function handleCreateDuesPeriod(e: FormEvent) {
     e.preventDefault();
@@ -378,7 +407,7 @@ function SettlementsContent() {
           )}
         >
           <Wallet className="h-3.5 w-3.5" />
-          정산 · 회비
+          정기 회비
         </button>
         <button
           type="button"
@@ -408,238 +437,462 @@ function SettlementsContent() {
             </div>
           )}
 
-          {/* Guest participated sessions quick-select hint */}
-          {role === "guest" && guestParticipatedSessions.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-sky-950">
-              <span className="font-bold">내 게스트 참여 모임 정산 바로가기</span>
-              <div className="flex flex-wrap gap-1.5">
-                {guestParticipatedSessions.map((gs) => (
-                  <button
-                    key={gs.id}
-                    type="button"
-                    onClick={() => setSelectedSessionId(gs.id)}
-                    className={cn(
-                      "rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
-                      selectedSession?.id === gs.id
-                        ? "bg-sky-700 text-white"
-                        : "bg-white text-sky-900 ring-1 ring-sky-200 hover:bg-sky-100"
-                    )}
-                  >
-                    {gs.title}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+            <span className="text-slate-600">
+              모임별 1/N 코트비 정산은 모임 일정에서 관리할 수 있습니다.
+            </span>
+            <Link
+              href={`/c/${slug}/sessions`}
+              className="inline-flex shrink-0 items-center gap-1 font-bold text-teal-700 hover:underline"
+            >
+              모임 보기
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
 
-          {/* Session Selector */}
-          {sessions.length > 0 && selectedSession && (
-            <section className="rounded-2xl border border-slate-200 bg-white p-3.5">
-              <label className="block text-[11px] font-semibold text-slate-500">
-                정산 대상 모임
-              </label>
-              <select aria-label="정산 대상 모임"
-                value={selectedSession.id}
-                onChange={(e) => setSelectedSessionId(Number(e.target.value))}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-teal-600"
-              >
-                {sessions.map((s) => {
-                  const hasSettle = settlements.some((st) => st.sessionId === s.id);
-                  return (
-                    <option key={s.id} value={s.id}>
-                      {s.title} ({formatSessionDate(s.startsAt)}){" "}
-                      {hasSettle ? "· 정산등록" : "· 미정산"}
-                    </option>
-                  );
-                })}
-              </select>
-            </section>
-          )}
-
-          {selectedSession ? (
-            <SessionSettlementPanel
-              slug={slug}
-              session={selectedSession}
-              snapshot={snapshot}
-              role={role}
-            />
-          ) : (
-            <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
-              정산할 모임이 아직 없습니다. 모임을 먼저 개설해 주세요.
-            </section>
-          )}
-
-          {/* Interactive Monthly Membership Dues Board */}
           {!canViewMemberDetails ? (
-            <section className="rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="flex items-center gap-2 text-slate-800">
-                <Lock className="h-4 w-4 text-slate-500" />
-                <h3 className="text-sm font-bold">정기 회비판</h3>
-              </div>
-              <p className="mt-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
-                정기 회비 납부 현황은 클럽 정회원만 열람할 수 있습니다.
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 text-center">
+              <Lock className="mx-auto h-6 w-6 text-slate-400" />
+              <h3 className="mt-2 text-sm font-bold text-slate-900">
+                정회원 전용 정기 회비 관리
+              </h3>
+              <p className="mt-1 text-xs text-slate-500">
+                정기 회비 납부 현황과 누적 미납 내역은 클럽 정회원 로그인 후 열람할 수 있습니다.
               </p>
             </section>
           ) : (
-          <section className="rounded-2xl border border-slate-200 bg-white p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-slate-900">정기 회비판</h3>
-                {availablePeriods.length > 0 && (
-                  <select
-                    aria-label="회비 기간 선택"
-                    value={currentPeriodKey}
-                    onChange={(e) => setSelectedPeriod(e.target.value)}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-bold text-slate-800 outline-none"
+            <>
+              {/* All-Period Cumulative Unpaid Dues Summary */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    전체 회비 미납 현황
+                  </h3>
+                  <span
+                    className={cn(
+                      "rounded-full px-2.5 py-0.5 text-[11px] font-bold",
+                      allUnpaidSummary.totalUnpaidCount === 0
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-amber-100 text-amber-800"
+                    )}
                   >
-                    {availablePeriods.map((period) => (
-                      <option key={period} value={period}>
-                        {period}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-semibold text-teal-700">
-                  {currentPeriodDues.filter((d) => d.isPaid).length}/
-                  {currentPeriodDues.length}명
-                </span>
-                {role === "admin" && (
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPeriodForm((prev) => !prev)}
-                    className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                  >
-                    <Plus className="h-3 w-3" />
-                    새 월
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {role === "admin" && showNewPeriodForm && (
-              <form
-                onSubmit={handleCreateDuesPeriod}
-                className="mt-3 grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-xl border border-teal-200 bg-teal-50/50 p-2.5"
-              >
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-600">
-                    기간 (YYYY-MM)
-                  </label>
-                  <input aria-label="기간 (YYYY-MM)"
-                    type="text"
-                    required
-                    value={newPeriodKey}
-                    onChange={(e) => setNewPeriodKey(e.target.value)}
-                    placeholder="2027-01"
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
-                  />
+                    {allUnpaidSummary.totalUnpaidCount === 0
+                      ? "전원 완납"
+                      : `미납 ${allUnpaidSummary.unpaidMemberCount}명 · ${allUnpaidSummary.totalUnpaidCount}건`}
+                  </span>
                 </div>
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-600">
-                    회비(원)
-                  </label>
-                  <input aria-label="회비(원)"
-                    type="number"
-                    min={0}
-                    step={10}
-                    value={newPeriodAmount}
-                    onChange={(e) => setNewPeriodAmount(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
-                >
-                  생성
-                </button>
-              </form>
-            )}
 
-            {currentPeriodDues.length === 0 ? (
-              <p className="mt-2 text-xs text-slate-500">등록된 회비 내역이 없습니다.</p>
-            ) : (
-              <>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  {currentPeriodDues.map((due) => {
-                    const displayMemberName = formatMemberDisplayName(
-                      due.memberName,
-                      memberById.get(due.memberId)?.depositorName,
-                      showRealNames
-                    );
-                    const cardContent = (
-                      <>
-                        <span className="truncate font-bold text-slate-900">
-                          {displayMemberName}
-                        </span>
-                        <span
-                          className={cn(
-                            "text-[11px] font-bold",
-                            due.isPaid ? "text-emerald-700" : "text-amber-700"
-                          )}
-                        >
-                          {due.isPaid ? "납부" : "미납"}
-                        </span>
-                      </>
-                    );
-
-                    return role === "admin" ? (
-                      <button
-                        key={due.id}
-                        type="button"
-                        onClick={() => {
-                          void toggleMembershipDue(slug, due.id).catch((err) =>
-                            setSettlementFeedback(
-                              err instanceof Error
-                                ? err.message
-                                : "회비 상태 변경 중 오류가 발생했습니다."
-                            )
-                          );
-                        }}
-                        className={cn(
-                          "flex items-center justify-between rounded-xl border px-3 py-2 text-xs transition active:scale-[0.99]",
-                          due.isPaid
-                            ? "border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50"
-                            : "border-amber-200 bg-amber-50/50 hover:bg-amber-50"
-                        )}
-                      >
-                        {cardContent}
-                      </button>
-                    ) : (
-                      <div
-                        key={due.id}
-                        className={cn(
-                          "flex items-center justify-between rounded-xl border px-3 py-2 text-xs",
-                          due.isPaid
-                            ? "border-emerald-200 bg-emerald-50/50"
-                            : "border-amber-200 bg-amber-50/50"
-                        )}
-                      >
-                        {cardContent}
+                {allUnpaidSummary.totalUnpaidCount === 0 ? (
+                  <p className="mt-2.5 flex items-center gap-1.5 rounded-xl bg-emerald-50/70 px-3 py-2.5 text-xs font-semibold text-emerald-800">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    등록된 전체 회비 기간 중 미납 내역이 없습니다.
+                  </p>
+                ) : (
+                  <>
+                    <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                      <div className="rounded-xl bg-amber-50/70 p-2.5">
+                        <p className="text-[10px] font-semibold text-amber-800">
+                          미납 인원
+                        </p>
+                        <p className="mt-0.5 text-sm font-extrabold text-slate-900">
+                          {allUnpaidSummary.unpaidMemberCount}명
+                        </p>
                       </div>
-                    );
-                  })}
+                      <div className="rounded-xl bg-amber-50/70 p-2.5">
+                        <p className="text-[10px] font-semibold text-amber-800">
+                          미납 건수
+                        </p>
+                        <p className="mt-0.5 text-sm font-extrabold text-slate-900">
+                          {allUnpaidSummary.totalUnpaidCount}건
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-amber-50/70 p-2.5">
+                        <p className="text-[10px] font-semibold text-amber-800">
+                          총 미납액
+                        </p>
+                        <p className="mt-0.5 text-sm font-extrabold text-amber-800">
+                          {formatKRW(allUnpaidSummary.totalUnpaidAmount)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <ul className="mt-3 divide-y divide-slate-100">
+                      {allUnpaidSummary.byMember.map((row) => (
+                        <li key={row.memberId} className="py-2.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900">
+                              {formatMemberDisplayName(
+                                row.memberName,
+                                row.depositorName,
+                                showRealNames
+                              )}
+                            </span>
+                            <span className="font-bold text-amber-800">
+                              {formatKRW(row.totalAmount)} ({row.unpaidCount}개월)
+                            </span>
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {row.unpaidPeriods.map((up) =>
+                              role === "admin" ? (
+                                <button
+                                  key={up.dueId}
+                                  type="button"
+                                  onClick={() => {
+                                    void toggleMembershipDue(slug, up.dueId)
+                                      .then(() =>
+                                        setSettlementFeedback(
+                                          `✅ ${row.memberName} 님의 ${up.periodKey} 회비를 납부 완료 처리했습니다.`
+                                        )
+                                      )
+                                      .catch((err) =>
+                                        setSettlementFeedback(
+                                          err instanceof Error
+                                            ? err.message
+                                            : "회비 상태 변경 중 오류가 발생했습니다."
+                                        )
+                                      );
+                                  }}
+                                  title="눌러서 납부 완료 처리"
+                                  className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-900 transition hover:bg-emerald-50 hover:text-emerald-800"
+                                >
+                                  {up.periodKey} · {formatKRW(up.amount)}
+                                </button>
+                              ) : (
+                                <span
+                                  key={up.dueId}
+                                  className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-900"
+                                >
+                                  {up.periodKey} · {formatKRW(up.amount)}
+                                </span>
+                              )
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div className="mt-3">
+                      <KakaoShareButton
+                        title={`[${club.name}] 전체 누적 회비 미납 안내`}
+                        description={`미납 ${allUnpaidSummary.unpaidMemberCount}명 · 총 ${formatKRW(allUnpaidSummary.totalUnpaidAmount)}`}
+                        text={formatAllUnpaidDuesNotice(club, allUnpaidSummary)}
+                        url={`/c/${slug}/settlements`}
+                        imageUrl={`/c/${slug}/opengraph-image`}
+                        label="전체 미납 안내 카톡 공유"
+                        variant="kakao"
+                        size="sm"
+                        className="w-full py-2"
+                      />
+                    </div>
+                  </>
+                )}
+              </section>
+
+              {/* Interactive Monthly Membership Dues Board */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">월별 정기 회비판</h3>
+                    {availablePeriods.length > 0 && (
+                      <select
+                        aria-label="회비 기간 선택"
+                        value={currentPeriodKey}
+                        onChange={(e) => setSelectedPeriod(e.target.value)}
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-bold text-slate-800 outline-none"
+                      >
+                        {availablePeriods.map((period) => (
+                          <option key={period} value={period}>
+                            {period}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-teal-700">
+                      {currentPeriodDues.filter((d) => d.isPaid).length}/
+                      {currentPeriodDues.length}명
+                    </span>
+                    {role === "admin" && (
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPeriodForm((prev) => !prev)}
+                        className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                      >
+                        <Plus className="h-3 w-3" />
+                        새 월
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="mt-3">
-                  <KakaoShareButton
-                    title={`[${club.name}] ${currentPeriodKey} 정기 회비 안내`}
-                    description={`납부 현황 ${currentPeriodDues.filter((d) => d.isPaid).length}/${currentPeriodDues.length}명`}
-                    text={formatDuesNotice(club, currentPeriodKey, membershipDues)}
-                    url={`/c/${slug}/settlements`}
-                    imageUrl={`/c/${slug}/opengraph-image`}
-                    label="회비 미납 안내 카톡 공유"
-                    variant="kakao"
-                    size="sm"
-                    className="w-full py-2"
-                  />
-                </div>
-              </>
-            )}
-          </section>
+                {clubBankText && (
+                  <div className="mt-3 rounded-xl border border-teal-100 bg-teal-50/70 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11px] font-semibold text-teal-800">
+                          회비 입금 계좌
+                        </p>
+                        <p className="break-all text-xs font-bold text-slate-900">
+                          {clubBankText}
+                        </p>
+                      </div>
+                      <CopyButton text={clubBankText} label="계좌 복사" />
+                    </div>
+                  </div>
+                )}
+
+                {role === "admin" && showNewPeriodForm && (
+                  <form
+                    onSubmit={handleCreateDuesPeriod}
+                    className="mt-3 grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-xl border border-teal-200 bg-teal-50/50 p-2.5"
+                  >
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600">
+                        기간 (YYYY-MM)
+                      </label>
+                      <input
+                        aria-label="기간 (YYYY-MM)"
+                        type="text"
+                        required
+                        value={newPeriodKey}
+                        onChange={(e) => setNewPeriodKey(e.target.value)}
+                        placeholder="2027-01"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600">
+                        회비(원)
+                      </label>
+                      <input
+                        aria-label="회비(원)"
+                        type="number"
+                        min={0}
+                        step={10}
+                        value={newPeriodAmount}
+                        onChange={(e) => setNewPeriodAmount(Number(e.target.value))}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
+                    >
+                      생성
+                    </button>
+                  </form>
+                )}
+
+                {role === "admin" && allUnpaidSummary.totalUnpaidCount > 0 && (
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowDuesMatcher((prev) => !prev)}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+                    >
+                      <ClipboardPaste className="h-3.5 w-3.5 text-teal-700" />
+                      <span>
+                        {showDuesMatcher
+                          ? "회비 입금 내역 자동 매칭 닫기"
+                          : "입금 내역 붙여넣기 자동 매칭"}
+                      </span>
+                    </button>
+
+                    {showDuesMatcher && (
+                      <div className="mt-2.5 space-y-2.5 rounded-xl border border-teal-200 bg-teal-50/50 p-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-teal-950">
+                            은행 입금 알림 텍스트 붙여넣기
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setDuesMatchScope("period")}
+                              className={cn(
+                                "rounded-lg px-2 py-1 text-[10px] font-bold transition",
+                                duesMatchScope === "period"
+                                  ? "bg-teal-700 text-white"
+                                  : "bg-white text-slate-600 ring-1 ring-slate-200"
+                              )}
+                            >
+                              {currentPeriodKey}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDuesMatchScope("all")}
+                              className={cn(
+                                "rounded-lg px-2 py-1 text-[10px] font-bold transition",
+                                duesMatchScope === "all"
+                                  ? "bg-teal-700 text-white"
+                                  : "bg-white text-slate-600 ring-1 ring-slate-200"
+                              )}
+                            >
+                              전체 미납 ({allUnpaidSummary.totalUnpaidCount})
+                            </button>
+                            <button
+                              type="button"
+                              disabled={matcherUnpaidDues.length === 0}
+                              onClick={() =>
+                                setDuesDepositText(
+                                  matcherUnpaidDues
+                                    .slice(0, 4)
+                                    .map((u) => {
+                                      const sampleName =
+                                        depositorNameByMemberId[u.memberId] ||
+                                        u.memberName.replace(/\(.*\)/, "");
+                                      return `12/14 ${sampleName} ${u.amount.toLocaleString()}원 입금`;
+                                    })
+                                    .join("\n")
+                                )
+                              }
+                              className="rounded-lg bg-white px-2 py-1 text-[10px] font-bold text-teal-800 ring-1 ring-teal-200 hover:bg-teal-50 disabled:opacity-50"
+                            >
+                              예시 넣기
+                            </button>
+                          </div>
+                        </div>
+
+                        <textarea
+                          aria-label="은행 입금 알림 텍스트"
+                          rows={3}
+                          value={duesDepositText}
+                          onChange={(e) => setDuesDepositText(e.target.value)}
+                          placeholder="예: 12/14 홍길동 30,000원 입금 (오픈채팅 닉네임·입금자명 모두 매칭)"
+                          className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs outline-none focus:border-teal-600"
+                        />
+
+                        {duesMatches.length > 0 ? (
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap gap-1.5">
+                              {duesMatches.map((m) => (
+                                <span
+                                  key={m.dueId}
+                                  className={cn(
+                                    "rounded-lg px-2 py-1 text-[11px] font-bold",
+                                    m.amountMatched
+                                      ? "bg-emerald-100 text-emerald-900"
+                                      : "bg-amber-100 text-amber-900"
+                                  )}
+                                >
+                                  {formatMemberDisplayName(
+                                    m.memberName,
+                                    m.depositorName,
+                                    showRealNames
+                                  )}{" "}
+                                  ({m.periodKey}) ·{" "}
+                                  {m.amountMatched
+                                    ? `${formatKRW(m.expectedAmount)} 일치`
+                                    : "금액 확인 필요"}
+                                  {m.matchedBy === "depositor" && " · 입금자명 매칭"}
+                                </span>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              disabled={applyingDuesMatches}
+                              onClick={() => void handleApplyDuesMatches()}
+                              className="w-full rounded-xl bg-teal-700 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+                            >
+                              {applyingDuesMatches
+                                ? "납부 처리 중..."
+                                : `매칭된 ${duesMatches.length}건 일괄 납부 처리`}
+                            </button>
+                          </div>
+                        ) : duesDepositText.trim() ? (
+                          <p className="text-[11px] text-amber-700">
+                            선택한 대상({duesMatchScope === "all" ? "전체 미납" : currentPeriodKey})의
+                            미납 회원 닉네임 또는 입금자명과 일치하는 줄을 찾지 못했습니다.
+                          </p>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {currentPeriodDues.length === 0 ? (
+                  <p className="mt-3 text-xs text-slate-500">등록된 회비 내역이 없습니다.</p>
+                ) : (
+                  <>
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      {currentPeriodDues.map((due) => {
+                        const displayMemberName = formatMemberDisplayName(
+                          due.memberName,
+                          memberById.get(due.memberId)?.depositorName,
+                          showRealNames
+                        );
+                        const cardContent = (
+                          <>
+                            <span className="truncate font-bold text-slate-900">
+                              {displayMemberName}
+                            </span>
+                            <span
+                              className={cn(
+                                "shrink-0 text-[11px] font-bold",
+                                due.isPaid ? "text-emerald-700" : "text-amber-700"
+                              )}
+                            >
+                              {due.isPaid ? "납부" : "미납"}
+                            </span>
+                          </>
+                        );
+
+                        return role === "admin" ? (
+                          <button
+                            key={due.id}
+                            type="button"
+                            onClick={() => {
+                              void toggleMembershipDue(slug, due.id).catch((err) =>
+                                setSettlementFeedback(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "회비 상태 변경 중 오류가 발생했습니다."
+                                )
+                              );
+                            }}
+                            className={cn(
+                              "flex items-center justify-between gap-1 rounded-xl border px-3 py-2 text-xs transition active:scale-[0.99]",
+                              due.isPaid
+                                ? "border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50"
+                                : "border-amber-200 bg-amber-50/50 hover:bg-amber-50"
+                            )}
+                          >
+                            {cardContent}
+                          </button>
+                        ) : (
+                          <div
+                            key={due.id}
+                            className={cn(
+                              "flex items-center justify-between gap-1 rounded-xl border px-3 py-2 text-xs",
+                              due.isPaid
+                                ? "border-emerald-200 bg-emerald-50/50"
+                                : "border-amber-200 bg-amber-50/50"
+                            )}
+                          >
+                            {cardContent}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-3">
+                      <KakaoShareButton
+                        title={`[${club.name}] ${currentPeriodKey} 정기 회비 안내`}
+                        description={`납부 현황 ${currentPeriodDues.filter((d) => d.isPaid).length}/${currentPeriodDues.length}명`}
+                        text={formatDuesNotice(club, currentPeriodKey, resolvedDues)}
+                        url={`/c/${slug}/settlements`}
+                        imageUrl={`/c/${slug}/opengraph-image`}
+                        label="해당 월 회비 안내 카톡 공유"
+                        variant="kakao"
+                        size="sm"
+                        className="w-full py-2"
+                      />
+                    </div>
+                  </>
+                )}
+              </section>
+            </>
           )}
         </div>
       ) : !canViewMemberDetails ? (
