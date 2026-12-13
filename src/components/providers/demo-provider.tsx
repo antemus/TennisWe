@@ -23,10 +23,14 @@ import {
   migrateLegacyDemoSnapshot,
 } from "@/lib/demo-data";
 import {
+  addManualMatchInSnapshot,
   countSessionScoredMatches,
+  deleteMatchInSnapshot,
   ntrpToInitialElo,
   recordMatchScoreInSnapshot,
   replaceSessionMatchesInSnapshot,
+  updateMatchInSnapshot,
+  type UpsertManualMatchInput,
 } from "@/lib/elo";
 import {
   applyAutoSessionStatuses,
@@ -63,6 +67,7 @@ import {
 import {
   addClubLedgerEntriesBulkDb,
   addClubLedgerEntryDb,
+  addMatchDb,
   addMemberToDuesPeriodDb,
   adminCancelParticipantDb,
   applyDepositMatchesDb,
@@ -73,6 +78,7 @@ import {
   createMembershipDuesPeriodDb,
   createSessionDb,
   deleteClubLedgerEntryDb,
+  deleteMatchDb,
   fetchClubGateInfoLive,
   fetchClubSnapshotLive,
   fetchClubsLive,
@@ -93,6 +99,7 @@ import {
   toggleSettlementItemPaidDb,
   transferClubOwnerDb,
   updateClubSettingsDb,
+  updateMatchDb,
   updateMemberProfileDb,
   updateMembershipDueDb,
   updateSessionDb,
@@ -266,6 +273,17 @@ interface DemoContextValue {
     deltaA: number;
     deltaB: number;
   }>;
+  addManualMatch: (
+    slug: string,
+    sessionId: number,
+    input: UpsertManualMatchInput
+  ) => Promise<Match>;
+  updateBracketMatch: (
+    slug: string,
+    matchId: number,
+    input: UpsertManualMatchInput
+  ) => Promise<Match>;
+  deleteBracketMatch: (slug: string, matchId: number) => Promise<void>;
   upsertSettlement: (
     slug: string,
     input: UpsertSettlementInput
@@ -1355,6 +1373,61 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
+  const addManualMatch = useCallback(
+    async (slug: string, sessionId: number, input: UpsertManualMatchInput) => {
+      const current = requireSnapshot(slug);
+      const result = addManualMatchInSnapshot(current, sessionId, input);
+
+      if (getClubMode(slug) === "live") {
+        await addMatchDb(sessionId, result.created);
+        await refreshClub(slug);
+        return result.created;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: result.snapshot });
+      return result.created;
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
+  const updateBracketMatch = useCallback(
+    async (slug: string, matchId: number, input: UpsertManualMatchInput) => {
+      const current = requireSnapshot(slug);
+      const result = updateMatchInSnapshot(current, matchId, input);
+
+      if (getClubMode(slug) === "live") {
+        await updateMatchDb(
+          current.club.id,
+          matchId,
+          result.match,
+          result.snapshot.members
+        );
+        await refreshClub(slug);
+        return result.match;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: result.snapshot });
+      return result.match;
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
+  const deleteBracketMatch = useCallback(
+    async (slug: string, matchId: number) => {
+      const current = requireSnapshot(slug);
+      const updated = deleteMatchInSnapshot(current, matchId);
+
+      if (getClubMode(slug) === "live") {
+        await deleteMatchDb(matchId);
+        await refreshClub(slug);
+        return;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
   const upsertSettlement = useCallback(
     async (slug: string, input: UpsertSettlementInput) => {
       const current = requireSnapshot(slug);
@@ -1702,6 +1775,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       reviewGuestRequest,
       generateBracket,
       recordMatchScore,
+      addManualMatch,
+      updateBracketMatch,
+      deleteBracketMatch,
       upsertSettlement,
       toggleSettlementItemPaid,
       requestSettlementPayment,
@@ -1753,6 +1829,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       reviewGuestRequest,
       generateBracket,
       recordMatchScore,
+      addManualMatch,
+      updateBracketMatch,
+      deleteBracketMatch,
       upsertSettlement,
       toggleSettlementItemPaid,
       requestSettlementPayment,

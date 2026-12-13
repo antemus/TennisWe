@@ -4,6 +4,8 @@ import type {
   ClubSnapshot,
   Match,
   MatchEloImpact,
+  MatchFormat,
+  MatchPlayer,
   MemberStats,
 } from "@/types/domain";
 
@@ -65,6 +67,194 @@ function rollbackImpacts(
 
     return { ...member, eloRating, wins, draws, losses };
   });
+}
+
+export interface UpsertManualMatchInput {
+  roundNo: number;
+  courtNo: number;
+  format: MatchFormat;
+  teamAParticipantIds: number[];
+  teamBParticipantIds: number[];
+}
+
+function buildMatchPlayersFromInput(
+  snapshot: ClubSnapshot,
+  sessionId: number,
+  input: UpsertManualMatchInput
+): { roundNo: number; courtNo: number; players: MatchPlayer[] } {
+  const roundNo = Math.floor(input.roundNo);
+  const courtNo = Math.floor(input.courtNo);
+  if (!Number.isFinite(roundNo) || roundNo < 1) {
+    throw new Error("라운드는 1 이상이어야 합니다.");
+  }
+  if (!Number.isFinite(courtNo) || courtNo < 1) {
+    throw new Error("코트 번호는 1 이상이어야 합니다.");
+  }
+
+  const teamSize = input.format === "singles" ? 1 : 2;
+  if (
+    input.teamAParticipantIds.length !== teamSize ||
+    input.teamBParticipantIds.length !== teamSize
+  ) {
+    throw new Error(
+      teamSize === 1
+        ? "단식은 팀당 1명씩 선택해야 합니다."
+        : "복식은 팀당 2명씩 선택해야 합니다."
+    );
+  }
+
+  const allIds = [...input.teamAParticipantIds, ...input.teamBParticipantIds];
+  if (new Set(allIds).size !== allIds.length) {
+    throw new Error("같은 경기에 동일한 선수를 중복 배정할 수 없습니다.");
+  }
+
+  const sessionParticipants = new Map(
+    snapshot.participants
+      .filter((p) => p.sessionId === sessionId)
+      .map((p) => [p.id, p])
+  );
+
+  const toPlayers = (ids: number[], team: "A" | "B"): MatchPlayer[] =>
+    ids.map((participantId, idx) => {
+      const participant = sessionParticipants.get(participantId);
+      if (!participant) {
+        throw new Error("모임 참가자 정보를 찾을 수 없습니다.");
+      }
+      return {
+        participantId: participant.id,
+        memberId: participant.memberId ?? null,
+        displayName: participant.displayName,
+        ntrp: participant.ntrp,
+        team,
+        slot: (idx === 0 ? 1 : 2) as 1 | 2,
+      };
+    });
+
+  return {
+    roundNo,
+    courtNo,
+    players: [
+      ...toPlayers(input.teamAParticipantIds, "A"),
+      ...toPlayers(input.teamBParticipantIds, "B"),
+    ],
+  };
+}
+
+export function addManualMatchInSnapshot(
+  snapshot: ClubSnapshot,
+  sessionId: number,
+  input: UpsertManualMatchInput
+): { snapshot: ClubSnapshot; created: Match } {
+  const session = snapshot.sessions.find((s) => s.id === sessionId);
+  if (!session) {
+    throw new Error("모임을 찾을 수 없습니다.");
+  }
+
+  const { roundNo, courtNo, players } = buildMatchPlayersFromInput(
+    snapshot,
+    sessionId,
+    input
+  );
+  const nextMatchId =
+    snapshot.matches.reduce((max, m) => Math.max(max, m.id), 0) + 1;
+
+  const created: Match = {
+    id: nextMatchId,
+    sessionId,
+    roundNo,
+    courtNo,
+    format: input.format,
+    teamAScore: null,
+    teamBScore: null,
+    status: "scheduled",
+    players,
+  };
+
+  return {
+    snapshot: {
+      ...snapshot,
+      matches: [...snapshot.matches, created],
+    },
+    created,
+  };
+}
+
+export function updateMatchInSnapshot(
+  snapshot: ClubSnapshot,
+  matchId: number,
+  input: UpsertManualMatchInput
+): { snapshot: ClubSnapshot; match: Match } {
+  const targetMatch = snapshot.matches.find((m) => m.id === matchId);
+  if (!targetMatch) {
+    throw new Error("경기를 찾을 수 없습니다.");
+  }
+
+  const { roundNo, courtNo, players } = buildMatchPlayersFromInput(
+    snapshot,
+    targetMatch.sessionId,
+    input
+  );
+  const rolledBackMembers = rollbackImpacts(
+    snapshot.members,
+    targetMatch.eloApplied ?? []
+  );
+
+  const hasScore =
+    targetMatch.teamAScore != null && targetMatch.teamBScore != null;
+
+  const updatedBase: Match = {
+    ...targetMatch,
+    roundNo,
+    courtNo,
+    format: input.format,
+    players,
+    eloApplied: undefined,
+  };
+
+  const intermediateSnapshot: ClubSnapshot = {
+    ...snapshot,
+    members: rolledBackMembers,
+    matches: snapshot.matches.map((m) => (m.id === matchId ? updatedBase : m)),
+  };
+
+  if (hasScore) {
+    const scored = recordMatchScoreInSnapshot(
+      intermediateSnapshot,
+      matchId,
+      targetMatch.teamAScore!,
+      targetMatch.teamBScore!
+    );
+    return {
+      snapshot: scored.snapshot,
+      match: scored.match,
+    };
+  }
+
+  return {
+    snapshot: intermediateSnapshot,
+    match: updatedBase,
+  };
+}
+
+export function deleteMatchInSnapshot(
+  snapshot: ClubSnapshot,
+  matchId: number
+): ClubSnapshot {
+  const targetMatch = snapshot.matches.find((m) => m.id === matchId);
+  if (!targetMatch) {
+    throw new Error("경기를 찾을 수 없습니다.");
+  }
+
+  const rolledBackMembers = rollbackImpacts(
+    snapshot.members,
+    targetMatch.eloApplied ?? []
+  );
+
+  return {
+    ...snapshot,
+    members: rolledBackMembers,
+    matches: snapshot.matches.filter((m) => m.id !== matchId),
+  };
 }
 
 export function isMatchScored(

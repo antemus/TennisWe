@@ -7,6 +7,7 @@ import {
   Check,
   Lock,
   Minus,
+  Pencil,
   Plus,
   RefreshCw,
   Sparkles,
@@ -14,6 +15,10 @@ import {
   Users,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import {
+  MatchEditorPanel,
+  type BracketEditablePlayerOption,
+} from "@/components/bracket/match-editor-panel";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
@@ -24,7 +29,9 @@ import {
 import {
   computeSessionStandings,
   countSessionScoredMatches,
+  isMatchScored,
   ntrpToInitialElo,
+  type UpsertManualMatchInput,
 } from "@/lib/elo";
 import { formatBracketNotice } from "@/lib/kakao-template";
 import {
@@ -66,8 +73,16 @@ export default function BracketPage() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
   const { user } = useAuth();
-  const { getClubMode, getEffectiveRole, resolveSnapshot, generateBracket, recordMatchScore } =
-    useDemo();
+  const {
+    getClubMode,
+    getEffectiveRole,
+    resolveSnapshot,
+    generateBracket,
+    recordMatchScore,
+    addManualMatch,
+    updateBracketMatch,
+    deleteBracketMatch,
+  } = useDemo();
   const role = getEffectiveRole(slug);
   const mode = getClubMode(slug);
 
@@ -89,8 +104,10 @@ export default function BracketPage() {
     null
   );
 
-  // Inline scoreboard editing state
+  // Inline scoreboard & lineup editing state
   const [editingMatchId, setEditingMatchId] = useState<number | null>(null);
+  const [editingLineupMatchId, setEditingLineupMatchId] = useState<number | null>(null);
+  const [showAddMatch, setShowAddMatch] = useState(false);
   const [draftScoreA, setDraftScoreA] = useState<number>(6);
   const [draftScoreB, setDraftScoreB] = useState<number>(4);
   const [confirmResetBracket, setConfirmResetBracket] = useState(false);
@@ -152,6 +169,7 @@ export default function BracketPage() {
     : [];
 
   const canEdit = role === "admin" || role === "member";
+  const isAdmin = role === "admin";
   const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
     mode,
     role,
@@ -160,6 +178,71 @@ export default function BracketPage() {
   const canViewThisSession = selectedSession
     ? canViewSessionPrivateData(role, selectedSession.id, allowedSessionIds)
     : isClubMemberRole(role);
+
+  const editablePlayerOptionsMap = new Map<number, BracketEditablePlayerOption>();
+  for (const p of confirmedParticipants) {
+    const liveMember = p.memberId != null ? memberMap.get(p.memberId) : undefined;
+    const baseName = liveMember?.nickname ?? p.displayName;
+    editablePlayerOptionsMap.set(p.id, {
+      participantId: p.id,
+      label: formatMemberDisplayName(
+        baseName,
+        liveMember?.depositorName ?? null,
+        showRealNames
+      ),
+      ntrp: liveMember?.ntrp ?? p.ntrp,
+    });
+  }
+  for (const match of matches) {
+    for (const player of match.players) {
+      if (editablePlayerOptionsMap.has(player.participantId)) continue;
+      const resolvedMemberId =
+        player.memberId ?? participantMap.get(player.participantId)?.memberId;
+      const liveMember =
+        resolvedMemberId != null ? memberMap.get(resolvedMemberId) : undefined;
+      const baseName = liveMember?.nickname ?? player.displayName;
+      editablePlayerOptionsMap.set(player.participantId, {
+        participantId: player.participantId,
+        label: formatMemberDisplayName(
+          baseName,
+          liveMember?.depositorName ?? null,
+          showRealNames
+        ),
+        ntrp: liveMember?.ntrp ?? player.ntrp,
+      });
+    }
+  }
+  const editablePlayerOptions = Array.from(editablePlayerOptionsMap.values());
+
+  const defaultCreateRound =
+    roundsList.length > 0 ? roundsList[roundsList.length - 1] : 1;
+  const usedCourtsInDefaultRound = new Set(
+    matches
+      .filter((m) => m.roundNo === defaultCreateRound)
+      .map((m) => m.courtNo)
+  );
+  const defaultCreateCourt =
+    [1, 2, 3, 4, 5, 6].find((c) => !usedCourtsInDefaultRound.has(c)) ?? 1;
+  const assignedInDefaultRound = new Set(
+    matches
+      .filter((m) => m.roundNo === defaultCreateRound)
+      .flatMap((m) => m.players.map((p) => p.participantId))
+  );
+  const prioritizedCreatePlayers = [
+    ...editablePlayerOptions.filter(
+      (p) => !assignedInDefaultRound.has(p.participantId)
+    ),
+    ...editablePlayerOptions.filter((p) =>
+      assignedInDefaultRound.has(p.participantId)
+    ),
+  ];
+  const createTeamSize = selectedFormat === "singles" ? 1 : 2;
+  const defaultCreateTeamAIds = prioritizedCreatePlayers
+    .slice(0, createTeamSize)
+    .map((p) => p.participantId);
+  const defaultCreateTeamBIds = prioritizedCreatePlayers
+    .slice(createTeamSize, createTeamSize * 2)
+    .map((p) => p.participantId);
 
   async function handleGenerate(allowOverwriteScored = false) {
     if (!selectedSession) return;
@@ -193,9 +276,55 @@ export default function BracketPage() {
   }
 
   function openScoreEditor(match: Match) {
+    setEditingLineupMatchId(null);
+    setShowAddMatch(false);
     setEditingMatchId(match.id);
     setDraftScoreA(match.teamAScore ?? 6);
     setDraftScoreB(match.teamBScore ?? 4);
+  }
+
+  function openLineupEditor(match: Match) {
+    setEditingMatchId(null);
+    setShowAddMatch(false);
+    setEditingLineupMatchId((prev) => (prev === match.id ? null : match.id));
+  }
+
+  async function handleSaveManualMatch(input: UpsertManualMatchInput) {
+    if (!selectedSession) return;
+    setFeedback(null);
+    await addManualMatch(slug, selectedSession.id, input);
+    setShowAddMatch(false);
+    setFeedback({
+      type: "ok",
+      text: `✅ R${input.roundNo} ${input.courtNo}번 코트 경기가 대진표에 추가되었습니다.`,
+    });
+  }
+
+  async function handleUpdateLineup(
+    match: Match,
+    input: UpsertManualMatchInput
+  ) {
+    setFeedback(null);
+    await updateBracketMatch(slug, match.id, input);
+    setEditingLineupMatchId(null);
+    setFeedback({
+      type: "ok",
+      text: isMatchScored(match)
+        ? `✅ R${input.roundNo} ${input.courtNo}번 코트 대진이 수정되고 ELO가 재반영되었습니다.`
+        : `✅ R${input.roundNo} ${input.courtNo}번 코트 대진이 수정되었습니다.`,
+    });
+  }
+
+  async function handleDeleteMatch(match: Match) {
+    setFeedback(null);
+    await deleteBracketMatch(slug, match.id);
+    setEditingLineupMatchId(null);
+    setFeedback({
+      type: "ok",
+      text: isMatchScored(match)
+        ? `🗑️ 경기가 삭제되고 반영되었던 ELO가 원복되었습니다.`
+        : `🗑️ R${match.roundNo} ${match.courtNo}번 코트 경기가 삭제되었습니다.`,
+    });
   }
 
   async function handleSaveScore(matchId: number) {
@@ -247,6 +376,8 @@ export default function BracketPage() {
             onChange={(e) => {
               setSelectedSessionId(Number(e.target.value));
               setEditingMatchId(null);
+              setEditingLineupMatchId(null);
+              setShowAddMatch(false);
               setConfirmResetBracket(false);
               setFeedback(null);
             }}
@@ -344,6 +475,21 @@ export default function BracketPage() {
                     </span>
                   </button>
                 )}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    disabled={editablePlayerOptions.length < 2}
+                    onClick={() => {
+                      setEditingMatchId(null);
+                      setEditingLineupMatchId(null);
+                      setShowAddMatch((prev) => !prev);
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-2.5 py-2.5 text-xs font-bold text-teal-800 transition hover:bg-teal-100 disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{showAddMatch ? "닫기" : "경기 추가"}</span>
+                  </button>
+                )}
                 <KakaoShareButton
                   title={`[${club.name}] ${selectedSession.title} 대진표`}
                   description={`${formatSessionDate(selectedSession.startsAt)} · ${selectedSession.location}`}
@@ -356,6 +502,23 @@ export default function BracketPage() {
                   className={canEdit ? "py-2.5 text-xs" : "w-full py-2.5 text-xs"}
                 />
               </div>
+
+              {isAdmin && showAddMatch && (
+                <MatchEditorPanel
+                  mode="create"
+                  formatOptions={FORMAT_OPTIONS}
+                  roundOptions={ROUND_OPTIONS}
+                  courtOptions={COURT_OPTIONS}
+                  playerOptions={editablePlayerOptions}
+                  initialRoundNo={defaultCreateRound}
+                  initialCourtNo={defaultCreateCourt}
+                  initialFormat={selectedFormat}
+                  initialTeamAIds={defaultCreateTeamAIds}
+                  initialTeamBIds={defaultCreateTeamBIds}
+                  onSave={handleSaveManualMatch}
+                  onCancel={() => setShowAddMatch(false)}
+                />
+              )}
 
               {canEdit && hasScoredMatches && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900">
@@ -479,6 +642,7 @@ export default function BracketPage() {
                   const bWon =
                     isDone && (match.teamBScore ?? 0) > (match.teamAScore ?? 0);
                   const isEditing = editingMatchId === match.id;
+                  const isEditingLineup = editingLineupMatchId === match.id;
 
                   const firstImpactA = match.eloApplied?.find((imp) =>
                     teamA.some((p) => p.memberId === imp.memberId)
@@ -505,6 +669,16 @@ export default function BracketPage() {
                           >
                             {isDone ? "경기 종료" : "경기 예정"}
                           </span>
+                          {isAdmin && !isEditingLineup && (
+                            <button
+                              type="button"
+                              onClick={() => openLineupEditor(match)}
+                              className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              대진 수정
+                            </button>
+                          )}
                           {canEdit && !isEditing && (
                             <button
                               type="button"
@@ -629,6 +803,27 @@ export default function BracketPage() {
                           })}
                         </div>
                       </div>
+
+                      {/* Inline Match Lineup Editor */}
+                      {isAdmin && isEditingLineup && (
+                        <MatchEditorPanel
+                          key={`edit-${match.id}-${match.roundNo}-${match.courtNo}-${match.format}`}
+                          mode="edit"
+                          formatOptions={FORMAT_OPTIONS}
+                          roundOptions={ROUND_OPTIONS}
+                          courtOptions={COURT_OPTIONS}
+                          playerOptions={editablePlayerOptions}
+                          initialRoundNo={match.roundNo}
+                          initialCourtNo={match.courtNo}
+                          initialFormat={match.format}
+                          initialTeamAIds={teamA.map((p) => p.participantId)}
+                          initialTeamBIds={teamB.map((p) => p.participantId)}
+                          isScored={isMatchScored(match)}
+                          onSave={(input) => handleUpdateLineup(match, input)}
+                          onDelete={() => handleDeleteMatch(match)}
+                          onCancel={() => setEditingLineupMatchId(null)}
+                        />
+                      )}
 
                       {/* Inline One-Hand Scoreboard Editor */}
                       {isEditing && (

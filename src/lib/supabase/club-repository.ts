@@ -1083,6 +1083,92 @@ export async function reviewGuestRequestDb(
   return { addedStatus: status, waitlistOrder };
 }
 
+async function rollbackMatchEloInDb(
+  supabase: BrowserSupabaseClient,
+  matchIds: number[]
+): Promise<void> {
+  if (matchIds.length === 0) return;
+
+  const { data: rhRows, error: rhErr } = await supabase
+    .from("rating_history")
+    .select("member_id, delta")
+    .in("match_id", matchIds);
+
+  if (rhErr) {
+    if (!isMissingSchemaError(rhErr, "rating_history")) {
+      throw new Error(rhErr.message);
+    }
+    return;
+  }
+
+  if (!rhRows || rhRows.length === 0) return;
+
+  const deltaByMember = new Map<number, number>();
+  for (const row of rhRows as { member_id: number; delta: number }[]) {
+    deltaByMember.set(
+      row.member_id,
+      (deltaByMember.get(row.member_id) ?? 0) + row.delta
+    );
+  }
+
+  const memberIds = Array.from(deltaByMember.keys());
+  if (memberIds.length > 0) {
+    const { data: memberRows } = await supabase
+      .from("club_members")
+      .select("id, elo_rating")
+      .in("id", memberIds);
+
+    for (const member of (memberRows ?? []) as {
+      id: number;
+      elo_rating: number;
+    }[]) {
+      const appliedDelta = deltaByMember.get(member.id) ?? 0;
+      if (appliedDelta === 0) continue;
+      await supabase
+        .from("club_members")
+        .update({ elo_rating: member.elo_rating - appliedDelta })
+        .eq("id", member.id);
+    }
+  }
+
+  await supabase.from("rating_history").delete().in("match_id", matchIds);
+}
+
+async function insertMatchRowWithPlayers(
+  supabase: BrowserSupabaseClient,
+  sessionId: number,
+  match: Match
+): Promise<number> {
+  const { data: inserted, error: mErr } = await supabase
+    .from("matches")
+    .insert({
+      session_id: sessionId,
+      round_no: match.roundNo,
+      court_no: match.courtNo,
+      format: match.format,
+      team_a_score: match.teamAScore ?? null,
+      team_b_score: match.teamBScore ?? null,
+      status: match.status,
+    })
+    .select("id")
+    .single();
+
+  if (mErr || !inserted) {
+    throw new Error(mErr?.message ?? "경기 저장에 실패했습니다.");
+  }
+
+  const playerRows = match.players.map((p) => ({
+    match_id: inserted.id,
+    participant_id: p.participantId,
+    team: p.team,
+    slot: p.slot,
+  }));
+
+  const { error: pErr } = await supabase.from("match_players").insert(playerRows);
+  if (pErr) throw new Error(pErr.message);
+  return inserted.id;
+}
+
 export async function replaceBracketDb(
   sessionId: number,
   matches: Match[]
@@ -1097,51 +1183,7 @@ export async function replaceBracketDb(
     (row: { id: number }) => row.id
   );
 
-  if (existingIds.length > 0) {
-    const { data: rhRows, error: rhErr } = await supabase
-      .from("rating_history")
-      .select("member_id, delta")
-      .in("match_id", existingIds);
-
-    if (rhErr) {
-      if (!isMissingSchemaError(rhErr, "rating_history")) {
-        throw new Error(rhErr.message);
-      }
-    } else if (rhRows && rhRows.length > 0) {
-      const deltaByMember = new Map<number, number>();
-      for (const row of rhRows as { member_id: number; delta: number }[]) {
-        deltaByMember.set(
-          row.member_id,
-          (deltaByMember.get(row.member_id) ?? 0) + row.delta
-        );
-      }
-
-      const memberIds = Array.from(deltaByMember.keys());
-      if (memberIds.length > 0) {
-        const { data: memberRows } = await supabase
-          .from("club_members")
-          .select("id, elo_rating")
-          .in("id", memberIds);
-
-        for (const member of (memberRows ?? []) as {
-          id: number;
-          elo_rating: number;
-        }[]) {
-          const appliedDelta = deltaByMember.get(member.id) ?? 0;
-          if (appliedDelta === 0) continue;
-          await supabase
-            .from("club_members")
-            .update({ elo_rating: member.elo_rating - appliedDelta })
-            .eq("id", member.id);
-        }
-      }
-
-      await supabase
-        .from("rating_history")
-        .delete()
-        .in("match_id", existingIds);
-    }
-  }
+  await rollbackMatchEloInDb(supabase, existingIds);
 
   const { error: delErr } = await supabase
     .from("matches")
@@ -1154,31 +1196,71 @@ export async function replaceBracketDb(
   }
 
   for (const match of matches) {
-    const { data: inserted, error: mErr } = await supabase
-      .from("matches")
-      .insert({
-        session_id: sessionId,
-        round_no: match.roundNo,
-        court_no: match.courtNo,
-        format: match.format,
-        status: match.status,
-      })
-      .select("id")
-      .single();
+    await insertMatchRowWithPlayers(supabase, sessionId, match);
+  }
+}
 
-    if (mErr || !inserted) {
-      throw new Error(mErr?.message ?? "경기 저장에 실패했습니다.");
-    }
+export async function addMatchDb(
+  sessionId: number,
+  match: Match
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  await insertMatchRowWithPlayers(supabase, sessionId, match);
+}
 
-    const playerRows = match.players.map((p) => ({
-      match_id: inserted.id,
-      participant_id: p.participantId,
-      team: p.team,
-      slot: p.slot,
-    }));
+export async function updateMatchDb(
+  clubId: number,
+  oldMatchId: number,
+  updatedMatch: Match,
+  updatedMembers: ClubMember[]
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  await rollbackMatchEloInDb(supabase, [oldMatchId]);
 
-    const { error: pErr } = await supabase.from("match_players").insert(playerRows);
-    if (pErr) throw new Error(pErr.message);
+  const { error: delErr } = await supabase
+    .from("matches")
+    .delete()
+    .eq("id", oldMatchId);
+  if (delErr) {
+    throw new Error(
+      `경기 수정 오류(${delErr.message}). 202612130002_live_policies.sql 적용 여부를 확인하세요.`
+    );
+  }
+
+  const newMatchId = await insertMatchRowWithPlayers(
+    supabase,
+    updatedMatch.sessionId,
+    updatedMatch
+  );
+
+  for (const imp of updatedMatch.eloApplied ?? []) {
+    const member = updatedMembers.find((m) => m.id === imp.memberId);
+    if (!member) continue;
+    await supabase
+      .from("club_members")
+      .update({ elo_rating: member.eloRating })
+      .eq("id", member.id);
+
+    await supabase.from("rating_history").insert({
+      club_id: clubId,
+      member_id: member.id,
+      match_id: newMatchId,
+      elo_before: member.eloRating - imp.delta,
+      elo_after: member.eloRating,
+      delta: imp.delta,
+    });
+  }
+}
+
+export async function deleteMatchDb(matchId: number): Promise<void> {
+  const supabase = getClientOrThrow();
+  await rollbackMatchEloInDb(supabase, [matchId]);
+
+  const { error } = await supabase.from("matches").delete().eq("id", matchId);
+  if (error) {
+    throw new Error(
+      `경기 삭제 오류(${error.message}). 202612130002_live_policies.sql 적용 여부를 확인하세요.`
+    );
   }
 }
 

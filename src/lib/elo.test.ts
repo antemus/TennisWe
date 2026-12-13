@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { getDemoClubSnapshot } from "@/lib/demo-data";
 import {
+  addManualMatchInSnapshot,
   calculateTeamEloDelta,
   computeMemberProfileStats,
   computeSessionStandings,
   countSessionScoredMatches,
+  deleteMatchInSnapshot,
   isMatchScored,
   ntrpToInitialElo,
   recordMatchScoreInSnapshot,
   replaceSessionMatchesInSnapshot,
+  updateMatchInSnapshot,
 } from "@/lib/elo";
 
 function loadFixture() {
@@ -105,5 +108,79 @@ describe("elo engine", () => {
     expect(p1AfterRollback.wins).toBe(p1Before.wins);
     expect(p2AfterRollback.eloRating).toBe(p2Before.eloRating);
     expect(p2AfterRollback.losses).toBe(p2Before.losses);
+  });
+
+  it("supports manual match creation, player update on scored matches with ELO recalculation, and match deletion", () => {
+    const initial = loadFixture();
+
+    // 1) Reject duplicate player assignment in manual match creation
+    expect(() =>
+      addManualMatchInSnapshot(initial, 1, {
+        roundNo: 2,
+        courtNo: 1,
+        format: "kdk",
+        teamAParticipantIds: [101, 102],
+        teamBParticipantIds: [102, 103],
+      })
+    ).toThrow("중복 배정");
+
+    // 2) Add manual singles match in Session 1
+    const { snapshot: withManual, created } = addManualMatchInSnapshot(
+      initial,
+      1,
+      {
+        roundNo: 2,
+        courtNo: 3,
+        format: "singles",
+        teamAParticipantIds: [101],
+        teamBParticipantIds: [102],
+      }
+    );
+    expect(created.roundNo).toBe(2);
+    expect(created.courtNo).toBe(3);
+    expect(created.players).toHaveLength(2);
+
+    // 3) Record score 6:4 on manual match (랠리킹 #1 wins, 서브장인 #2 loses)
+    const p1Before = withManual.members.find((m) => m.id === 1)!;
+    const p2Before = withManual.members.find((m) => m.id === 2)!;
+    const p3Before = withManual.members.find((m) => m.id === 3)!;
+    const scored = recordMatchScoreInSnapshot(withManual, created.id, 6, 4);
+
+    // 4) Replace losing Team B player 서브장인(#102 -> member 2) with 포핸드퀸(#103 -> member 3)
+    const updated = updateMatchInSnapshot(scored.snapshot, created.id, {
+      roundNo: 2,
+      courtNo: 4,
+      format: "singles",
+      teamAParticipantIds: [101],
+      teamBParticipantIds: [103],
+    });
+
+    expect(updated.match.courtNo).toBe(4);
+    expect(updated.match.status).toBe("completed");
+    expect(updated.match.teamAScore).toBe(6);
+    expect(updated.match.teamBScore).toBe(4);
+
+    // Old player #2 must be completely restored to pre-match stats
+    const p2AfterSwap = updated.snapshot.members.find((m) => m.id === 2)!;
+    expect(p2AfterSwap.eloRating).toBe(p2Before.eloRating);
+    expect(p2AfterSwap.losses).toBe(p2Before.losses);
+
+    // New player #3 must have the loss & negative ELO delta applied
+    const p3AfterSwap = updated.snapshot.members.find((m) => m.id === 3)!;
+    expect(p3AfterSwap.losses).toBe(p3Before.losses + 1);
+    expect(p3AfterSwap.eloRating).toBeLessThan(p3Before.eloRating);
+
+    // 5) Delete scored match -> all remaining players (#1 and #3) must roll back cleanly
+    const afterDelete = deleteMatchInSnapshot(updated.snapshot, created.id);
+    expect(afterDelete.matches.some((m) => m.id === created.id)).toBe(false);
+    expect(afterDelete.members.find((m) => m.id === 1)?.eloRating).toBe(
+      p1Before.eloRating
+    );
+    expect(afterDelete.members.find((m) => m.id === 3)?.eloRating).toBe(
+      p3Before.eloRating
+    );
+    expect(afterDelete.members.find((m) => m.id === 3)?.losses).toBe(
+      p3Before.losses
+    );
   });
 });
