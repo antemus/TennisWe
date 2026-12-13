@@ -13,7 +13,10 @@ import {
   canViewSessionPrivateData,
   getGuestParticipationInfo,
 } from "@/lib/privacy";
-import type { SettlementSplitMode } from "@/lib/settlement";
+import {
+  getSessionSettlementStatusBadge,
+  type SettlementSplitMode,
+} from "@/lib/settlement";
 import {
   cn,
   formatClubBankInfo,
@@ -575,28 +578,11 @@ export default function ClubSessionsPage() {
             const sessionSettleItems = sessionSettlement
               ? settlementItems.filter((item) => item.settlementId === sessionSettlement.id)
               : [];
-            const sessionPaidCount = sessionSettleItems.filter((item) => item.isPaid).length;
-            const settlementStatusBadge =
-              session.feeType === "free"
-                ? { text: "무료", cls: "bg-slate-100 text-slate-600" }
-                : sessionSettlement
-                  ? sessionSettlement.status === "settled" ||
-                    (sessionSettleItems.length > 0 &&
-                      sessionPaidCount === sessionSettleItems.length)
-                    ? {
-                        text: "정산완료",
-                        cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
-                      }
-                    : sessionSettleItems.length > 0
-                      ? {
-                          text: `정산중 ${sessionPaidCount}/${sessionSettleItems.length}`,
-                          cls: "bg-sky-50 text-sky-800 ring-1 ring-sky-200",
-                        }
-                      : {
-                          text: "정산대기",
-                          cls: "bg-amber-50 text-amber-800 ring-1 ring-amber-200",
-                        }
-                  : { text: "미정산", cls: "bg-slate-100 text-slate-600" };
+            const settlementStatusBadge = getSessionSettlementStatusBadge(
+              session,
+              sessionSettlement,
+              sessionSettleItems
+            );
             const totalCost =
               sessionSettlement?.totalAmount ??
               sumSettlementConfigTotal(session.settlementConfig);

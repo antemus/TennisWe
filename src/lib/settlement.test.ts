@@ -14,6 +14,7 @@ import {
   filterDuesByLedgerRange,
   filterLedgerEntriesByPeriod,
   getMemberUnpaidDuesSummary,
+  getSessionSettlementStatusBadge,
   matchBankDepositsFromText,
   matchDuesDepositsFromText,
   parseLedgerEntriesFromText,
@@ -533,5 +534,63 @@ describe("settlement engine", () => {
     });
     expect(duesDec.length).toBeGreaterThan(0);
     expect(duesDec.every((d) => d.periodKey === "2026-12")).toBe(true);
+  });
+
+  it("returns consistent session settlement status badges", () => {
+    expect(getSessionSettlementStatusBadge({ feeType: "free" }, null, []).text).toBe("무료");
+    expect(getSessionSettlementStatusBadge({ feeType: "split_n" }, null, []).text).toBe("미정산");
+    expect(
+      getSessionSettlementStatusBadge(
+        { feeType: "split_n" },
+        {
+          id: 1,
+          sessionId: 1,
+          clubId: 1,
+          totalAmount: 50000,
+          breakdown: [],
+          roundingUnit: 100,
+          bankInfo: "",
+          status: "open",
+        },
+        []
+      ).text
+    ).toBe("정산대기");
+    expect(
+      getSessionSettlementStatusBadge(
+        { feeType: "split_n" },
+        {
+          id: 1,
+          sessionId: 1,
+          clubId: 1,
+          totalAmount: 50000,
+          breakdown: [],
+          roundingUnit: 100,
+          bankInfo: "",
+          status: "open",
+        },
+        [
+          { id: 1, settlementId: 1, participantId: 1, displayName: "A", weight: 1, amount: 25000, isPaid: true },
+          { id: 2, settlementId: 1, participantId: 2, displayName: "B", weight: 1, amount: 25000, isPaid: false },
+        ]
+      ).text
+    ).toBe("정산중 1/2");
+    expect(
+      getSessionSettlementStatusBadge(
+        { feeType: "split_n" },
+        {
+          id: 1,
+          sessionId: 1,
+          clubId: 1,
+          totalAmount: 50000,
+          breakdown: [],
+          roundingUnit: 100,
+          bankInfo: "",
+          status: "open",
+        },
+        [
+          { id: 1, settlementId: 1, participantId: 1, displayName: "A", weight: 1, amount: 25000, isPaid: true },
+        ]
+      ).text
+    ).toBe("정산완료");
   });
 });

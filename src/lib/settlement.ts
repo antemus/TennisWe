@@ -9,6 +9,7 @@ import type {
   Settlement,
   SettlementBreakdownItem,
   SettlementItem,
+  TennisSession,
 } from "@/types/domain";
 
 export type SettlementSplitMode = "equal" | "guest_fixed";
@@ -220,6 +221,39 @@ export function calculateSettlementShares(
 function computeSettlementStatus(items: SettlementItem[]): "open" | "settled" {
   if (items.length === 0) return "open";
   return items.every((i) => i.isPaid) ? "settled" : "open";
+}
+
+export function getSessionSettlementStatusBadge(
+  session: Pick<TennisSession, "feeType">,
+  settlement: Settlement | null | undefined,
+  items: SettlementItem[]
+): { text: string; cls: string } {
+  if (session.feeType === "free") {
+    return { text: "무료", cls: "bg-slate-100 text-slate-600" };
+  }
+  if (!settlement) {
+    return { text: "미정산", cls: "bg-slate-100 text-slate-600" };
+  }
+  const paidCount = items.filter((item) => item.isPaid).length;
+  if (
+    settlement.status === "settled" ||
+    (items.length > 0 && paidCount === items.length)
+  ) {
+    return {
+      text: "정산완료",
+      cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
+    };
+  }
+  if (items.length > 0) {
+    return {
+      text: `정산중 ${paidCount}/${items.length}`,
+      cls: "bg-sky-50 text-sky-800 ring-1 ring-sky-200",
+    };
+  }
+  return {
+    text: "정산대기",
+    cls: "bg-amber-50 text-amber-800 ring-1 ring-amber-200",
+  };
 }
 
 export function upsertSettlementInSnapshot(

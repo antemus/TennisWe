@@ -16,7 +16,6 @@ import {
   Trophy,
   UserMinus,
   UserPlus,
-  Wallet,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
@@ -1320,23 +1319,14 @@ export default function SessionDetailPage() {
         />
       </div>
 
-      {/* Cross Links */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <Link
-          href={`/c/${slug}/bracket`}
-          className="flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-3 text-xs font-bold text-slate-800"
-        >
-          <Trophy className="h-4 w-4 text-teal-700" />
-          대진표 보기
-        </Link>
-        <Link
-          href={`/c/${slug}/settlements`}
-          className="flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-3 text-xs font-bold text-slate-800"
-        >
-          <Wallet className="h-4 w-4 text-teal-700" />
-          회비 · 관리
-        </Link>
-      </div>
+      {/* Cross Link */}
+      <Link
+        href={`/c/${slug}/bracket`}
+        className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-3 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
+      >
+        <Trophy className="h-4 w-4 text-teal-700" />
+        대진표 보기
+      </Link>
     </div>
   );
 }

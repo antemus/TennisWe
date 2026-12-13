@@ -10,17 +10,22 @@ import {
   Medal,
   Users,
 } from "lucide-react";
+import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { computeMemberRankings } from "@/lib/demo-data";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
   canViewRealName,
+  canViewSessionPrivateData,
   formatMemberDisplayName,
+  getGuestParticipationInfo,
   isClubMemberRole,
   maskDisplayName,
 } from "@/lib/privacy";
+import { getSessionSettlementStatusBadge } from "@/lib/settlement";
 import {
+  cn,
   formatKRW,
   formatNtrp,
   formatSessionDate,
@@ -33,8 +38,10 @@ import {
 export default function ClubHomePage() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
-  const { getEffectiveRole, resolveSnapshot } = useDemo();
+  const { user } = useAuth();
+  const { getClubMode, getEffectiveRole, resolveSnapshot } = useDemo();
   const role = getEffectiveRole(slug);
+  const mode = getClubMode(slug);
 
   const snapshot = resolveSnapshot(slug);
   const canViewPrivateClub = isClubMemberRole(role);
@@ -80,18 +87,57 @@ export default function ClubHomePage() {
     membershipDues,
   } = snapshot;
 
+  const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
+    mode,
+    role,
+    userId: user?.id,
+  });
+
   const upcomingSessions = sessions.filter((s) => s.status === "open");
   const nextSession = upcomingSessions[0] ?? sessions[0] ?? null;
+  const nextSettlement = nextSession
+    ? settlements.find((st) => st.sessionId === nextSession.id) ?? null
+    : null;
+  const nextSettlementItems = nextSettlement
+    ? settlementItems.filter((item) => item.settlementId === nextSettlement.id)
+    : [];
+  const nextSettlementBadge = nextSession
+    ? getSessionSettlementStatusBadge(
+        nextSession,
+        nextSettlement,
+        nextSettlementItems
+      )
+    : null;
   const nextSettlementTotal = nextSession
-    ? settlements.find((st) => st.sessionId === nextSession.id)?.totalAmount ??
+    ? nextSettlement?.totalAmount ??
       sumSettlementConfigTotal(nextSession.settlementConfig)
     : 0;
 
   const nextParticipants = nextSession
-    ? participants.filter((p) => p.sessionId === nextSession.id)
+    ? participants.filter(
+        (p) => p.sessionId === nextSession.id && p.status !== "canceled"
+      )
     : [];
   const nextConfirmed = nextParticipants.filter((p) => p.status === "confirmed");
   const nextWaitlisted = nextParticipants.filter((p) => p.status === "waitlisted");
+  const nextConfirmedGuests = nextConfirmed.filter((p) => p.isGuest).length;
+  const nextWaitlistedGuests = nextWaitlisted.filter((p) => p.isGuest).length;
+  const nextPendingGuestRequests = nextSession
+    ? guestRequests.filter(
+        (g) => g.sessionId === nextSession.id && g.status === "pending"
+      ).length
+    : 0;
+  const showNextGuestStatus = Boolean(
+    nextSession &&
+      (nextSession.guestRecruit ||
+        nextConfirmedGuests > 0 ||
+        nextWaitlistedGuests > 0 ||
+        (role === "admin" && nextPendingGuestRequests > 0))
+  );
+  const canViewNextPrivate = Boolean(
+    nextSession &&
+      canViewSessionPrivateData(role, nextSession.id, allowedSessionIds)
+  );
 
   const pendingGuests = guestRequests.filter((g) => g.status === "pending");
   const pendingMembers = members.filter((m) => m.status === "pending");
@@ -226,6 +272,44 @@ export default function ClubHomePage() {
           </div>
 
           <div className="p-4">
+            {((nextSession.guestRecruit && nextSession.status === "open") ||
+              (role === "admin" && nextPendingGuestRequests > 0) ||
+              (role === "guest" && allowedSessionIds.has(nextSession.id)) ||
+              (canViewNextPrivate && nextSettlementBadge)) && (
+              <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                {nextSession.guestRecruit && nextSession.status === "open" && (
+                  <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
+                    {nextSession.guestSlots != null
+                      ? `게스트 모집 ${nextConfirmedGuests}/${nextSession.guestSlots}명`
+                      : nextConfirmedGuests > 0
+                        ? `게스트 모집 · 확정 ${nextConfirmedGuests}명`
+                        : "게스트 모집"}
+                  </span>
+                )}
+                {role === "admin" && nextPendingGuestRequests > 0 && (
+                  <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200">
+                    게스트 대기 {nextPendingGuestRequests}건
+                  </span>
+                )}
+                {role === "guest" && allowedSessionIds.has(nextSession.id) && (
+                  <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-800 ring-1 ring-sky-200">
+                    게스트 참여중
+                  </span>
+                )}
+                {canViewNextPrivate && nextSettlementBadge && (
+                  <Link
+                    href={`/c/${slug}/sessions/${nextSession.id}#settlement`}
+                    className={cn(
+                      "rounded-md px-2 py-0.5 text-[11px] font-bold transition hover:opacity-85",
+                      nextSettlementBadge.cls
+                    )}
+                  >
+                    {nextSettlementBadge.text}
+                  </Link>
+                )}
+              </div>
+            )}
+
             <h2 className="text-base font-bold text-slate-900">{nextSession.title}</h2>
 
             <div className="mt-2 space-y-1 text-xs text-slate-600">
@@ -248,6 +332,23 @@ export default function ClubHomePage() {
                   ? ` · 총비용 ${formatKRW(nextSettlementTotal)}`
                   : ""}
               </p>
+              {showNextGuestStatus && (
+                <p className="flex items-center gap-1.5 pt-0.5 text-[11px] font-medium text-amber-900">
+                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500" />
+                  <span>
+                    게스트 현황:{" "}
+                    {nextSession.guestSlots != null
+                      ? `확정 ${nextConfirmedGuests}/${nextSession.guestSlots}명`
+                      : `확정 ${nextConfirmedGuests}명`}
+                    {nextWaitlistedGuests > 0
+                      ? ` · 대기열 ${nextWaitlistedGuests}명`
+                      : ""}
+                    {role === "admin" && nextPendingGuestRequests > 0
+                      ? ` · 승인대기 ${nextPendingGuestRequests}건`
+                      : ""}
+                  </span>
+                </p>
+              )}
             </div>
 
             {/* Capacity Bar */}
