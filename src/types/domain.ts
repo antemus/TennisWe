@@ -85,6 +85,7 @@ export interface SessionSettlementConfig {
   ballFee?: number;
   lightFee?: number;
   extraFee?: number;
+  splitMode?: "equal" | "guest_fixed";
   roundingUnit?: 100 | 1000;
   bankInfo?: string;
 }

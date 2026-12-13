@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
+import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
 import { CopyButton } from "@/components/ui/copy-button";
 import { formatSettlementNotice } from "@/lib/kakao-template";
 import {
@@ -94,11 +95,12 @@ export function SessionSettlementPanel({
       ? matchBankDepositsFromText(depositText, items, depositorNameByParticipantId)
       : [];
 
-  const calcTotal =
-    Math.max(0, courtFee) +
-    Math.max(0, ballFee) +
-    Math.max(0, lightFee) +
-    Math.max(0, extraFee);
+  const presetCfg = session.settlementConfig;
+  const presetCostTotal =
+    (presetCfg?.courtFee ?? 0) +
+    (presetCfg?.ballFee ?? 0) +
+    (presetCfg?.lightFee ?? 0) +
+    (presetCfg?.extraFee ?? 0);
 
   function openCalculatorForSession() {
     const defaultBank = `${club.bankName} ${club.bankAccount} ${club.bankHolder}`.trim();
@@ -119,11 +121,12 @@ export function SessionSettlementPanel({
       setWeights(nextWeights);
     } else {
       const cfg = session.settlementConfig;
-      setCourtFee(cfg?.courtFee ?? session.courtCount * 32000);
-      setBallFee(cfg?.ballFee ?? session.courtCount * 8000);
+      const hasCfg = Boolean(cfg && Object.keys(cfg).length > 0);
+      setCourtFee(hasCfg ? (cfg?.courtFee ?? 0) : session.courtCount * 32000);
+      setBallFee(hasCfg ? (cfg?.ballFee ?? 0) : session.courtCount * 8000);
       setLightFee(cfg?.lightFee ?? 0);
       setExtraFee(cfg?.extraFee ?? 0);
-      setSplitMode(session.guestFee > 0 ? "guest_fixed" : "equal");
+      setSplitMode(cfg?.splitMode ?? (session.guestFee > 0 ? "guest_fixed" : "equal"));
       setRoundingUnit(cfg?.roundingUnit === 1000 ? 1000 : 100);
       setBankInfoInput(cfg?.bankInfo || defaultBank);
       setWeights({});
@@ -242,133 +245,58 @@ export function SessionSettlementPanel({
         </div>
       )}
 
+      {/* Preset Costs Preview Before Settlement Finalization */}
+      {!activeSettlement && !showCalculator && presetCostTotal > 0 && (
+        <div className="rounded-2xl border border-teal-200 bg-teal-50/50 px-3.5 py-2.5 text-xs text-teal-950">
+          <div className="flex items-center justify-between">
+            <span className="font-bold">모임 등록 시 입력된 예상 정산 비용</span>
+            <span className="font-extrabold text-teal-800">
+              총 {formatKRW(presetCostTotal)}
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] text-teal-800">
+            {[
+              (presetCfg?.courtFee ?? 0) > 0 && `코트비 ${formatKRW(presetCfg?.courtFee ?? 0)}`,
+              (presetCfg?.ballFee ?? 0) > 0 && `캔볼비 ${formatKRW(presetCfg?.ballFee ?? 0)}`,
+              (presetCfg?.lightFee ?? 0) > 0 && `조명료 ${formatKRW(presetCfg?.lightFee ?? 0)}`,
+              (presetCfg?.extraFee ?? 0) > 0 && `기타 ${formatKRW(presetCfg?.extraFee ?? 0)}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </div>
+      )}
+
       {/* 1/N Calculator Drawer */}
       {role === "admin" && showCalculator && (
         <form
           onSubmit={handleSaveSettlement}
           className="space-y-3 rounded-2xl border border-teal-200 bg-white p-4 shadow-xs"
         >
-          <div className="flex items-center justify-between">
-            <h4 className="text-sm font-bold text-slate-900">1/N 코트비 정산 계산기</h4>
-            <span className="text-xs font-extrabold text-teal-700">
-              합계 {formatKRW(calcTotal)}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">
-                코트 대관비
-              </label>
-              <input
-                type="number"
-                min={0}
-                step={1000}
-                value={courtFee}
-                onChange={(e) => setCourtFee(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">
-                캔볼비
-              </label>
-              <input
-                type="number"
-                min={0}
-                step={1000}
-                value={ballFee}
-                onChange={(e) => setBallFee(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">
-                조명료
-              </label>
-              <input
-                type="number"
-                min={0}
-                step={1000}
-                value={lightFee}
-                onChange={(e) => setLightFee(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">
-                기타 비용
-              </label>
-              <input
-                type="number"
-                min={0}
-                step={1000}
-                value={extraFee}
-                onChange={(e) => setExtraFee(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">
-                분배 방식
-              </label>
-              <select
-                value={splitMode}
-                onChange={(e) => setSplitMode(e.target.value as SettlementSplitMode)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold outline-none"
-              >
-                <option value="guest_fixed">게스트 고정 + 회원 1/N</option>
-                <option value="equal">전체 균등 1/N</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">
-                단위 올림
-              </label>
-              <select
-                value={roundingUnit}
-                onChange={(e) =>
-                  setRoundingUnit(Number(e.target.value) as 100 | 1000)
-                }
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold outline-none"
-              >
-                <option value={100}>100원 단위 올림</option>
-                <option value={1000}>1,000원 단위 올림</option>
-              </select>
-            </div>
-          </div>
-
-          {splitMode === "guest_fixed" && (
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">
-                게스트 고정 참가비(원)
-              </label>
-              <input
-                type="number"
-                min={0}
-                step={1000}
-                value={guestFixedFee}
-                onChange={(e) => setGuestFixedFee(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
-              />
-            </div>
-          )}
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600">
-              입금 계좌 안내
-            </label>
-            <input
-              type="text"
-              value={bankInfoInput}
-              onChange={(e) => setBankInfoInput(e.target.value)}
-              placeholder="예: 카카오뱅크 3333-01-1234567 조영진"
-              className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
-            />
-          </div>
+          <SettlementFeeFields
+            title="1/N 코트비 정산 계산기"
+            values={{
+              courtFee,
+              ballFee,
+              lightFee,
+              extraFee,
+              splitMode,
+              guestFixedFee,
+              roundingUnit,
+              bankInfo: bankInfoInput,
+            }}
+            onChange={(next) => {
+              setCourtFee(next.courtFee);
+              setBallFee(next.ballFee);
+              setLightFee(next.lightFee);
+              setExtraFee(next.extraFee);
+              setSplitMode(next.splitMode);
+              setGuestFixedFee(next.guestFixedFee);
+              setRoundingUnit(next.roundingUnit);
+              setBankInfoInput(next.bankInfo);
+            }}
+            bankPlaceholder="예: 카카오뱅크 3333-01-1234567 조영진"
+          />
 
           {confirmedForSession.length > 0 && (
             <div>

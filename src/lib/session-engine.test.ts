@@ -81,6 +81,7 @@ describe("session-engine", () => {
       settlementConfig: {
         courtFee: 40000,
         ballFee: 10000,
+        splitMode: "equal",
         roundingUnit: 100,
         bankInfo: "카카오뱅크 3333-01",
       },
@@ -91,6 +92,7 @@ describe("session-engine", () => {
     expect(splitSession.guestRecruit).toBe(true);
     expect(splitSession.guestSlots).toBe(2);
     expect(splitSession.settlementConfig?.courtFee).toBe(40000);
+    expect(splitSession.settlementConfig?.splitMode).toBe("equal");
   });
 
   it("confirms join when capacity remains and prevents joining closed sessions or duplicating", () => {

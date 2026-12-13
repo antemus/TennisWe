@@ -32,6 +32,7 @@ import {
   formatSessionFeeSummary,
   formatSessionTypeLabel,
   formatTimeRange,
+  KOREA_REGIONS,
 } from "@/lib/utils";
 import type {
   DemoRole,
@@ -53,7 +54,13 @@ const ROLE_OPTIONS: { value: DemoRole; label: string }[] = [
 
 export function ClubShell({ slug, children }: ClubShellProps) {
   const pathname = usePathname();
-  const { user, displayName: authDisplayName, isLiveAuth } = useAuth();
+  const {
+    user,
+    displayName: authDisplayName,
+    isLiveAuth,
+    profileRegion,
+    updateProfileRegion,
+  } = useAuth();
   const {
     role,
     setRole,
@@ -89,6 +96,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   const [editNtrp, setEditNtrp] = useState(3.0);
   const [editCareerMonths, setEditCareerMonths] = useState(24);
   const [editHand, setEditHand] = useState<Hand>("R");
+  const [editRegion, setEditRegion] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState<string | null>(null);
 
@@ -236,6 +244,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     setEditNtrp(myMember.ntrp);
     setEditCareerMonths(myMember.careerMonths);
     setEditHand(myMember.hand);
+    setEditRegion(profileRegion);
     setProfileFeedback(null);
     setShowProfileEdit((prev) => !prev);
   }
@@ -254,6 +263,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
         careerMonths: editCareerMonths,
         hand: editHand,
       });
+      await updateProfileRegion(editRegion);
       setShowProfileEdit(false);
       setProfileFeedback(
         "✅ 내 프로필이 저장되었습니다. 예정된 모임 명단과 미정산 내역도 자동 반영되었습니다."
@@ -528,6 +538,23 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                   <option value="L">왼손</option>
                 </select>
               </div>
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-600">
+                내 활동 지역 (홈 화면 게스트 모집 모임 필터 기본 적용)
+              </label>
+              <select
+                value={editRegion}
+                onChange={(e) => setEditRegion(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold"
+              >
+                <option value="">미설정 (전체 지역)</option>
+                {KOREA_REGIONS.map((reg) => (
+                  <option key={reg} value={reg}>
+                    {reg}
+                  </option>
+                ))}
+              </select>
             </div>
             <button
               type="submit"

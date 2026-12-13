@@ -66,7 +66,13 @@ const FEATURES = [
 
 export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const router = useRouter();
-  const { user, displayName: authDisplayName } = useAuth();
+  const {
+    user,
+    displayName: authDisplayName,
+    profileRegion,
+    profileRegionLoaded,
+    updateProfileRegion,
+  } = useAuth();
   const { customClubs, liveClubs, refreshLiveClubs, createClub } = useDemo();
 
   const [showCreate, setShowCreate] = useState(false);
@@ -93,6 +99,12 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [loadingGuestSessions, setLoadingGuestSessions] = useState(false);
   const [activeGuestSessionId, setActiveGuestSessionId] = useState<number | null>(null);
   const [guestAppliedIds, setGuestAppliedIds] = useState<Record<number, string>>({});
+  const [guestRegionFilter, setGuestRegionFilter] = useState<string>("all");
+  const [guestRegionManual, setGuestRegionManual] = useState<boolean>(false);
+  const [guestRegionSource, setGuestRegionSource] = useState<
+    "none" | "profile" | "club" | "manual"
+  >("none");
+  const [regionSavedHint, setRegionSavedHint] = useState<string | null>(null);
 
   async function loadGuestSessions() {
     if (!supabaseConfigured) return;
@@ -122,6 +134,40 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
     void loadGuestSessions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supabaseConfigured]);
+
+  useEffect(() => {
+    setGuestRegionManual(false);
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (guestRegionManual || !profileRegionLoaded) return;
+    if (profileRegion) {
+      setGuestRegionFilter(profileRegion);
+      setGuestRegionSource("profile");
+      return;
+    }
+    if (user) {
+      const joinedClubRegion = liveClubs
+        .find((c) => c.myMemberStatus === "active" && c.region?.trim())
+        ?.region?.trim();
+      if (joinedClubRegion) {
+        setGuestRegionFilter(joinedClubRegion);
+        setGuestRegionSource("club");
+        return;
+      }
+    }
+    setGuestRegionFilter("all");
+    setGuestRegionSource("none");
+  }, [guestRegionManual, liveClubs, profileRegion, profileRegionLoaded, user]);
+
+  async function handleProfileRegionChange(nextRegion: string) {
+    setGuestRegionManual(false);
+    setGuestRegionFilter(nextRegion || "all");
+    setGuestRegionSource(nextRegion ? "profile" : "none");
+    await updateProfileRegion(nextRegion);
+    setRegionSavedHint("저장됨");
+    window.setTimeout(() => setRegionSavedHint(null), 1800);
+  }
 
   async function handleCreateSubmit(e: FormEvent) {
     e.preventDefault();
@@ -414,6 +460,39 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             </form>
           ))}
 
+        {/* My Activity Region Setting (when signed in) */}
+        {supabaseConfigured && user && (
+          <section className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <MapPin className="h-3.5 w-3.5 text-teal-700" />
+                <span>내 활동 지역</span>
+                {regionSavedHint && (
+                  <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                    {regionSavedHint}
+                  </span>
+                )}
+              </p>
+              <p className="truncate text-[10px] text-slate-500">
+                게스트 모집 모임 필터에 기본 적용됩니다
+              </p>
+            </div>
+            <select
+              aria-label="내 활동 지역"
+              value={profileRegion}
+              onChange={(e) => void handleProfileRegionChange(e.target.value)}
+              className="shrink-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600"
+            >
+              <option value="">미설정 (전체 지역)</option>
+              {KOREA_REGIONS.map((reg) => (
+                <option key={reg} value={reg}>
+                  {reg}
+                </option>
+              ))}
+            </select>
+          </section>
+        )}
+
         {/* My Joined Clubs (when signed in) */}
         {supabaseConfigured &&
           user &&
@@ -448,9 +527,9 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
           )}
 
         {/* Guest Recruiting Sessions Feed */}
-        {supabaseConfigured && guestSessions.length > 0 && (() => {
+        {supabaseConfigured && (() => {
           const filteredGuestSessions = guestSessions.filter((item) => {
-            if (regionFilter !== "all" && item.clubRegion !== regionFilter) {
+            if (guestRegionFilter !== "all" && item.clubRegion !== guestRegionFilter) {
               return false;
             }
             const q = searchQuery.trim().toLowerCase();
@@ -463,16 +542,28 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
 
           return (
             <section className="rounded-2xl border border-amber-200 bg-white p-4">
-              <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-amber-900">
-                  <UserPlus className="h-3.5 w-3.5 text-amber-600" />
-                  게스트 모집 모임 ({filteredGuestSessions.length})
-                </h2>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-amber-900">
+                    <UserPlus className="h-3.5 w-3.5 text-amber-600" />
+                    게스트 모집 모임 ({filteredGuestSessions.length})
+                  </h2>
+                  {guestRegionFilter !== "all" && guestRegionSource === "profile" && (
+                    <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                      내 지역 자동 적용
+                    </span>
+                  )}
+                  {guestRegionFilter !== "all" && guestRegionSource === "club" && (
+                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                      가입 클럽 지역 적용
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => void loadGuestSessions()}
                   disabled={loadingGuestSessions}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
                 >
                   <RefreshCw
                     className={`h-3 w-3 ${loadingGuestSessions ? "animate-spin" : ""}`}
@@ -481,10 +572,60 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                 </button>
               </div>
 
+              <div className="mt-2.5 flex items-center gap-1.5">
+                <select
+                  aria-label="게스트 모집 지역 필터"
+                  value={guestRegionFilter}
+                  onChange={(e) => {
+                    setGuestRegionFilter(e.target.value);
+                    setGuestRegionManual(true);
+                    setGuestRegionSource("manual");
+                  }}
+                  className="flex-1 rounded-xl border border-amber-200 bg-amber-50/40 px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600"
+                >
+                  <option value="all">전체 지역</option>
+                  {KOREA_REGIONS.map((reg) => (
+                    <option key={reg} value={reg}>
+                      {reg}
+                    </option>
+                  ))}
+                </select>
+                {guestRegionFilter !== "all" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGuestRegionFilter("all");
+                      setGuestRegionManual(true);
+                      setGuestRegionSource("manual");
+                    }}
+                    className="shrink-0 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    전체 보기
+                  </button>
+                )}
+              </div>
+
               {filteredGuestSessions.length === 0 ? (
-                <p className="mt-2.5 rounded-xl bg-slate-50 px-3 py-3 text-center text-xs text-slate-500">
-                  선택한 지역/검색 조건에 맞는 게스트 모집 모임이 없습니다.
-                </p>
+                <div className="mt-2.5 space-y-2 rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+                  <p>
+                    {guestRegionFilter !== "all"
+                      ? `${guestRegionFilter} 지역의 게스트 모집 모임이 없습니다.`
+                      : "현재 외부 게스트를 모집 중인 모임이 없습니다."}
+                  </p>
+                  {guestRegionFilter !== "all" && guestSessions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGuestRegionFilter("all");
+                        setGuestRegionManual(true);
+                        setGuestRegionSource("manual");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-amber-700"
+                    >
+                      전체 지역 보기 ({guestSessions.length})
+                    </button>
+                  )}
+                </div>
               ) : (
                 <div className="mt-2.5 space-y-2.5">
                   {filteredGuestSessions.map((item) => {

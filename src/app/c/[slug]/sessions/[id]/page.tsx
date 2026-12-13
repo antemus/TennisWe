@@ -21,8 +21,10 @@ import { useState, type FormEvent } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
+import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
 import { CopyButton } from "@/components/ui/copy-button";
 import { formatSessionNotice } from "@/lib/kakao-template";
+import type { SettlementSplitMode } from "@/lib/settlement";
 import {
   cn,
   extractKstDateTimeParts,
@@ -90,6 +92,7 @@ export default function SessionDetailPage() {
   const [editBallFee, setEditBallFee] = useState(0);
   const [editLightFee, setEditLightFee] = useState(0);
   const [editExtraFee, setEditExtraFee] = useState(0);
+  const [editSplitMode, setEditSplitMode] = useState<SettlementSplitMode>("equal");
   const [editRoundingUnit, setEditRoundingUnit] = useState<100 | 1000>(100);
   const [editBankInfo, setEditBankInfo] = useState("");
   const [editGuestRecruit, setEditGuestRecruit] = useState(false);
@@ -186,6 +189,7 @@ export default function SessionDetailPage() {
     setEditBallFee(cfg?.ballFee ?? 0);
     setEditLightFee(cfg?.lightFee ?? 0);
     setEditExtraFee(cfg?.extraFee ?? 0);
+    setEditSplitMode(cfg?.splitMode ?? (session.guestFee > 0 ? "guest_fixed" : "equal"));
     setEditRoundingUnit(cfg?.roundingUnit === 1000 ? 1000 : 100);
     setEditBankInfo(cfg?.bankInfo || defaultBank);
     setEditGuestRecruit(Boolean(session.guestRecruit));
@@ -199,12 +203,6 @@ export default function SessionDetailPage() {
     if (!session) return;
     setSavingEdit(true);
     try {
-      const hasPreset =
-        editCourtFee > 0 ||
-        editBallFee > 0 ||
-        editLightFee > 0 ||
-        editExtraFee > 0 ||
-        editBankInfo.trim().length > 0;
       await updateSession(slug, session.id, {
         type: role === "member" ? "flash" : editType,
         title: editTitle,
@@ -218,19 +216,27 @@ export default function SessionDetailPage() {
         maxNtrp: editMaxNtrp ? Number(editMaxNtrp) : null,
         feeType: editFeeType,
         memberFee: editFeeType === "fixed" ? editMemberFee : 0,
-        guestFee: editFeeType === "free" ? 0 : editGuestFee,
+        guestFee:
+          editFeeType === "free"
+            ? 0
+            : editFeeType === "split_n"
+              ? editSplitMode === "guest_fixed"
+                ? editGuestFee
+                : 0
+              : editGuestFee,
         guestRecruit: editGuestRecruit,
         guestSlots:
           editGuestRecruit && editGuestSlots
             ? Math.max(1, Number(editGuestSlots))
             : null,
         settlementConfig:
-          editFeeType === "split_n" && hasPreset
+          editFeeType === "split_n"
             ? {
                 courtFee: Math.max(0, Math.floor(editCourtFee || 0)),
                 ballFee: Math.max(0, Math.floor(editBallFee || 0)),
                 lightFee: Math.max(0, Math.floor(editLightFee || 0)),
                 extraFee: Math.max(0, Math.floor(editExtraFee || 0)),
+                splitMode: editSplitMode,
                 roundingUnit: editRoundingUnit,
                 bankInfo: editBankInfo.trim(),
               }
@@ -663,103 +669,30 @@ export default function SessionDetailPage() {
                 </div>
               )}
               {editFeeType === "split_n" && (
-                <div className="space-y-1.5 rounded-xl border border-slate-200 bg-white p-2.5">
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <div>
-                      <label className="block text-[10px] font-semibold text-slate-600">
-                        코트 대관비
-                      </label>
-                      <input
-                        type="number"
-                        step={1000}
-                        min={0}
-                        value={editCourtFee}
-                        onChange={(e) => setEditCourtFee(Number(e.target.value))}
-                        className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-1 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-semibold text-slate-600">
-                        캔볼비
-                      </label>
-                      <input
-                        type="number"
-                        step={1000}
-                        min={0}
-                        value={editBallFee}
-                        onChange={(e) => setEditBallFee(Number(e.target.value))}
-                        className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-1 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-semibold text-slate-600">
-                        조명료
-                      </label>
-                      <input
-                        type="number"
-                        step={1000}
-                        min={0}
-                        value={editLightFee}
-                        onChange={(e) => setEditLightFee(Number(e.target.value))}
-                        className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-1 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-semibold text-slate-600">
-                        기타 비용
-                      </label>
-                      <input
-                        type="number"
-                        step={1000}
-                        min={0}
-                        value={editExtraFee}
-                        onChange={(e) => setEditExtraFee(Number(e.target.value))}
-                        className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-1 text-xs"
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <div>
-                      <label className="block text-[10px] font-semibold text-slate-600">
-                        게스트 고정비 (0원 시 1/N)
-                      </label>
-                      <input
-                        type="number"
-                        step={1000}
-                        min={0}
-                        value={editGuestFee}
-                        onChange={(e) => setEditGuestFee(Number(e.target.value))}
-                        className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-1 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-semibold text-slate-600">
-                        단위 올림
-                      </label>
-                      <select
-                        value={editRoundingUnit}
-                        onChange={(e) =>
-                          setEditRoundingUnit(Number(e.target.value) as 100 | 1000)
-                        }
-                        className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold"
-                      >
-                        <option value={100}>100원</option>
-                        <option value={1000}>1,000원</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600">
-                      입금 계좌 안내
-                    </label>
-                    <input
-                      type="text"
-                      value={editBankInfo}
-                      onChange={(e) => setEditBankInfo(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-1 text-xs"
-                    />
-                  </div>
-                </div>
+                <SettlementFeeFields
+                  title="1/N 코트비 정산 설정"
+                  subtitle="정산 패널과 동일하게 입력됩니다."
+                  values={{
+                    courtFee: editCourtFee,
+                    ballFee: editBallFee,
+                    lightFee: editLightFee,
+                    extraFee: editExtraFee,
+                    splitMode: editSplitMode,
+                    guestFixedFee: editGuestFee,
+                    roundingUnit: editRoundingUnit,
+                    bankInfo: editBankInfo,
+                  }}
+                  onChange={(next) => {
+                    setEditCourtFee(next.courtFee);
+                    setEditBallFee(next.ballFee);
+                    setEditLightFee(next.lightFee);
+                    setEditExtraFee(next.extraFee);
+                    setEditSplitMode(next.splitMode);
+                    setEditGuestFee(next.guestFixedFee);
+                    setEditRoundingUnit(next.roundingUnit);
+                    setEditBankInfo(next.bankInfo);
+                  }}
+                />
               )}
             </div>
             <div className="space-y-1.5 rounded-xl border border-amber-200 bg-amber-50/60 p-2.5">
