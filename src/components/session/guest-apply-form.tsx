@@ -170,7 +170,7 @@ export function GuestApplyForm({
           <label className="text-[10px] font-semibold text-slate-500">
             NTRP
           </label>
-          <input
+          <input aria-label="NTRP"
             type="number"
             step="0.5"
             min="1.0"
@@ -184,7 +184,7 @@ export function GuestApplyForm({
           <label className="text-[10px] font-semibold text-slate-500">
             구력(개월)
           </label>
-          <input
+          <input aria-label="구력(개월)"
             type="number"
             min="0"
             value={careerMonths}
@@ -196,7 +196,7 @@ export function GuestApplyForm({
           <label className="text-[10px] font-semibold text-slate-500">
             연락처 뒤4자리
           </label>
-          <input
+          <input aria-label="연락처 뒤4자리"
             value={phoneLast4}
             onChange={(e) => setPhoneLast4(e.target.value)}
             maxLength={4}

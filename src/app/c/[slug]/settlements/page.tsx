@@ -101,30 +101,45 @@ function SettlementsContent() {
     }
   }, [searchParams]);
 
+  // Primitive club fields drive the form sync so unrelated snapshot refreshes
+  // (which create new object identities) never overwrite in-progress edits.
+  const syncClub = snapshot?.club;
+  const syncClubId = syncClub?.id;
+  const syncName = syncClub?.name;
+  const syncDescription = syncClub?.description;
+  const syncRegion = syncClub?.region;
+  const syncIsPublic = syncClub?.isPublic;
+  const syncBankName = syncClub?.bankName;
+  const syncBankAccount = syncClub?.bankAccount;
+  const syncBankHolder = syncClub?.bankHolder;
+  const syncNicknameRule = syncClub?.nicknameRule;
+  const syncRequireApproval = syncClub?.requireJoinApproval;
+  const syncShowRealName = syncClub?.showRealName;
+
   useEffect(() => {
-    if (!snapshot) return;
-    setClubNameInput(snapshot.club.name);
-    setClubDescInput(snapshot.club.description);
-    setRegionInput(snapshot.club.region ?? "");
-    setBankNameInput(snapshot.club.bankName);
-    setBankAccountInput(snapshot.club.bankAccount);
-    setBankHolderInput(snapshot.club.bankHolder);
-    setNicknameRuleInput(snapshot.club.nicknameRule ?? "");
-    setRequireApprovalInput(Boolean(snapshot.club.requireJoinApproval));
-    setIsPublicInput(snapshot.club.isPublic);
-    setShowRealNameInput(Boolean(snapshot.club.showRealName));
+    if (syncClubId === undefined) return;
+    setClubNameInput(syncName ?? "");
+    setClubDescInput(syncDescription ?? "");
+    setRegionInput(syncRegion ?? "");
+    setBankNameInput(syncBankName ?? "");
+    setBankAccountInput(syncBankAccount ?? "");
+    setBankHolderInput(syncBankHolder ?? "");
+    setNicknameRuleInput(syncNicknameRule ?? "");
+    setRequireApprovalInput(Boolean(syncRequireApproval));
+    setIsPublicInput(syncIsPublic ?? true);
+    setShowRealNameInput(Boolean(syncShowRealName));
   }, [
-    snapshot?.club.id,
-    snapshot?.club.name,
-    snapshot?.club.description,
-    snapshot?.club.region,
-    snapshot?.club.isPublic,
-    snapshot?.club.bankName,
-    snapshot?.club.bankAccount,
-    snapshot?.club.bankHolder,
-    snapshot?.club.nicknameRule,
-    snapshot?.club.requireJoinApproval,
-    snapshot?.club.showRealName,
+    syncClubId,
+    syncName,
+    syncDescription,
+    syncRegion,
+    syncIsPublic,
+    syncBankName,
+    syncBankAccount,
+    syncBankHolder,
+    syncNicknameRule,
+    syncRequireApproval,
+    syncShowRealName,
   ]);
 
   useEffect(() => {
@@ -423,7 +438,7 @@ function SettlementsContent() {
               <label className="block text-[11px] font-semibold text-slate-500">
                 정산 대상 모임
               </label>
-              <select
+              <select aria-label="정산 대상 모임"
                 value={selectedSession.id}
                 onChange={(e) => setSelectedSessionId(Number(e.target.value))}
                 className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-teal-600"
@@ -513,7 +528,7 @@ function SettlementsContent() {
                   <label className="block text-[10px] font-semibold text-slate-600">
                     기간 (YYYY-MM)
                   </label>
-                  <input
+                  <input aria-label="기간 (YYYY-MM)"
                     type="text"
                     required
                     value={newPeriodKey}
@@ -526,7 +541,7 @@ function SettlementsContent() {
                   <label className="block text-[10px] font-semibold text-slate-600">
                     회비(원)
                   </label>
-                  <input
+                  <input aria-label="회비(원)"
                     type="number"
                     min={0}
                     step={10}
@@ -662,7 +677,7 @@ function SettlementsContent() {
                 <label className="block text-[11px] font-semibold text-slate-600">
                   클럽 / 오픈채팅방 이름 *
                 </label>
-                <input
+                <input aria-label="클럽 / 오픈채팅방 이름"
                   type="text"
                   required
                   value={clubNameInput}
@@ -674,7 +689,7 @@ function SettlementsContent() {
                 <label className="block text-[11px] font-semibold text-slate-600">
                   한 줄 소개
                 </label>
-                <input
+                <input aria-label="한 줄 소개"
                   type="text"
                   value={clubDescInput}
                   onChange={(e) => setClubDescInput(e.target.value)}
@@ -686,7 +701,7 @@ function SettlementsContent() {
                 <label className="block text-[11px] font-semibold text-slate-600">
                   활동 지역
                 </label>
-                <select
+                <select aria-label="활동 지역"
                   value={regionInput}
                   onChange={(e) => setRegionInput(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-teal-600"
@@ -704,7 +719,7 @@ function SettlementsContent() {
                   <label className="block text-[11px] font-semibold text-slate-600">
                     총무 은행
                   </label>
-                  <input
+                  <input aria-label="총무 은행"
                     type="text"
                     value={bankNameInput}
                     onChange={(e) => setBankNameInput(e.target.value)}
@@ -716,7 +731,7 @@ function SettlementsContent() {
                   <label className="block text-[11px] font-semibold text-slate-600">
                     정산 계좌번호
                   </label>
-                  <input
+                  <input aria-label="정산 계좌번호"
                     type="text"
                     value={bankAccountInput}
                     onChange={(e) => setBankAccountInput(e.target.value)}
@@ -728,7 +743,7 @@ function SettlementsContent() {
                   <label className="block text-[11px] font-semibold text-slate-600">
                     예금주
                   </label>
-                  <input
+                  <input aria-label="예금주"
                     type="text"
                     value={bankHolderInput}
                     onChange={(e) => setBankHolderInput(e.target.value)}
@@ -741,7 +756,7 @@ function SettlementsContent() {
                 <label className="block text-[11px] font-semibold text-slate-600">
                   회원 닉네임 양식 안내
                 </label>
-                <input
+                <input aria-label="회원 닉네임 양식 안내"
                   type="text"
                   value={nicknameRuleInput}
                   onChange={(e) => setNicknameRuleInput(e.target.value)}
@@ -932,7 +947,7 @@ function SettlementsContent() {
                               <label className="block text-[10px] font-semibold text-slate-600">
                                 오픈채팅 닉네임 *
                               </label>
-                              <input
+                              <input aria-label="오픈채팅 닉네임"
                                 type="text"
                                 required
                                 value={editMemberNickname}
@@ -944,7 +959,7 @@ function SettlementsContent() {
                               <label className="block text-[10px] font-semibold text-slate-600">
                                 입금자명 (정산 확인용)
                               </label>
-                              <input
+                              <input aria-label="입금자명 (정산 확인용)"
                                 type="text"
                                 value={editMemberDepositor}
                                 onChange={(e) => setEditMemberDepositor(e.target.value)}
@@ -958,7 +973,7 @@ function SettlementsContent() {
                               <label className="block text-[10px] font-semibold text-slate-600">
                                 성별
                               </label>
-                              <select
+                              <select aria-label="성별"
                                 value={editMemberGender}
                                 onChange={(e) => setEditMemberGender(e.target.value as Gender)}
                                 className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
@@ -972,7 +987,7 @@ function SettlementsContent() {
                               <label className="block text-[10px] font-semibold text-slate-600">
                                 NTRP
                               </label>
-                              <input
+                              <input aria-label="NTRP"
                                 type="number"
                                 step="0.5"
                                 min={1.0}

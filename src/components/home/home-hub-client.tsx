@@ -337,7 +337,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   <label className="block text-xs font-semibold text-slate-700">
                     클럽 / 오픈채팅방 이름 *
                   </label>
-                  <input
+                  <input aria-label="클럽 / 오픈채팅방 이름"
                     type="text"
                     required
                     value={clubName}
@@ -350,7 +350,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   <label className="block text-xs font-semibold text-slate-700">
                     방장 오픈채팅방 닉네임 *
                   </label>
-                  <input
+                  <input aria-label="방장 오픈채팅방 닉네임"
                     type="text"
                     required
                     value={ownerNickname}
@@ -369,7 +369,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   <label className="block text-xs font-semibold text-slate-700">
                     회원 닉네임 양식 안내 (선택)
                   </label>
-                  <input
+                  <input aria-label="회원 닉네임 양식 안내 (선택)"
                     type="text"
                     value={nicknameRule}
                     onChange={(e) => setNicknameRule(e.target.value)}
@@ -379,7 +379,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">한 줄 소개</label>
-                  <input
+                  <input aria-label="한 줄 소개"
                     type="text"
                     value={clubDesc}
                     onChange={(e) => setClubDesc(e.target.value)}
@@ -391,7 +391,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   <label className="block text-xs font-semibold text-slate-700">
                     활동 지역 (선택)
                   </label>
-                  <select
+                  <select aria-label="활동 지역 (선택)"
                     value={clubRegion}
                     onChange={(e) => setClubRegion(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
@@ -408,7 +408,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   <label className="block text-xs font-semibold text-slate-700">
                     총무 정산 계좌 (선택)
                   </label>
-                  <input
+                  <input aria-label="총무 정산 계좌 (선택)"
                     type="text"
                     value={bankAccount}
                     onChange={(e) => setBankAccount(e.target.value)}

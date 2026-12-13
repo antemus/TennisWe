@@ -151,7 +151,7 @@ export function NtrpGuideHelper({
                 <label className="block font-semibold text-slate-700">
                   1. 구력 · 레슨 경험
                 </label>
-                <select
+                <select aria-label="1. 구력 · 레슨 경험"
                   value={answers.experience}
                   onChange={(e) =>
                     setAnswers((p) => ({
@@ -172,7 +172,7 @@ export function NtrpGuideHelper({
                 <label className="block font-semibold text-slate-700">
                   2. 랠리 · 스트로크 수준
                 </label>
-                <select
+                <select aria-label="2. 랠리 · 스트로크 수준"
                   value={answers.rally}
                   onChange={(e) =>
                     setAnswers((p) => ({
@@ -193,7 +193,7 @@ export function NtrpGuideHelper({
                 <label className="block font-semibold text-slate-700">
                   3. 서브 · 경기 운영
                 </label>
-                <select
+                <select aria-label="3. 서브 · 경기 운영"
                   value={answers.serveAndMatch}
                   onChange={(e) =>
                     setAnswers((p) => ({

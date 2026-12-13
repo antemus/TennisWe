@@ -53,7 +53,28 @@ export function FirstLoginProfileModal() {
     setInitializedFor(user.id);
   }, [displayName, initializedFor, profileLoaded, user, userProfile]);
 
-  if (!user || !profileLoaded || userProfile.ntrpOnboarded || dismissed) {
+  const isOpen = Boolean(
+    user && profileLoaded && !userProfile.ntrpOnboarded && !dismissed
+  );
+  const userId = user?.id ?? null;
+
+  // Escape closes the dialog (WCAG 2.1.2 / dialog pattern), same as the "나중에" button.
+  useEffect(() => {
+    if (!isOpen || !userId) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      try {
+        window.sessionStorage.setItem(getDismissKey(userId as string), "1");
+      } catch {
+        // Ignore storage failures.
+      }
+      setDismissed(true);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, userId]);
+
+  if (!isOpen) {
     return null;
   }
 
@@ -125,7 +146,7 @@ export function FirstLoginProfileModal() {
             <label className="block text-[11px] font-semibold text-slate-700">
               이름 / 닉네임 *
             </label>
-            <input
+            <input aria-label="이름 / 닉네임"
               type="text"
               required
               value={nickname}
@@ -137,7 +158,7 @@ export function FirstLoginProfileModal() {
             <label className="block text-[11px] font-semibold text-slate-700">
               성별
             </label>
-            <select
+            <select aria-label="성별"
               value={gender}
               onChange={(e) => setGender(e.target.value as Gender)}
               className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold outline-none focus:border-teal-600"
@@ -153,7 +174,7 @@ export function FirstLoginProfileModal() {
             <label className="block text-[11px] font-semibold text-slate-700">
               NTRP *
             </label>
-            <input
+            <input aria-label="NTRP"
               type="number"
               step="0.5"
               min="1.0"
@@ -168,7 +189,7 @@ export function FirstLoginProfileModal() {
             <label className="block text-[11px] font-semibold text-slate-700">
               구력(개월)
             </label>
-            <input
+            <input aria-label="구력(개월)"
               type="number"
               min="0"
               value={careerMonths}
@@ -180,7 +201,7 @@ export function FirstLoginProfileModal() {
             <label className="block text-[11px] font-semibold text-slate-700">
               연락처 뒤4자리
             </label>
-            <input
+            <input aria-label="연락처 뒤4자리"
               type="text"
               maxLength={4}
               value={phoneLast4}
@@ -201,7 +222,7 @@ export function FirstLoginProfileModal() {
           <label className="block text-[11px] font-semibold text-slate-700">
             활동 지역 (게스트 모집 필터 기본값)
           </label>
-          <select
+          <select aria-label="활동 지역 (게스트 모집 필터 기본값)"
             value={region}
             onChange={(e) => setRegion(e.target.value)}
             className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold outline-none focus:border-teal-600"

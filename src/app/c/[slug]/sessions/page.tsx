@@ -242,7 +242,7 @@ export default function ClubSessionsPage() {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700">모임 제목 *</label>
-            <input
+            <input aria-label="모임 제목"
               type="text"
               required
               value={title}
@@ -255,7 +255,7 @@ export default function ClubSessionsPage() {
           <div className="grid grid-cols-3 gap-2">
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">날짜</label>
-              <input
+              <input aria-label="날짜"
                 type="date"
                 required
                 value={dateStr}
@@ -265,7 +265,7 @@ export default function ClubSessionsPage() {
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">시작</label>
-              <input
+              <input aria-label="시작"
                 type="time"
                 required
                 value={startTime}
@@ -275,7 +275,7 @@ export default function ClubSessionsPage() {
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">종료</label>
-              <input
+              <input aria-label="종료"
                 type="time"
                 required
                 value={endTime}
@@ -288,7 +288,7 @@ export default function ClubSessionsPage() {
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-xs font-semibold text-slate-700">코트 장소 *</label>
-              <input
+              <input aria-label="코트 장소"
                 type="text"
                 required
                 value={location}
@@ -299,7 +299,7 @@ export default function ClubSessionsPage() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700">코트 번호</label>
-              <input
+              <input aria-label="코트 번호"
                 type="text"
                 value={courtInfo}
                 onChange={(e) => setCourtInfo(e.target.value)}
@@ -312,7 +312,7 @@ export default function ClubSessionsPage() {
           <div className="grid grid-cols-4 gap-2">
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">코트 수</label>
-              <input
+              <input aria-label="코트 수"
                 type="number"
                 min={1}
                 max={12}
@@ -323,7 +323,7 @@ export default function ClubSessionsPage() {
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">정원(명)</label>
-              <input
+              <input aria-label="정원(명)"
                 type="number"
                 min={2}
                 max={48}
@@ -334,7 +334,7 @@ export default function ClubSessionsPage() {
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">최소 NTRP</label>
-              <input
+              <input aria-label="최소 NTRP"
                 type="number"
                 step="0.5"
                 min={1.0}
@@ -346,7 +346,7 @@ export default function ClubSessionsPage() {
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">최대 NTRP</label>
-              <input
+              <input aria-label="최대 NTRP"
                 type="number"
                 step="0.5"
                 min={1.0}
@@ -419,7 +419,7 @@ export default function ClubSessionsPage() {
                   <label className="block text-[11px] font-semibold text-slate-600">
                     회원 참가비(원)
                   </label>
-                  <input
+                  <input aria-label="회원 참가비(원)"
                     type="number"
                     step={10}
                     min={0}
@@ -432,7 +432,7 @@ export default function ClubSessionsPage() {
                   <label className="block text-[11px] font-semibold text-slate-600">
                     게스트비(원)
                   </label>
-                  <input
+                  <input aria-label="게스트비(원)"
                     type="number"
                     step={10}
                     min={0}
@@ -473,7 +473,7 @@ export default function ClubSessionsPage() {
                 <label className="block text-[11px] font-semibold text-slate-600">
                   모집 게스트 수 (선택 · 빈칸 시 여석 기준)
                 </label>
-                <input
+                <input aria-label="모집 게스트 수 (선택 · 빈칸 시 여석 기준)"
                   type="number"
                   min={1}
                   max={20}
@@ -488,7 +488,7 @@ export default function ClubSessionsPage() {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700">안내 문구</label>
-            <textarea
+            <textarea aria-label="안내 문구"
               rows={2}
               value={notice}
               onChange={(e) => setNotice(e.target.value)}

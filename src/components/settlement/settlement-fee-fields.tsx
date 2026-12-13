@@ -58,7 +58,7 @@ export function SettlementFeeFields({
           <label className="block text-[11px] font-semibold text-slate-600">
             코트 대관비
           </label>
-          <input
+          <input aria-label="코트 대관비"
             type="number"
             min={0}
             step={10}
@@ -73,7 +73,7 @@ export function SettlementFeeFields({
           <label className="block text-[11px] font-semibold text-slate-600">
             캔볼비
           </label>
-          <input
+          <input aria-label="캔볼비"
             type="number"
             min={0}
             step={10}
@@ -88,7 +88,7 @@ export function SettlementFeeFields({
           <label className="block text-[11px] font-semibold text-slate-600">
             조명료
           </label>
-          <input
+          <input aria-label="조명료"
             type="number"
             min={0}
             step={10}
@@ -103,7 +103,7 @@ export function SettlementFeeFields({
           <label className="block text-[11px] font-semibold text-slate-600">
             기타 비용
           </label>
-          <input
+          <input aria-label="기타 비용"
             type="number"
             min={0}
             step={10}
@@ -121,7 +121,7 @@ export function SettlementFeeFields({
           <label className="block text-[11px] font-semibold text-slate-600">
             분배 방식
           </label>
-          <select
+          <select aria-label="분배 방식"
             value={values.splitMode}
             onChange={(e) => {
               const nextMode = e.target.value as SettlementSplitMode;
@@ -142,7 +142,7 @@ export function SettlementFeeFields({
           <label className="block text-[11px] font-semibold text-slate-600">
             단위 올림
           </label>
-          <select
+          <select aria-label="단위 올림"
             value={values.roundingUnit}
             onChange={(e) =>
               onChange({
@@ -164,7 +164,7 @@ export function SettlementFeeFields({
           <label className="block text-[11px] font-semibold text-slate-600">
             게스트 고정 참가비(원)
           </label>
-          <input
+          <input aria-label="게스트 고정 참가비(원)"
             type="number"
             min={0}
             step={10}
@@ -181,7 +181,7 @@ export function SettlementFeeFields({
         <label className="block text-[11px] font-semibold text-slate-600">
           입금 계좌 안내
         </label>
-        <input
+        <input aria-label="입금 계좌 안내"
           type="text"
           value={values.bankInfo}
           onChange={(e) => onChange({ ...values, bankInfo: e.target.value })}

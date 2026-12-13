@@ -492,7 +492,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 <label className="block text-[10px] font-semibold text-slate-600">
                   오픈채팅 닉네임 *
                 </label>
-                <input
+                <input aria-label="오픈채팅 닉네임"
                   type="text"
                   required
                   value={editNickname}
@@ -504,7 +504,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 <label className="block text-[10px] font-semibold text-slate-600">
                   실명 / 입금자명 (정산·표시용)
                 </label>
-                <input
+                <input aria-label="실명 / 입금자명 (정산·표시용)"
                   type="text"
                   value={editDepositorName}
                   onChange={(e) => setEditDepositorName(e.target.value)}
@@ -518,7 +518,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 <label className="block text-[10px] font-semibold text-slate-600">
                   성별
                 </label>
-                <select
+                <select aria-label="성별"
                   value={editGender}
                   onChange={(e) => setEditGender(e.target.value as Gender)}
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold"
@@ -532,7 +532,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 <label className="block text-[10px] font-semibold text-slate-600">
                   NTRP
                 </label>
-                <input
+                <input aria-label="NTRP"
                   type="number"
                   step="0.5"
                   min={1.0}
@@ -546,7 +546,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 <label className="block text-[10px] font-semibold text-slate-600">
                   구력(개월)
                 </label>
-                <input
+                <input aria-label="구력(개월)"
                   type="number"
                   min={0}
                   value={editCareerMonths}
@@ -558,7 +558,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 <label className="block text-[10px] font-semibold text-slate-600">
                   주손
                 </label>
-                <select
+                <select aria-label="주손"
                   value={editHand}
                   onChange={(e) => setEditHand(e.target.value as Hand)}
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold"
@@ -578,7 +578,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
               <label className="block text-[10px] font-semibold text-slate-600">
                 내 활동 지역 (홈 화면 게스트 모집 모임 필터 기본 적용)
               </label>
-              <select
+              <select aria-label="내 활동 지역 (홈 화면 게스트 모집 모임 필터 기본 적용)"
                 value={editRegion}
                 onChange={(e) => setEditRegion(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold"
@@ -824,7 +824,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                   <label className="block text-[11px] font-semibold text-slate-700">
                     초대코드 *
                   </label>
-                  <input
+                  <input aria-label="초대코드"
                     type="text"
                     required
                     value={joinInviteCode}

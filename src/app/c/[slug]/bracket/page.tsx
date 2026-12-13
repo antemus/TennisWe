@@ -257,7 +257,7 @@ export default function BracketPage() {
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] font-semibold text-slate-500">라운드 수</label>
-              <select
+              <select aria-label="라운드 수"
                 value={rounds}
                 onChange={(e) => setRounds(Number(e.target.value))}
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600"
@@ -271,7 +271,7 @@ export default function BracketPage() {
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-500">사용 코트</label>
-              <select
+              <select aria-label="사용 코트"
                 value={courtCount}
                 onChange={(e) => setCourtCount(Number(e.target.value))}
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600"

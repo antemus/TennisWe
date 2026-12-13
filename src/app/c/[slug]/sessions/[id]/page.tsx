@@ -579,7 +579,7 @@ export default function SessionDetailPage() {
               <label className="block text-[11px] font-semibold text-slate-600">
                 모임 제목 *
               </label>
-              <input
+              <input aria-label="모임 제목"
                 type="text"
                 required
                 value={editTitle}
@@ -590,7 +590,7 @@ export default function SessionDetailPage() {
             <div className="grid grid-cols-3 gap-1.5">
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">날짜</label>
-                <input
+                <input aria-label="날짜"
                   type="date"
                   required
                   value={editDateStr}
@@ -600,7 +600,7 @@ export default function SessionDetailPage() {
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">시작</label>
-                <input
+                <input aria-label="시작"
                   type="time"
                   required
                   value={editStartTime}
@@ -610,7 +610,7 @@ export default function SessionDetailPage() {
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">종료</label>
-                <input
+                <input aria-label="종료"
                   type="time"
                   required
                   value={editEndTime}
@@ -624,7 +624,7 @@ export default function SessionDetailPage() {
                 <label className="block text-[10px] font-semibold text-slate-600">
                   코트 장소 *
                 </label>
-                <input
+                <input aria-label="코트 장소"
                   type="text"
                   required
                   value={editLocation}
@@ -636,7 +636,7 @@ export default function SessionDetailPage() {
                 <label className="block text-[10px] font-semibold text-slate-600">
                   코트 번호
                 </label>
-                <input
+                <input aria-label="코트 번호"
                   type="text"
                   value={editCourtInfo}
                   onChange={(e) => setEditCourtInfo(e.target.value)}
@@ -647,7 +647,7 @@ export default function SessionDetailPage() {
             <div className="grid grid-cols-4 gap-1.5">
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">코트 수</label>
-                <input
+                <input aria-label="코트 수"
                   type="number"
                   min={1}
                   max={12}
@@ -658,7 +658,7 @@ export default function SessionDetailPage() {
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">정원</label>
-                <input
+                <input aria-label="정원"
                   type="number"
                   min={2}
                   max={48}
@@ -669,7 +669,7 @@ export default function SessionDetailPage() {
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">최소 NTRP</label>
-                <input
+                <input aria-label="최소 NTRP"
                   type="number"
                   step="0.5"
                   min={1.0}
@@ -681,7 +681,7 @@ export default function SessionDetailPage() {
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">최대 NTRP</label>
-                <input
+                <input aria-label="최대 NTRP"
                   type="number"
                   step="0.5"
                   min={1.0}
@@ -725,7 +725,7 @@ export default function SessionDetailPage() {
                     <label className="block text-[10px] font-semibold text-slate-600">
                       회원 참가비(원)
                     </label>
-                    <input
+                    <input aria-label="회원 참가비(원)"
                       type="number"
                       step={10}
                       min={0}
@@ -738,7 +738,7 @@ export default function SessionDetailPage() {
                     <label className="block text-[10px] font-semibold text-slate-600">
                       게스트비(원)
                     </label>
-                    <input
+                    <input aria-label="게스트비(원)"
                       type="number"
                       step={10}
                       min={0}
@@ -802,7 +802,7 @@ export default function SessionDetailPage() {
             </div>
             <div>
               <label className="block text-[10px] font-semibold text-slate-600">안내 문구</label>
-              <textarea
+              <textarea aria-label="안내 문구"
                 rows={2}
                 value={editNotice}
                 onChange={(e) => setEditNotice(e.target.value)}
@@ -1023,7 +1023,7 @@ export default function SessionDetailPage() {
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600">이름 *</label>
-                <input
+                <input aria-label="이름"
                   type="text"
                   required
                   value={guestName}
@@ -1034,7 +1034,7 @@ export default function SessionDetailPage() {
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600">성별</label>
-                <select
+                <select aria-label="성별"
                   value={guestGender}
                   onChange={(e) => setGuestGender(e.target.value as Gender)}
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-teal-600"
@@ -1048,7 +1048,7 @@ export default function SessionDetailPage() {
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600">NTRP</label>
-                <input
+                <input aria-label="NTRP"
                   type="number"
                   step="0.5"
                   min={1.0}
@@ -1060,7 +1060,7 @@ export default function SessionDetailPage() {
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600">구력(개월)</label>
-                <input
+                <input aria-label="구력(개월)"
                   type="number"
                   min={0}
                   value={guestCareerMonths}
@@ -1070,7 +1070,7 @@ export default function SessionDetailPage() {
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600">연락처 뒤4자리</label>
-                <input
+                <input aria-label="연락처 뒤4자리"
                   type="text"
                   maxLength={4}
                   value={guestPhoneLast4}
@@ -1088,7 +1088,7 @@ export default function SessionDetailPage() {
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">한 줄 소개</label>
-              <input
+              <input aria-label="한 줄 소개"
                 type="text"
                 value={guestNote}
                 onChange={(e) => setGuestNote(e.target.value)}
