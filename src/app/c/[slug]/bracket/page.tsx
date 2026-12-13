@@ -30,7 +30,13 @@ import {
   isClubMemberRole,
   maskDisplayName,
 } from "@/lib/privacy";
-import { cn, formatMatchFormatLabel, formatNtrp, formatSessionDate } from "@/lib/utils";
+import {
+  cn,
+  formatMatchFormatLabel,
+  formatNtrp,
+  formatSessionDate,
+  getErrorMessage,
+} from "@/lib/utils";
 import type { Match, MatchFormat } from "@/types/domain";
 
 const FORMAT_OPTIONS: { value: MatchFormat; label: string }[] = [
@@ -163,7 +169,7 @@ export default function BracketPage() {
     } catch (err) {
       setFeedback({
         type: "error",
-        text: err instanceof Error ? err.message : "대진표 생성 중 오류가 발생했습니다.",
+        text: getErrorMessage(err, "대진표 생성 중 오류가 발생했습니다."),
       });
     }
   }
@@ -188,7 +194,7 @@ export default function BracketPage() {
     } catch (err) {
       setFeedback({
         type: "error",
-        text: err instanceof Error ? err.message : "스코어 저장 중 오류가 발생했습니다.",
+        text: getErrorMessage(err, "스코어 저장 중 오류가 발생했습니다."),
       });
     }
   }

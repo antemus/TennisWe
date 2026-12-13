@@ -13,6 +13,7 @@ import {
 import {
   cn,
   formatCareer,
+  formatClubRoleLabel,
   formatGenderLabel,
   formatNtrp,
   formatSessionDate,
@@ -98,7 +99,7 @@ export default function MemberProfilePage() {
               </h2>
               {member.role !== "member" && (
                 <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-lime-300">
-                  {member.role === "owner" ? "방장" : "운영진"}
+                  {formatClubRoleLabel(member.role)}
                 </span>
               )}
             </div>

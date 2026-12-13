@@ -1,3 +1,4 @@
+import { formatClubBankInfo } from "@/lib/utils";
 import type {
   ClubLedgerEntry,
   ClubMember,
@@ -253,9 +254,7 @@ export function upsertSettlementInSnapshot(
     totalAmount,
     breakdown: cleanBreakdown,
     roundingUnit: input.roundingUnit,
-    bankInfo:
-      input.bankInfo.trim() ||
-      `${snapshot.club.bankName} ${snapshot.club.bankAccount} ${snapshot.club.bankHolder}`.trim(),
+    bankInfo: input.bankInfo.trim() || formatClubBankInfo(snapshot.club),
     status: newItems.length > 0 ? computeSettlementStatus(newItems) : "open",
     mode: input.mode,
     guestFixedFee: resolvedGuestFixedFee,
@@ -354,16 +353,50 @@ function parseAmountFromLine(line: string): number | null {
   return candidates[candidates.length - 1];
 }
 
+function matchDepositCandidate(
+  line: string,
+  nickname: string,
+  rawDepositor: string,
+  expectedAmount: number
+): {
+  matchedBy: "nickname" | "depositor";
+  parsedAmount: number | null;
+  amountMatched: boolean;
+  depositorName?: string;
+} | null {
+  const baseName = normalizeNameForMatch(nickname);
+  const depositorName = normalizeNameForMatch(rawDepositor);
+
+  let matchedBy: "nickname" | "depositor" | null = null;
+  if (baseName && line.includes(baseName)) {
+    matchedBy = "nickname";
+  } else if (depositorName && line.includes(depositorName)) {
+    matchedBy = "depositor";
+  }
+  if (!matchedBy) return null;
+
+  const parsedAmount = parseAmountFromLine(line);
+  return {
+    matchedBy,
+    parsedAmount,
+    amountMatched: parsedAmount === null || parsedAmount === expectedAmount,
+    depositorName: depositorName || undefined,
+  };
+}
+
+function splitNonEmptyLines(rawText: string): string[] {
+  return rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
+
 export function matchBankDepositsFromText(
   rawText: string,
   items: SettlementItem[],
   depositorNameByParticipantId?: Record<number, string>
 ): DepositMatchResult[] {
-  const lines = rawText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-
+  const lines = splitNonEmptyLines(rawText);
   const unpaidItems = items.filter((i) => !i.isPaid);
   const matchedIds = new Set<number>();
   const results: DepositMatchResult[] = [];
@@ -371,21 +404,13 @@ export function matchBankDepositsFromText(
   for (const line of lines) {
     for (const item of unpaidItems) {
       if (matchedIds.has(item.id)) continue;
-      const baseName = normalizeNameForMatch(item.displayName);
-      const rawDepositor = depositorNameByParticipantId?.[item.participantId] ?? "";
-      const depositorName = normalizeNameForMatch(rawDepositor);
-
-      let matchedBy: "nickname" | "depositor" | null = null;
-      if (baseName && line.includes(baseName)) {
-        matchedBy = "nickname";
-      } else if (depositorName && line.includes(depositorName)) {
-        matchedBy = "depositor";
-      }
-
-      if (!matchedBy) continue;
-
-      const parsedAmount = parseAmountFromLine(line);
-      const amountMatched = parsedAmount === null || parsedAmount === item.amount;
+      const hit = matchDepositCandidate(
+        line,
+        item.displayName,
+        depositorNameByParticipantId?.[item.participantId] ?? "",
+        item.amount
+      );
+      if (!hit) continue;
 
       matchedIds.add(item.id);
       results.push({
@@ -393,10 +418,7 @@ export function matchBankDepositsFromText(
         displayName: item.displayName,
         expectedAmount: item.amount,
         matchedLine: line,
-        parsedAmount,
-        amountMatched,
-        matchedBy,
-        depositorName: depositorName || undefined,
+        ...hit,
       });
     }
   }
@@ -629,11 +651,7 @@ export function matchDuesDepositsFromText(
   dues: MembershipDue[],
   depositorNameByMemberId?: Record<number, string>
 ): DuesDepositMatchResult[] {
-  const lines = rawText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-
+  const lines = splitNonEmptyLines(rawText);
   const unpaidDues = dues
     .filter((d) => !d.isPaid)
     .sort((a, b) => a.periodKey.localeCompare(b.periodKey) || a.id - b.id);
@@ -643,21 +661,13 @@ export function matchDuesDepositsFromText(
   for (const line of lines) {
     for (const due of unpaidDues) {
       if (matchedDueIds.has(due.id)) continue;
-      const baseName = normalizeNameForMatch(due.memberName);
-      const rawDepositor = depositorNameByMemberId?.[due.memberId] ?? "";
-      const depositorName = normalizeNameForMatch(rawDepositor);
-
-      let matchedBy: "nickname" | "depositor" | null = null;
-      if (baseName && line.includes(baseName)) {
-        matchedBy = "nickname";
-      } else if (depositorName && line.includes(depositorName)) {
-        matchedBy = "depositor";
-      }
-
-      if (!matchedBy) continue;
-
-      const parsedAmount = parseAmountFromLine(line);
-      const amountMatched = parsedAmount === null || parsedAmount === due.amount;
+      const hit = matchDepositCandidate(
+        line,
+        due.memberName,
+        depositorNameByMemberId?.[due.memberId] ?? "",
+        due.amount
+      );
+      if (!hit) continue;
 
       matchedDueIds.add(due.id);
       results.push({
@@ -667,10 +677,7 @@ export function matchDuesDepositsFromText(
         memberName: due.memberName,
         expectedAmount: due.amount,
         matchedLine: line,
-        parsedAmount,
-        amountMatched,
-        matchedBy,
-        depositorName: depositorName || undefined,
+        ...hit,
       });
       break;
     }

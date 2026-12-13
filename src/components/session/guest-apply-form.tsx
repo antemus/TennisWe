@@ -5,7 +5,7 @@ import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
 import { submitGuestRequestDb } from "@/lib/supabase/club-repository";
-import { formatKRW } from "@/lib/utils";
+import { formatKRW, getErrorMessage } from "@/lib/utils";
 import type { Gender, SessionFeeType } from "@/types/domain";
 
 interface GuestApplyFormProps {
@@ -116,7 +116,7 @@ export function GuestApplyForm({
       onSuccess?.(trimmedName);
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : "게스트 신청에 실패했습니다."
+        getErrorMessage(err, "게스트 신청에 실패했습니다.")
       );
     } finally {
       setSubmitting(false);

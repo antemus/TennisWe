@@ -1,6 +1,14 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { Gender, MatchFormat, SessionFeeType, SessionType } from "@/types/domain";
+import type {
+  Club,
+  ClubRole,
+  Gender,
+  MatchFormat,
+  SessionFeeType,
+  SessionSettlementConfig,
+  SessionType,
+} from "@/types/domain";
 
 export const KOREA_REGIONS = [
   "서울",
@@ -153,4 +161,45 @@ export function formatLoginIdentity(
     return `${nick}(${name})`;
   }
   return nick || name || "회원";
+}
+
+export function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  return fallback;
+}
+
+export function formatClubBankInfo(
+  club: Pick<Club, "bankName" | "bankAccount" | "bankHolder">
+): string {
+  return [club.bankName, club.bankAccount, club.bankHolder]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(" ");
+}
+
+export function formatClubRoleLabel(role: ClubRole): string {
+  switch (role) {
+    case "owner":
+      return "방장";
+    case "admin":
+      return "운영진";
+    case "member":
+      return "정회원";
+    case "guest":
+      return "게스트";
+  }
+}
+
+export function sumSettlementConfigTotal(
+  config?: SessionSettlementConfig | null
+): number {
+  if (!config) return 0;
+  return (
+    (config.courtFee ?? 0) +
+    (config.ballFee ?? 0) +
+    (config.lightFee ?? 0) +
+    (config.extraFee ?? 0)
+  );
 }

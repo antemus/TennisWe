@@ -43,6 +43,7 @@ import {
   cn,
   extractKstDateTimeParts,
   formatCareer,
+  formatClubBankInfo,
   formatGenderLabel,
   formatKRW,
   formatNtrp,
@@ -50,6 +51,8 @@ import {
   formatSessionFeeSummary,
   formatSessionTypeLabel,
   formatTimeRange,
+  getErrorMessage,
+  sumSettlementConfigTotal,
 } from "@/lib/utils";
 import type { Gender, SessionFeeType, SessionStatus, SessionType } from "@/types/domain";
 
@@ -196,10 +199,7 @@ export default function SessionDetailPage() {
   );
   const totalCost =
     sessionSettlement?.totalAmount ??
-    (session.settlementConfig?.courtFee ?? 0) +
-      (session.settlementConfig?.ballFee ?? 0) +
-      (session.settlementConfig?.lightFee ?? 0) +
-      (session.settlementConfig?.extraFee ?? 0);
+    sumSettlementConfigTotal(session.settlementConfig);
   const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
     mode,
     role,
@@ -241,7 +241,7 @@ export default function SessionDetailPage() {
       (s) => s.sessionId === session.id
     );
     const cfg = session.settlementConfig;
-    const defaultBank = `${club.bankName} ${club.bankAccount} ${club.bankHolder}`.trim();
+    const defaultBank = formatClubBankInfo(club);
     if (existingSettlement) {
       const findAmt = (kw: string) =>
         existingSettlement.breakdown.find((b) => b.label.includes(kw))?.amount ?? 0;
@@ -330,7 +330,7 @@ export default function SessionDetailPage() {
     } catch (err) {
       setFeedback({
         type: "error",
-        text: err instanceof Error ? err.message : "모임 수정 중 오류가 발생했습니다.",
+        text: getErrorMessage(err, "모임 수정 중 오류가 발생했습니다."),
       });
     } finally {
       setSavingEdit(false);
@@ -360,7 +360,7 @@ export default function SessionDetailPage() {
     } catch (err) {
       setFeedback({
         type: "error",
-        text: err instanceof Error ? err.message : "신청 처리 중 오류가 발생했습니다.",
+        text: getErrorMessage(err, "신청 처리 중 오류가 발생했습니다."),
       });
     }
   }
@@ -383,7 +383,7 @@ export default function SessionDetailPage() {
     } catch (err) {
       setFeedback({
         type: "error",
-        text: err instanceof Error ? err.message : "취소 처리 중 오류가 발생했습니다.",
+        text: getErrorMessage(err, "취소 처리 중 오류가 발생했습니다."),
       });
     }
   }
@@ -413,7 +413,7 @@ export default function SessionDetailPage() {
     } catch (err) {
       setFeedback({
         type: "error",
-        text: err instanceof Error ? err.message : "게스트 신청 중 오류가 발생했습니다.",
+        text: getErrorMessage(err, "게스트 신청 중 오류가 발생했습니다."),
       });
     }
   }
@@ -440,7 +440,7 @@ export default function SessionDetailPage() {
     } catch (err) {
       setFeedback({
         type: "error",
-        text: err instanceof Error ? err.message : "게스트 처리 중 오류가 발생했습니다.",
+        text: getErrorMessage(err, "게스트 처리 중 오류가 발생했습니다."),
       });
     }
   }

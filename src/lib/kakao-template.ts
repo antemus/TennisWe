@@ -1,6 +1,7 @@
 import { siteConfig } from "@/config/site";
 import type { AllUnpaidDuesSummary } from "@/lib/settlement";
 import {
+  formatClubBankInfo,
   formatKRW,
   formatMatchFormatLabel,
   formatNtrp,
@@ -174,7 +175,7 @@ export function formatDuesNotice(
   const lines: string[] = [
     `💳 [${club.name}] ${periodKey} 정기 회비 안내`,
     `💰 회비: ${amountText} · 납부 ${paidCount}/${periodDues.length}명`,
-    `🏦 입금 계좌: ${club.bankName} ${club.bankAccount} ${club.bankHolder}`,
+    `🏦 입금 계좌: ${formatClubBankInfo(club)}`,
   ];
 
   if (unpaid.length === 0) {
@@ -196,7 +197,7 @@ export function formatAllUnpaidDuesNotice(
 ): string {
   const lines: string[] = [
     `💳 [${club.name}] 전체 누적 회비 미납 안내`,
-    `🏦 입금 계좌: ${club.bankName} ${club.bankAccount} ${club.bankHolder}`,
+    `🏦 입금 계좌: ${formatClubBankInfo(club)}`,
   ];
 
   if (summary.totalUnpaidCount === 0) {

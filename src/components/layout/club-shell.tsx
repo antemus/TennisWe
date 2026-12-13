@@ -35,6 +35,7 @@ import {
   formatSessionFeeSummary,
   formatSessionTypeLabel,
   formatTimeRange,
+  getErrorMessage,
   KOREA_REGIONS,
 } from "@/lib/utils";
 import type {
@@ -243,7 +244,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
       });
       await updateUserProfile({ nickname: joinNickname.trim() });
     } catch (err) {
-      setJoinError(err instanceof Error ? err.message : "가입 중 오류가 발생했습니다.");
+      setJoinError(getErrorMessage(err, "가입 중 오류가 발생했습니다."));
     } finally {
       setJoiningClub(false);
     }
@@ -291,7 +292,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
       );
     } catch (err) {
       setProfileFeedback(
-        err instanceof Error ? err.message : "프로필 수정 중 오류가 발생했습니다."
+        getErrorMessage(err, "프로필 수정 중 오류가 발생했습니다.")
       );
     } finally {
       setSavingProfile(false);

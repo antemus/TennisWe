@@ -27,6 +27,7 @@ import {
   formatSessionFeeSummary,
   formatSessionTypeLabel,
   formatTimeRange,
+  sumSettlementConfigTotal,
 } from "@/lib/utils";
 
 export default function ClubHomePage() {
@@ -83,10 +84,7 @@ export default function ClubHomePage() {
   const nextSession = upcomingSessions[0] ?? sessions[0] ?? null;
   const nextSettlementTotal = nextSession
     ? settlements.find((st) => st.sessionId === nextSession.id)?.totalAmount ??
-      (nextSession.settlementConfig?.courtFee ?? 0) +
-        (nextSession.settlementConfig?.ballFee ?? 0) +
-        (nextSession.settlementConfig?.lightFee ?? 0) +
-        (nextSession.settlementConfig?.extraFee ?? 0)
+      sumSettlementConfigTotal(nextSession.settlementConfig)
     : 0;
 
   const nextParticipants = nextSession

@@ -16,12 +16,15 @@ import {
 import type { SettlementSplitMode } from "@/lib/settlement";
 import {
   cn,
+  formatClubBankInfo,
   formatKRW,
   formatNtrp,
   formatSessionDate,
   formatSessionFeeSummary,
   formatSessionTypeLabel,
   formatTimeRange,
+  getErrorMessage,
+  sumSettlementConfigTotal,
 } from "@/lib/utils";
 import type { SessionFeeType, SessionType } from "@/types/domain";
 
@@ -78,7 +81,7 @@ export default function ClubSessionsPage() {
 
   useEffect(() => {
     if (!snapshot || bankInfo) return;
-    const defBank = `${snapshot.club.bankName} ${snapshot.club.bankAccount} ${snapshot.club.bankHolder}`.trim();
+    const defBank = formatClubBankInfo(snapshot.club);
     if (defBank) {
       setBankInfo(defBank);
     }
@@ -172,7 +175,7 @@ export default function ClubSessionsPage() {
       setShowCreateForm(false);
       router.push(`/c/${slug}/sessions/${created.id}`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "모임 생성 중 오류가 발생했습니다.");
+      setFormError(getErrorMessage(err, "모임 생성 중 오류가 발생했습니다."));
     }
   }
 
@@ -596,10 +599,7 @@ export default function ClubSessionsPage() {
                   : { text: "미정산", cls: "bg-slate-100 text-slate-600" };
             const totalCost =
               sessionSettlement?.totalAmount ??
-              (session.settlementConfig?.courtFee ?? 0) +
-                (session.settlementConfig?.ballFee ?? 0) +
-                (session.settlementConfig?.lightFee ?? 0) +
-                (session.settlementConfig?.extraFee ?? 0);
+              sumSettlementConfigTotal(session.settlementConfig);
             const isFull = confirmed.length >= session.capacity;
             const showGuestStatus =
               session.guestRecruit ||

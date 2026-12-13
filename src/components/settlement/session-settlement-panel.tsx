@@ -27,7 +27,13 @@ import {
   matchBankDepositsFromText,
   type SettlementSplitMode,
 } from "@/lib/settlement";
-import { cn, formatKRW, formatSessionDate } from "@/lib/utils";
+import {
+  cn,
+  formatClubBankInfo,
+  formatKRW,
+  formatSessionDate,
+  getErrorMessage,
+} from "@/lib/utils";
 import type { ClubSnapshot, DemoRole, TennisSession } from "@/types/domain";
 
 interface SessionSettlementPanelProps {
@@ -120,7 +126,7 @@ export function SessionSettlementPanel({
   const showRealNames = canViewRealName(role, club);
 
   function openCalculatorForSession() {
-    const defaultBank = `${club.bankName} ${club.bankAccount} ${club.bankHolder}`.trim();
+    const defaultBank = formatClubBankInfo(club);
     if (activeSettlement) {
       const findAmt = (kw: string) =>
         activeSettlement.breakdown.find((b) => b.label.includes(kw))?.amount ?? 0;
@@ -187,9 +193,7 @@ export function SessionSettlementPanel({
         mode: modeVal,
         roundingUnit: unitVal,
         roundingMode: "ceil",
-        bankInfo:
-          activeSettlement.bankInfo ||
-          `${club.bankName} ${club.bankAccount} ${club.bankHolder}`.trim(),
+        bankInfo: activeSettlement.bankInfo || formatClubBankInfo(club),
         guestFixedFee: activeSettlement.guestFixedFee ?? session.guestFee ?? 0,
       });
       setSettlementFeedback(
@@ -197,7 +201,7 @@ export function SessionSettlementPanel({
       );
     } catch (err) {
       setSettlementFeedback(
-        err instanceof Error ? err.message : "정산 배분 중 오류가 발생했습니다."
+        getErrorMessage(err, "정산 배분 중 오류가 발생했습니다.")
       );
     }
   }
@@ -223,9 +227,7 @@ export function SessionSettlementPanel({
         mode: splitMode,
         roundingUnit,
         roundingMode: "ceil",
-        bankInfo:
-          bankInfoInput.trim() ||
-          `${club.bankName} ${club.bankAccount} ${club.bankHolder}`.trim(),
+        bankInfo: bankInfoInput.trim() || formatClubBankInfo(club),
         participantWeights: weights,
         guestFixedFee: splitMode === "guest_fixed" ? guestFixedFee : 0,
       });
@@ -237,7 +239,7 @@ export function SessionSettlementPanel({
       );
     } catch (err) {
       setSettlementFeedback(
-        err instanceof Error ? err.message : "정산 계산 중 오류가 발생했습니다."
+        getErrorMessage(err, "정산 계산 중 오류가 발생했습니다.")
       );
     }
   }
@@ -248,7 +250,7 @@ export function SessionSettlementPanel({
       await toggleSettlementItemPaid(slug, settlementId, itemId);
     } catch (err) {
       setSettlementFeedback(
-        err instanceof Error ? err.message : "입금 상태 변경 중 오류가 발생했습니다."
+        getErrorMessage(err, "입금 상태 변경 중 오류가 발생했습니다.")
       );
     }
   }
@@ -266,7 +268,7 @@ export function SessionSettlementPanel({
       );
     } catch (err) {
       setSettlementFeedback(
-        err instanceof Error ? err.message : "일괄 입금 처리 중 오류가 발생했습니다."
+        getErrorMessage(err, "일괄 입금 처리 중 오류가 발생했습니다.")
       );
     }
   }
@@ -680,9 +682,10 @@ export function SessionSettlementPanel({
                             item.id
                           ).catch((err) =>
                             setSettlementFeedback(
-                              err instanceof Error
-                                ? err.message
-                                : "확인 요청 중 오류가 발생했습니다."
+                              getErrorMessage(
+                                err,
+                                "확인 요청 중 오류가 발생했습니다."
+                              )
                             )
                           )
                         }

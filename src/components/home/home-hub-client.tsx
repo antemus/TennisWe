@@ -34,6 +34,7 @@ import {
   formatSessionFeeSummary,
   formatSessionTypeLabel,
   formatTimeRange,
+  getErrorMessage,
   KOREA_REGIONS,
 } from "@/lib/utils";
 import type { Club, GuestRecruitSessionItem } from "@/types/domain";
@@ -203,7 +204,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
       router.push(`/c/${club.slug}`);
     } catch (err) {
       setCreateError(
-        err instanceof Error ? err.message : "클럽 생성 중 오류가 발생했습니다."
+        getErrorMessage(err, "클럽 생성 중 오류가 발생했습니다.")
       );
     } finally {
       setCreating(false);

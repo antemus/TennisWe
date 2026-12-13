@@ -4,8 +4,12 @@ import type {
   SubmitGuestRequestInput,
   UpdateSessionInput,
 } from "@/lib/session-engine";
-import type { CreateLedgerEntryInput } from "@/lib/settlement";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import {
+  getSupabaseClientOrThrow,
+  isMissingSchemaError,
+  type BrowserSupabaseClient,
+} from "@/lib/supabase/client-helper";
 import {
   mapDbClub,
   mapDbSnapshot,
@@ -40,16 +44,20 @@ import type {
   SettlementItem,
 } from "@/types/domain";
 
-function getClientOrThrow() {
-  if (!isSupabaseConfigured()) {
-    throw new Error("Supabase 환경변수가 설정되지 않았습니다.");
-  }
-  const client = createBrowserSupabaseClient();
-  if (!client) {
-    throw new Error("Supabase 클라이언트를 초기화할 수 없습니다.");
-  }
-  return client;
-}
+export {
+  addClubLedgerEntryDb,
+  addMemberToDuesPeriodDb,
+  applyDuesDepositMatchesDb,
+  bulkUpdatePeriodDuesAmountDb,
+  createMembershipDuesPeriodDb,
+  deleteClubLedgerEntryDb,
+  removeMembershipDueDb,
+  requestMembershipDuePaymentDb,
+  toggleMembershipDueDb,
+  updateMembershipDueDb,
+} from "@/lib/supabase/dues-repository";
+
+const getClientOrThrow = getSupabaseClientOrThrow;
 
 interface DirectoryClubRow {
   id: number;
@@ -102,8 +110,40 @@ export async function fetchClubsLive(): Promise<Club[]> {
 const CLUB_MEMBER_PUBLIC_COLUMNS =
   "id, club_id, user_id, nickname, role, gender, ntrp, career_months, hand, elo_rating, status";
 
+interface RawPublicClubMemberRow {
+  id: number;
+  club_id: number;
+  user_id: string | null;
+  nickname: string;
+  depositor_name?: string | null;
+  role: ClubRole;
+  gender: Gender;
+  ntrp: number | string;
+  career_months: number;
+  hand: Hand;
+  elo_rating: number;
+  status: "active" | "pending" | "inactive";
+}
+
+function toDbClubMemberRow(row: RawPublicClubMemberRow): DbClubMemberRow {
+  return {
+    id: row.id,
+    club_id: row.club_id,
+    user_id: row.user_id,
+    nickname: row.nickname,
+    depositor_name: row.depositor_name ?? null,
+    role: row.role,
+    gender: row.gender,
+    ntrp: row.ntrp,
+    career_months: row.career_months,
+    hand: row.hand,
+    elo_rating: row.elo_rating,
+    status: row.status,
+  };
+}
+
 async function fetchClubMemberRows(
-  supabase: NonNullable<ReturnType<typeof createBrowserSupabaseClient>>,
+  supabase: BrowserSupabaseClient,
   clubId: number
 ): Promise<DbClubMemberRow[]> {
   const { data: rpcData, error: rpcErr } = await supabase.rpc("list_club_members", {
@@ -114,12 +154,7 @@ async function fetchClubMemberRows(
     return rpcData as DbClubMemberRow[];
   }
 
-  const isRpcMissing =
-    rpcErr?.code === "PGRST202" ||
-    rpcErr?.code === "42883" ||
-    Boolean(rpcErr?.message?.includes("list_club_members"));
-
-  if (!isRpcMissing) {
+  if (!isMissingSchemaError(rpcErr, "list_club_members")) {
     return [];
   }
 
@@ -128,10 +163,11 @@ async function fetchClubMemberRows(
     .from("club_members")
     .select(`${CLUB_MEMBER_PUBLIC_COLUMNS}, depositor_name`)
     .eq("club_id", clubId)
-    .order("elo_rating", { ascending: false });
+    .order("elo_rating", { ascending: false })
+    .returns<RawPublicClubMemberRow[]>();
 
   if (!legacyErr && Array.isArray(legacyRows)) {
-    return legacyRows as unknown as DbClubMemberRow[];
+    return legacyRows.map(toDbClubMemberRow);
   }
 
   if (legacyErr?.code === "42501") {
@@ -139,8 +175,9 @@ async function fetchClubMemberRows(
       .from("club_members")
       .select(CLUB_MEMBER_PUBLIC_COLUMNS)
       .eq("club_id", clubId)
-      .order("elo_rating", { ascending: false });
-    return (safeRows ?? []) as unknown as DbClubMemberRow[];
+      .order("elo_rating", { ascending: false })
+      .returns<RawPublicClubMemberRow[]>();
+    return (safeRows ?? []).map(toDbClubMemberRow);
   }
 
   return [];
@@ -1270,227 +1307,4 @@ export async function applyDepositMatchesDb(
       updated_at: new Date().toISOString(),
     })
     .eq("id", settlementId);
-}
-
-export async function createMembershipDuesPeriodDb(
-  clubId: number,
-  periodKey: string,
-  members: ClubMember[],
-  amount: number
-): Promise<void> {
-  const supabase = getClientOrThrow();
-  const activeMembers = members.filter((m) => m.status === "active");
-  if (activeMembers.length === 0) return;
-
-  const rows = activeMembers.map((m) => ({
-    club_id: clubId,
-    period_key: periodKey.trim(),
-    member_id: m.id,
-    amount: Math.floor(amount),
-    is_paid: false,
-  }));
-
-  const { error } = await supabase.from("membership_dues").insert(rows);
-  if (error) throw new Error(error.message);
-}
-
-export async function toggleMembershipDueDb(
-  dueId: number,
-  nextPaid: boolean
-): Promise<void> {
-  const supabase = getClientOrThrow();
-  const payload: { is_paid: boolean; paid_at: string | null; payment_requested?: boolean } = {
-    is_paid: nextPaid,
-    paid_at: nextPaid ? new Date().toISOString() : null,
-  };
-  if (nextPaid) {
-    payload.payment_requested = false;
-  }
-
-  let { error } = await supabase
-    .from("membership_dues")
-    .update(payload)
-    .eq("id", dueId);
-
-  if (error && error.message.includes("payment_requested")) {
-    const retry = await supabase
-      .from("membership_dues")
-      .update({
-        is_paid: nextPaid,
-        paid_at: nextPaid ? new Date().toISOString() : null,
-      })
-      .eq("id", dueId);
-    error = retry.error;
-  }
-
-  if (error) throw new Error(error.message);
-}
-
-export async function applyDuesDepositMatchesDb(dueIds: number[]): Promise<void> {
-  if (dueIds.length === 0) return;
-  const supabase = getClientOrThrow();
-  const paidAt = new Date().toISOString();
-
-  let { error } = await supabase
-    .from("membership_dues")
-    .update({
-      is_paid: true,
-      paid_at: paidAt,
-      payment_requested: false,
-    })
-    .in("id", dueIds);
-
-  if (error && error.message.includes("payment_requested")) {
-    const retry = await supabase
-      .from("membership_dues")
-      .update({
-        is_paid: true,
-        paid_at: paidAt,
-      })
-      .in("id", dueIds);
-    error = retry.error;
-  }
-
-  if (error) throw new Error(error.message);
-}
-
-export async function requestMembershipDuePaymentDb(dueId: number): Promise<void> {
-  const supabase = getClientOrThrow();
-  const { error } = await supabase.rpc("request_membership_due_payment", {
-    p_due_id: dueId,
-  });
-  if (error) {
-    if (error.message.includes("request_membership_due_payment")) {
-      throw new Error(
-        "회비 입금 확인요청을 사용하려면 202612140001_dues_management_and_ledger.sql 마이그레이션을 적용해 주세요."
-      );
-    }
-    throw new Error(error.message);
-  }
-}
-
-export async function updateMembershipDueDb(
-  dueId: number,
-  input: { amount?: number; note?: string }
-): Promise<void> {
-  const supabase = getClientOrThrow();
-  const payload: { amount?: number; note?: string } = {};
-  if (input.amount !== undefined) payload.amount = Math.floor(input.amount);
-  if (input.note !== undefined) payload.note = input.note.trim();
-
-  let { error } = await supabase
-    .from("membership_dues")
-    .update(payload)
-    .eq("id", dueId);
-
-  if (error && error.message.includes("note") && payload.amount !== undefined) {
-    const retry = await supabase
-      .from("membership_dues")
-      .update({ amount: payload.amount })
-      .eq("id", dueId);
-    error = retry.error;
-  }
-
-  if (error) throw new Error(error.message);
-}
-
-export async function bulkUpdatePeriodDuesAmountDb(
-  clubId: number,
-  periodKey: string,
-  amount: number,
-  onlyUnpaid = true
-): Promise<void> {
-  const supabase = getClientOrThrow();
-  let query = supabase
-    .from("membership_dues")
-    .update({ amount: Math.floor(amount) })
-    .eq("club_id", clubId)
-    .eq("period_key", periodKey);
-
-  if (onlyUnpaid) {
-    query = query.eq("is_paid", false);
-  }
-
-  const { error } = await query;
-  if (error) throw new Error(error.message);
-}
-
-export async function addMemberToDuesPeriodDb(
-  clubId: number,
-  periodKey: string,
-  memberId: number,
-  amount: number,
-  note = ""
-): Promise<void> {
-  const supabase = getClientOrThrow();
-  const cleanNote = note.trim();
-  let { error } = await supabase.from("membership_dues").insert({
-    club_id: clubId,
-    period_key: periodKey.trim(),
-    member_id: memberId,
-    amount: Math.floor(amount),
-    is_paid: false,
-    payment_requested: false,
-    note: cleanNote,
-  });
-
-  if (
-    error &&
-    (error.message.includes("note") || error.message.includes("payment_requested"))
-  ) {
-    const retry = await supabase.from("membership_dues").insert({
-      club_id: clubId,
-      period_key: periodKey.trim(),
-      member_id: memberId,
-      amount: Math.floor(amount),
-      is_paid: false,
-    });
-    error = retry.error;
-  }
-
-  if (error) throw new Error(error.message);
-}
-
-export async function removeMembershipDueDb(dueId: number): Promise<void> {
-  const supabase = getClientOrThrow();
-  const { error } = await supabase
-    .from("membership_dues")
-    .delete()
-    .eq("id", dueId);
-  if (error) throw new Error(error.message);
-}
-
-export async function addClubLedgerEntryDb(
-  clubId: number,
-  userId: string | null | undefined,
-  input: CreateLedgerEntryInput
-): Promise<void> {
-  const supabase = getClientOrThrow();
-  const { error } = await supabase.from("club_ledger_entries").insert({
-    club_id: clubId,
-    entry_type: input.entryType,
-    category: input.category.trim() || "기타",
-    title: input.title.trim(),
-    amount: Math.floor(input.amount),
-    occurred_on: input.occurredOn,
-    note: input.note?.trim() || "",
-    created_by: userId ?? null,
-  });
-  if (error) {
-    if (error.message.includes("club_ledger_entries")) {
-      throw new Error(
-        "회비 장부를 사용하려면 202612140001_dues_management_and_ledger.sql 마이그레이션을 적용해 주세요."
-      );
-    }
-    throw new Error(error.message);
-  }
-}
-
-export async function deleteClubLedgerEntryDb(entryId: number): Promise<void> {
-  const supabase = getClientOrThrow();
-  const { error } = await supabase
-    .from("club_ledger_entries")
-    .delete()
-    .eq("id", entryId);
-  if (error) throw new Error(error.message);
 }
