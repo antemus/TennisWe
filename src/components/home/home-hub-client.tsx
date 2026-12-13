@@ -26,6 +26,12 @@ import { useDemo } from "@/components/providers/demo-provider";
 import { GuestApplyForm } from "@/components/session/guest-apply-form";
 import { siteConfig } from "@/config/site";
 import {
+  MAX_OWNED_CLUBS_PER_USER,
+  countOwnedClubs,
+  isClubDirectoryHidden,
+  sortDirectoryClubs,
+} from "@/lib/club-directory";
+import {
   fetchClubGateInfoLive,
   fetchGuestRecruitSessionsLive,
 } from "@/lib/supabase/club-repository";
@@ -346,15 +352,35 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-slate-900">새 클럽 생성</h2>
-                <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
-                  {supabaseConfigured ? "Supabase 실DB 저장" : "브라우저 로컬 저장"}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                    방장 클럽{" "}
+                    {supabaseConfigured
+                      ? countOwnedClubs(liveClubs)
+                      : customClubs.length}
+                    /{MAX_OWNED_CLUBS_PER_USER}개
+                  </span>
+                  <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                    {supabaseConfigured ? "Supabase 실DB 저장" : "브라우저 로컬 저장"}
+                  </span>
+                </div>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
                 {supabaseConfigured
-                  ? "카카오 로그인 계정으로 Supabase 실DB에 클럽을 생성하고 방장으로 입장합니다."
+                  ? "카카오 로그인 계정으로 Supabase 실DB에 클럽을 생성하고 방장으로 입장합니다. (기능 테스트는 강남 랠리방 DEMO를 먼저 이용해 보세요)"
                   : "로컬 데모 환경에서 브라우저 저장소로 새 클럽을 생성합니다."}
               </p>
+              {(supabaseConfigured
+                ? countOwnedClubs(liveClubs)
+                : customClubs.length) >= MAX_OWNED_CLUBS_PER_USER && (
+                <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                  <span>
+                    한 계정당 방장으로 운영 가능한 클럽은 최대 {MAX_OWNED_CLUBS_PER_USER}개입니다.
+                    새 클럽을 만들려면 기존 클럽의 <strong>회비/관리 → 클럽 · 회원</strong> 탭에서 사용하지 않는 클럽을 삭제하거나 방장을 위임해 주세요.
+                  </span>
+                </div>
+              )}
               <div className="mt-3 space-y-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
@@ -482,7 +508,12 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                 )}
                 <button
                   type="submit"
-                  disabled={creating}
+                  disabled={
+                    creating ||
+                    (supabaseConfigured
+                      ? countOwnedClubs(liveClubs)
+                      : customClubs.length) >= MAX_OWNED_CLUBS_PER_USER
+                  }
                   className="w-full rounded-xl bg-teal-700 py-2.5 text-sm font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
                 >
                   {creating ? "클럽 생성 중..." : "클럽 만들고 입장하기"}
@@ -746,7 +777,10 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
         {supabaseConfigured &&
           (() => {
             const q = searchQuery.trim().toLowerCase();
-            const filteredClubs = liveClubs.filter((club) => {
+            const visibleDirectoryClubs = sortDirectoryClubs(
+              liveClubs.filter((club) => !isClubDirectoryHidden(club))
+            );
+            const filteredClubs = visibleDirectoryClubs.filter((club) => {
               if (visibilityFilter === "public" && !club.isPublic) return false;
               if (regionFilter !== "all" && (club.region || "") !== regionFilter) {
                 return false;
@@ -778,7 +812,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   </button>
                 </div>
 
-                {liveClubs.length > 0 && (
+                {visibleDirectoryClubs.length > 0 && (
                   <div className="mt-2.5 space-y-2">
                     <div className="relative">
                       <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -833,10 +867,10 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   </div>
                 )}
 
-                {liveClubs.length === 0 ? (
+                {visibleDirectoryClubs.length === 0 ? (
                   <p className="mt-2 text-xs leading-relaxed text-slate-500">
-                    아직 등록된 클럽이 없습니다. 위{" "}
-                    <strong>새 클럽 / 오픈채팅방 만들기</strong>로 첫 클럽을 만들어 보세요!
+                    현재 홈 목록에 표시 중인 클럽이 없습니다. 위{" "}
+                    <strong>새 클럽 / 오픈채팅방 만들기</strong>로 첫 클럽을 만들거나 초대 코드로 입장해 보세요!
                   </p>
                 ) : filteredClubs.length === 0 ? (
                   <p className="mt-3 rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
@@ -956,6 +990,8 @@ function ClubDirectoryCard({
             : { label: "가입됨", cls: "bg-emerald-100 text-emerald-800" }
         : null;
 
+  const directoryHidden = isClubDirectoryHidden(club);
+
   return (
     <Link
       href={`/c/${club.slug}`}
@@ -979,6 +1015,11 @@ function ClubDirectoryCard({
               비공개
             </span>
           )}
+          {directoryHidden && (
+            <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 ring-1 ring-slate-200">
+              홈 미노출
+            </span>
+          )}
           {memberBadge && (
             <span
               className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${memberBadge.cls}`}
@@ -992,6 +1033,7 @@ function ClubDirectoryCard({
           {typeof club.memberCount === "number" && club.memberCount > 0
             ? ` · 회원 ${club.memberCount}명`
             : ""}
+          {directoryHidden ? " · 모임 등록 시 홈 목록 복귀" : ""}
         </p>
       </div>
       <ArrowRight className="h-4 w-4 shrink-0 text-emerald-700" />

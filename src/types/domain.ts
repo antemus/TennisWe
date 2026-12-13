@@ -33,6 +33,10 @@ export interface Club {
   memberCount?: number;
   myRole?: ClubRole | null;
   myMemberStatus?: "active" | "pending" | "inactive" | null;
+  createdAt?: string;
+  sessionCount?: number;
+  lastSessionAt?: string | null;
+  isDirectoryHidden?: boolean;
   scoringRules: ScoringRules;
 }
 

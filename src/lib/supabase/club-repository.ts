@@ -1,3 +1,7 @@
+import {
+  MAX_OWNED_CLUBS_PER_USER,
+  sortDirectoryClubs,
+} from "@/lib/club-directory";
 import { ntrpToInitialElo } from "@/lib/elo";
 import type {
   CreateSessionInput,
@@ -71,6 +75,10 @@ interface DirectoryClubRow {
   member_count: number;
   my_role: ClubRole | null;
   my_status: "active" | "pending" | "inactive" | null;
+  created_at?: string;
+  session_count?: number;
+  last_session_at?: string | null;
+  is_directory_hidden?: boolean;
 }
 
 export async function fetchClubsLive(): Promise<Club[]> {
@@ -80,7 +88,7 @@ export async function fetchClubsLive(): Promise<Club[]> {
 
   const { data: dirData, error: dirErr } = await supabase.rpc("list_clubs_directory");
   if (!dirErr && Array.isArray(dirData)) {
-    return (dirData as DirectoryClubRow[]).map((row) => ({
+    const mapped: Club[] = (dirData as DirectoryClubRow[]).map((row) => ({
       id: row.id,
       slug: row.slug,
       name: row.name,
@@ -95,8 +103,16 @@ export async function fetchClubsLive(): Promise<Club[]> {
       memberCount: row.member_count ?? 0,
       myRole: row.my_role ?? null,
       myMemberStatus: row.my_status ?? null,
+      createdAt: row.created_at,
+      sessionCount: row.session_count,
+      lastSessionAt: row.last_session_at ?? null,
+      isDirectoryHidden:
+        typeof row.is_directory_hidden === "boolean"
+          ? row.is_directory_hidden
+          : undefined,
       scoringRules: { win: 3, draw: 1, loss: 0 },
     }));
+    return sortDirectoryClubs(mapped);
   }
 
   const { data, error } = await supabase
@@ -391,6 +407,19 @@ export async function createClubLive(
   ownerDepositorName?: string
 ): Promise<Club> {
   const supabase = getClientOrThrow();
+  const { count: ownedCount, error: countErr } = await supabase
+    .from("club_members")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("role", "owner")
+    .eq("status", "active");
+
+  if (!countErr && (ownedCount ?? 0) >= MAX_OWNED_CLUBS_PER_USER) {
+    throw new Error(
+      `한 계정당 방장으로 운영할 수 있는 클럽은 최대 ${MAX_OWNED_CLUBS_PER_USER}개까지입니다. 기존 클럽을 삭제하거나 방장을 위임한 뒤 새로 만들어 주세요.`
+    );
+  }
+
   const baseSlug = slugifyClubName(input.name);
   const uniqueSuffix = Math.random().toString(36).slice(2, 6);
   const slug = `${baseSlug}-${uniqueSuffix}`;
@@ -449,6 +478,28 @@ export async function createClubLive(
   }
 
   return mapDbClub(clubData as DbClubRow);
+}
+
+export async function deleteClubLive(clubId: number): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error: rpcErr } = await supabase.rpc("delete_club_as_owner", {
+    p_club_id: clubId,
+  });
+  if (!rpcErr) return;
+
+  if (!isMissingSchemaError(rpcErr, "delete_club_as_owner")) {
+    throw new Error(rpcErr.message);
+  }
+
+  const { error: delErr } = await supabase
+    .from("clubs")
+    .delete()
+    .eq("id", clubId);
+  if (delErr) {
+    throw new Error(
+      `클럽 삭제 오류(${delErr.message}). Supabase SQL Editor에서 202612140003_club_lifecycle_management.sql을 실행해 주세요.`
+    );
+  }
 }
 
 export async function joinClubLive(

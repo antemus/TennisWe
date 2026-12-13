@@ -22,6 +22,7 @@ import {
   getDemoClubSnapshot,
   migrateLegacyDemoSnapshot,
 } from "@/lib/demo-data";
+import { MAX_OWNED_CLUBS_PER_USER } from "@/lib/club-directory";
 import {
   addManualMatchInSnapshot,
   canManageSessionBracket,
@@ -79,6 +80,7 @@ import {
   createMembershipDuesPeriodDb,
   createSessionDb,
   deleteClubLedgerEntryDb,
+  deleteClubLive,
   deleteMatchDb,
   fetchClubGateInfoLive,
   fetchClubSnapshotLive,
@@ -189,6 +191,7 @@ interface DemoContextValue {
   getEffectiveRole: (slug: string) => DemoRole;
   createClub: (input: CreateClubInput) => Promise<{ club: Club; mode: "live" | "demo" }>;
   createDemoClub: (input: CreateClubInput) => Club;
+  deleteClub: (slug: string) => Promise<void>;
   joinClub: (slug: string, profile: JoinClubProfileInput) => Promise<ClubMember>;
   updateClubSettings: (slug: string, input: UpdateClubSettingsInput) => Promise<void>;
   updateMemberProfile: (
@@ -602,6 +605,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const createDemoClub = useCallback(
     (input: CreateClubInput): Club => {
+      if (customClubs.length >= MAX_OWNED_CLUBS_PER_USER) {
+        throw new Error(
+          `방장으로 생성할 수 있는 클럽은 최대 ${MAX_OWNED_CLUBS_PER_USER}개까지입니다. 기존 클럽을 삭제한 뒤 새로 만들어 주세요.`
+        );
+      }
       const baseSlug = slugifyClubName(input.name);
       const exists =
         baseSlug === "gangnam-rally" || customClubs.some((c) => c.slug === baseSlug);
@@ -666,6 +674,61 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       return { club, mode: "demo" };
     },
     [isLiveAuth, user, authDisplayName, refreshLiveClubs, refreshClub, createDemoClub]
+  );
+
+  const deleteClub = useCallback(
+    async (slug: string) => {
+      if (slug === "gangnam-rally") {
+        throw new Error("기본 데모 클럽(강남 랠리방)은 삭제할 수 없습니다.");
+      }
+      const current = requireSnapshot(slug);
+
+      if (getClubMode(slug) === "live") {
+        const myMember = liveMyMembers[slug];
+        if (!myMember || myMember.role !== "owner" || myMember.status !== "active") {
+          throw new Error("방장만 클럽을 삭제할 수 있습니다.");
+        }
+        await deleteClubLive(current.club.id);
+        setLiveSnapshots((prev) => {
+          const next = { ...prev };
+          delete next[slug];
+          return next;
+        });
+        setLiveGateInfos((prev) => {
+          const next = { ...prev };
+          delete next[slug];
+          return next;
+        });
+        setLiveMyMembers((prev) => {
+          const next = { ...prev };
+          delete next[slug];
+          return next;
+        });
+        loadedSlugsRef.current.delete(slug);
+        await refreshLiveClubs();
+        return;
+      }
+
+      const nextClubs = customClubs.filter((c) => c.slug !== slug);
+      setCustomClubs(nextClubs);
+      try {
+        window.localStorage.setItem(CUSTOM_CLUBS_KEY, JSON.stringify(nextClubs));
+      } catch {
+        // Ignore storage failures.
+      }
+      const nextSnapshots = { ...snapshots };
+      delete nextSnapshots[slug];
+      persistSnapshots(nextSnapshots);
+    },
+    [
+      requireSnapshot,
+      getClubMode,
+      liveMyMembers,
+      refreshLiveClubs,
+      customClubs,
+      snapshots,
+      persistSnapshots,
+    ]
   );
 
   const joinClub = useCallback(
@@ -1844,6 +1907,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       getEffectiveRole,
       createClub,
       createDemoClub,
+      deleteClub,
       joinClub,
       updateClubSettings,
       updateMemberProfile,
@@ -1898,6 +1962,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       getEffectiveRole,
       createClub,
       createDemoClub,
+      deleteClub,
       joinClub,
       updateClubSettings,
       updateMemberProfile,

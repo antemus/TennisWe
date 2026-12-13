@@ -1,6 +1,7 @@
 "use client";
 
-import { Pencil, Settings, UserCheck } from "lucide-react";
+import { AlertTriangle, Pencil, Settings, Trash2, UserCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
 import { formatMemberDisplayName } from "@/lib/privacy";
@@ -31,8 +32,10 @@ export function ClubMembersTab({
   myMember,
   showRealNames,
 }: ClubMembersTabProps) {
+  const router = useRouter();
   const {
     updateClubSettings,
+    deleteClub,
     updateMemberProfile,
     reviewMemberJoin,
     setMemberRole,
@@ -58,6 +61,10 @@ export function ClubMembersTab({
   const [editMemberGender, setEditMemberGender] = useState<Gender>("M");
   const [editMemberNtrp, setEditMemberNtrp] = useState(3.0);
   const [savingMemberEdit, setSavingMemberEdit] = useState(false);
+  const [showDeleteBox, setShowDeleteBox] = useState(false);
+  const [deleteConfirmName, setDeleteConfirmName] = useState("");
+  const [deletingClub, setDeletingClub] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const { club, members } = snapshot;
   const activeMembers = members.filter((m) => m.status === "active");
@@ -113,6 +120,21 @@ export function ClubMembersTab({
       );
     } finally {
       setSavingClubSettings(false);
+    }
+  }
+
+  async function handleDeleteClub() {
+    if (deleteConfirmName.trim() !== club.name.trim()) return;
+    setDeletingClub(true);
+    setDeleteError(null);
+    try {
+      await deleteClub(slug);
+      router.push("/");
+    } catch (err) {
+      setDeleteError(
+        getErrorMessage(err, "클럽 삭제 중 오류가 발생했습니다.")
+      );
+      setDeletingClub(false);
     }
   }
 
@@ -705,6 +727,81 @@ export function ClubMembersTab({
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {/* Owner-Only Club Deletion Zone */}
+      {isOwner && slug !== "gangnam-rally" && (
+        <section className="rounded-2xl border border-rose-200 bg-rose-50/40 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-1.5 text-sm font-bold text-rose-900">
+                <AlertTriangle className="h-4 w-4 text-rose-600" />
+                클럽 폐쇄 · 삭제
+              </h2>
+              <p className="mt-0.5 text-[11px] text-rose-700">
+                방장만 클럽을 삭제할 수 있으며 삭제 후 데이터는 복구할 수 없습니다.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowDeleteBox((prev) => !prev);
+                setDeleteConfirmName("");
+                setDeleteError(null);
+              }}
+              className="shrink-0 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+            >
+              {showDeleteBox ? "접기" : "클럽 삭제..."}
+            </button>
+          </div>
+
+          {showDeleteBox && (
+            <div className="mt-3 space-y-2.5 rounded-xl border border-rose-200 bg-white p-3 text-xs">
+              <p className="leading-relaxed text-slate-700">
+                이 클럽의 모든 모임 일정, 대진표, 정산·회비 장부, 회원 기록이 영구 삭제됩니다.
+                계속하려면 클럽 이름{" "}
+                <strong className="text-rose-700">{club.name}</strong> 을 아래에 똑같이 입력해 주세요.
+              </p>
+              <input
+                aria-label="삭제 확인용 클럽 이름"
+                type="text"
+                value={deleteConfirmName}
+                onChange={(e) => setDeleteConfirmName(e.target.value)}
+                placeholder={club.name}
+                className="w-full rounded-xl border border-rose-200 px-3 py-2 text-xs outline-none focus:border-rose-500"
+              />
+              {deleteError && (
+                <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700">
+                  {deleteError}
+                </p>
+              )}
+              <div className="flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDeleteBox(false);
+                    setDeleteConfirmName("");
+                    setDeleteError(null);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    deletingClub || deleteConfirmName.trim() !== club.name.trim()
+                  }
+                  onClick={() => void handleDeleteClub()}
+                  className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{deletingClub ? "삭제 중..." : "클럽 영구 삭제"}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
     </div>
