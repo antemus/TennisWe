@@ -22,7 +22,7 @@ describe("kakao-template", () => {
     expect(text).toContain("금요 야간 번개");
     expect(text).toContain("참석 확정 (8/8명 · 정원 마감)");
     expect(text).toContain("대기 명단 (2명)");
-    expect(text).toContain("대기 1. 한승호");
+    expect(text).toContain("대기 1. 백핸드호");
     expect(text).toContain("https://tenniswe.app/c/gangnam-rally/sessions/1");
   });
 
@@ -41,7 +41,7 @@ describe("kakao-template", () => {
     expect(text).toContain("카카오뱅크 3333-01-9284712");
     expect(text).toContain("입금 완료: 6/8명");
     expect(text).toContain("미입금 안내 (2명)");
-    expect(text).toContain("최우진: 11,000원");
+    expect(text).toContain("발리마스터: 11,000원");
     expect(text).toContain("이준호(게스트): 15,000원");
   });
 
@@ -57,7 +57,7 @@ describe("kakao-template", () => {
 
     expect(text).toContain("[강남 랠리방]");
     expect(text).toContain("[ROUND 1]");
-    expect(text).toContain("1번 코트: 박준영·이서연 vs 김민수·윤지혜 [6:4]");
+    expect(text).toContain("1번 코트: 랠리킹·포핸드퀸 vs 서브장인·네트요정 [6:4]");
     expect(text).toContain("https://tenniswe.app/c/gangnam-rally/bracket");
   });
 

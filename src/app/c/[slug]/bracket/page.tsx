@@ -443,27 +443,32 @@ export default function BracketPage() {
                               </span>
                             )}
                           </div>
-                          {teamA.map((player) => (
-                            <p
-                              key={player.participantId}
-                              className="truncate text-xs font-bold text-slate-900"
-                            >
-                              {canViewThisSession
-                                ? formatMemberDisplayName(
-                                    player.displayName,
-                                    player.memberId != null
-                                      ? memberMap.get(player.memberId)?.depositorName
-                                      : null,
-                                    showRealNames
-                                  )
-                                : maskDisplayName(player.displayName)}{" "}
-                              {canViewThisSession && (
-                                <span className="font-normal text-slate-500">
-                                  ({formatNtrp(player.ntrp)})
-                                </span>
-                              )}
-                            </p>
-                          ))}
+                          {teamA.map((player) => {
+                            const resolvedMemberId =
+                              player.memberId ??
+                              participantMap.get(player.participantId)?.memberId;
+                            return (
+                              <p
+                                key={player.participantId}
+                                className="truncate text-xs font-bold text-slate-900"
+                              >
+                                {canViewThisSession
+                                  ? formatMemberDisplayName(
+                                      player.displayName,
+                                      resolvedMemberId != null
+                                        ? memberMap.get(resolvedMemberId)?.depositorName
+                                        : null,
+                                      showRealNames
+                                    )
+                                  : maskDisplayName(player.displayName)}{" "}
+                                {canViewThisSession && (
+                                  <span className="font-normal text-slate-500">
+                                    ({formatNtrp(player.ntrp)})
+                                  </span>
+                                )}
+                              </p>
+                            );
+                          })}
                         </div>
 
                         {/* Score */}
@@ -498,27 +503,32 @@ export default function BracketPage() {
                             )}
                             <p className="text-[10px] font-bold text-slate-600">TEAM B</p>
                           </div>
-                          {teamB.map((player) => (
-                            <p
-                              key={player.participantId}
-                              className="truncate text-xs font-bold text-slate-900"
-                            >
-                              {canViewThisSession && (
-                                <span className="font-normal text-slate-500">
-                                  ({formatNtrp(player.ntrp)})
-                                </span>
-                              )}{" "}
-                              {canViewThisSession
-                                ? formatMemberDisplayName(
-                                    player.displayName,
-                                    player.memberId != null
-                                      ? memberMap.get(player.memberId)?.depositorName
-                                      : null,
-                                    showRealNames
-                                  )
-                                : maskDisplayName(player.displayName)}
-                            </p>
-                          ))}
+                          {teamB.map((player) => {
+                            const resolvedMemberId =
+                              player.memberId ??
+                              participantMap.get(player.participantId)?.memberId;
+                            return (
+                              <p
+                                key={player.participantId}
+                                className="truncate text-xs font-bold text-slate-900"
+                              >
+                                {canViewThisSession && (
+                                  <span className="font-normal text-slate-500">
+                                    ({formatNtrp(player.ntrp)})
+                                  </span>
+                                )}{" "}
+                                {canViewThisSession
+                                  ? formatMemberDisplayName(
+                                      player.displayName,
+                                      resolvedMemberId != null
+                                        ? memberMap.get(resolvedMemberId)?.depositorName
+                                        : null,
+                                      showRealNames
+                                    )
+                                  : maskDisplayName(player.displayName)}
+                              </p>
+                            );
+                          })}
                         </div>
                       </div>
 

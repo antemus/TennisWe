@@ -33,7 +33,7 @@ describe("elo engine", () => {
 
   it("updates member ELO and W/D/L on score save and rolls back cleanly on edit", () => {
     const initial = loadFixture();
-    // Match 5 in Session 1 is scheduled: Team A = 박준영(#1), 정하은(#8) vs Team B = 김민수(#2), 이서연(#3)
+    // Match 5 in Session 1 is scheduled: Team A = 랠리킹(#1), 테린이은(#8) vs Team B = 서브장인(#2), 포핸드퀸(#3)
     const p1Before = initial.members.find((m) => m.id === 1)!;
     const p2Before = initial.members.find((m) => m.id === 2)!;
 
@@ -66,14 +66,14 @@ describe("elo engine", () => {
     const profile = computeMemberProfileStats(initial, 1);
 
     expect(profile).not.toBeNull();
-    expect(profile?.member.nickname).toBe("박준영");
+    expect(profile?.member.nickname).toBe("랠리킹");
     expect(profile?.recentMatches.length).toBeGreaterThanOrEqual(2);
-    expect(profile?.bestPartners[0].displayName).toBe("이서연");
+    expect(profile?.bestPartners[0].displayName).toBe("포핸드퀸");
     expect(profile?.bestPartners[0].winRate).toBe(100);
 
     const standings = computeSessionStandings(initial, 3);
     expect(standings.length).toBeGreaterThan(0);
-    expect(standings[0].displayName).toBe("박준영");
+    expect(standings[0].displayName).toBe("랠리킹");
     expect(standings[0].wins).toBe(2);
   });
 });

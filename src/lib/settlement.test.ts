@@ -106,14 +106,14 @@ describe("settlement engine", () => {
     const items = initial.settlementItems.filter((i) => i.settlementId === 1);
 
     const rawText = [
-      "12/13 15:10 최우진 11,000원 입금",
+      "12/13 15:10 발리마스터 11,000원 입금",
       "12/13 15:14 이준호 15000",
       "12/13 15:15 무관한입금 5,000원",
     ].join("\n");
 
     const matches = matchBankDepositsFromText(rawText, items);
     expect(matches).toHaveLength(2);
-    expect(matches[0].displayName).toBe("최우진");
+    expect(matches[0].displayName).toBe("발리마스터");
     expect(matches[0].amountMatched).toBe(true);
     expect(matches[1].displayName).toBe("이준호(게스트)");
     expect(matches[1].amountMatched).toBe(true);

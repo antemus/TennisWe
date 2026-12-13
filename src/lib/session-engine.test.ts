@@ -99,7 +99,7 @@ describe("session-engine", () => {
 
   it("confirms join when capacity remains and prevents joining closed sessions or duplicating", () => {
     const initial = loadFixture();
-    // Session 2 has 9 confirmed / 12 capacity; member 10 (오수빈) is not joined yet
+    // Session 2 has 9 confirmed / 12 capacity; member 10 (드롭샷빈) is not joined yet
     const first = joinSessionInSnapshot(initial, 2, 10);
     expect(first.outcome).toBe("confirmed");
     expect(first.participant.status).toBe("confirmed");
@@ -113,8 +113,8 @@ describe("session-engine", () => {
 
   it("places joiners onto waitlist when full and auto-promotes #1 when confirmed cancels", () => {
     const initial = loadFixture();
-    // Session 1 has 8 confirmed / 8 capacity and 2 waitlisted (109: 한승호 #1, 110: 오수빈 #2)
-    // Cancel confirmed participant 101 (박준영)
+    // Session 1 has 8 confirmed / 8 capacity and 2 waitlisted (109: 백핸드호 #1, 110: 드롭샷빈 #2)
+    // Cancel confirmed participant 101 (랠리킹)
     const { snapshot: afterCancel, canceled, promoted } = cancelParticipationInSnapshot(
       initial,
       1,
@@ -123,17 +123,17 @@ describe("session-engine", () => {
 
     expect(canceled.status).toBe("canceled");
     expect(promoted?.id).toBe(109);
-    expect(promoted?.displayName).toBe("한승호");
+    expect(promoted?.displayName).toBe("백핸드호");
     expect(promoted?.status).toBe("confirmed");
 
     const remainingWaitlist = afterCancel.participants.filter(
       (p) => p.sessionId === 1 && p.status === "waitlisted"
     );
     expect(remainingWaitlist).toHaveLength(1);
-    expect(remainingWaitlist[0].displayName).toBe("오수빈");
+    expect(remainingWaitlist[0].displayName).toBe("드롭샷빈");
     expect(remainingWaitlist[0].waitlistOrder).toBe(1);
 
-    // Re-joining Session 1 now that it is full again (8 confirmed) puts 박준영 at waitlist #2
+    // Re-joining Session 1 now that it is full again (8 confirmed) puts 랠리킹 at waitlist #2
     const rejoin = joinSessionInSnapshot(afterCancel, 1, 1);
     expect(rejoin.outcome).toBe("waitlisted");
     expect(rejoin.participant.waitlistOrder).toBe(2);
@@ -148,7 +148,7 @@ describe("session-engine", () => {
       (p) => p.sessionId === 1 && p.status === "waitlisted"
     );
     expect(remaining).toHaveLength(1);
-    expect(remaining[0].displayName).toBe("오수빈");
+    expect(remaining[0].displayName).toBe("드롭샷빈");
     expect(remaining[0].waitlistOrder).toBe(1);
   });
 

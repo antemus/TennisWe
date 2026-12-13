@@ -33,7 +33,8 @@ const demoMembers: ClubMember[] = [
   {
     id: 1,
     clubId: 1,
-    nickname: "박준영",
+    nickname: "랠리킹",
+    depositorName: "박준영",
     role: "owner",
     gender: "M",
     ntrp: 4.0,
@@ -49,7 +50,8 @@ const demoMembers: ClubMember[] = [
   {
     id: 2,
     clubId: 1,
-    nickname: "김민수",
+    nickname: "서브장인",
+    depositorName: "김민수",
     role: "admin",
     gender: "M",
     ntrp: 3.5,
@@ -65,7 +67,8 @@ const demoMembers: ClubMember[] = [
   {
     id: 3,
     clubId: 1,
-    nickname: "이서연",
+    nickname: "포핸드퀸",
+    depositorName: "이서연",
     role: "admin",
     gender: "F",
     ntrp: 3.0,
@@ -81,7 +84,8 @@ const demoMembers: ClubMember[] = [
   {
     id: 4,
     clubId: 1,
-    nickname: "송태양",
+    nickname: "스매시썬",
+    depositorName: "송태양",
     role: "member",
     gender: "M",
     ntrp: 3.5,
@@ -97,7 +101,8 @@ const demoMembers: ClubMember[] = [
   {
     id: 5,
     clubId: 1,
-    nickname: "최우진",
+    nickname: "발리마스터",
+    depositorName: "최우진",
     role: "member",
     gender: "M",
     ntrp: 3.5,
@@ -113,7 +118,8 @@ const demoMembers: ClubMember[] = [
   {
     id: 6,
     clubId: 1,
-    nickname: "강도현",
+    nickname: "슬라이스강",
+    depositorName: "강도현",
     role: "member",
     gender: "M",
     ntrp: 3.0,
@@ -129,7 +135,8 @@ const demoMembers: ClubMember[] = [
   {
     id: 7,
     clubId: 1,
-    nickname: "윤지혜",
+    nickname: "네트요정",
+    depositorName: "윤지혜",
     role: "member",
     gender: "F",
     ntrp: 3.0,
@@ -145,7 +152,8 @@ const demoMembers: ClubMember[] = [
   {
     id: 8,
     clubId: 1,
-    nickname: "정하은",
+    nickname: "테린이은",
+    depositorName: "정하은",
     role: "member",
     gender: "F",
     ntrp: 2.5,
@@ -161,7 +169,8 @@ const demoMembers: ClubMember[] = [
   {
     id: 9,
     clubId: 1,
-    nickname: "한승호",
+    nickname: "백핸드호",
+    depositorName: "한승호",
     role: "member",
     gender: "M",
     ntrp: 2.5,
@@ -177,7 +186,8 @@ const demoMembers: ClubMember[] = [
   {
     id: 10,
     clubId: 1,
-    nickname: "오수빈",
+    nickname: "드롭샷빈",
+    depositorName: "오수빈",
     role: "member",
     gender: "F",
     ntrp: 2.0,
@@ -257,36 +267,36 @@ const demoSessions: TennisSession[] = [
 
 const demoParticipants: SessionParticipant[] = [
   // Session 1: 8 confirmed + 2 waitlisted
-  { id: 101, sessionId: 1, memberId: 1, displayName: "박준영", gender: "M", ntrp: 4.0, status: "confirmed", isGuest: false },
-  { id: 102, sessionId: 1, memberId: 2, displayName: "김민수", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
-  { id: 103, sessionId: 1, memberId: 3, displayName: "이서연", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
-  { id: 104, sessionId: 1, memberId: 4, displayName: "송태양", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
-  { id: 105, sessionId: 1, memberId: 5, displayName: "최우진", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
-  { id: 106, sessionId: 1, memberId: 7, displayName: "윤지혜", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
-  { id: 107, sessionId: 1, memberId: 8, displayName: "정하은", gender: "F", ntrp: 2.5, status: "confirmed", isGuest: false },
-  { id: 108, sessionId: 1, memberId: 6, displayName: "강도현", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: false },
-  { id: 109, sessionId: 1, memberId: 9, displayName: "한승호", gender: "M", ntrp: 2.5, status: "waitlisted", waitlistOrder: 1, isGuest: false },
-  { id: 110, sessionId: 1, memberId: 10, displayName: "오수빈", gender: "F", ntrp: 2.0, status: "waitlisted", waitlistOrder: 2, isGuest: false },
+  { id: 101, sessionId: 1, memberId: 1, displayName: "랠리킹", gender: "M", ntrp: 4.0, status: "confirmed", isGuest: false },
+  { id: 102, sessionId: 1, memberId: 2, displayName: "서브장인", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 103, sessionId: 1, memberId: 3, displayName: "포핸드퀸", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 104, sessionId: 1, memberId: 4, displayName: "스매시썬", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 105, sessionId: 1, memberId: 5, displayName: "발리마스터", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 106, sessionId: 1, memberId: 7, displayName: "네트요정", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 107, sessionId: 1, memberId: 8, displayName: "테린이은", gender: "F", ntrp: 2.5, status: "confirmed", isGuest: false },
+  { id: 108, sessionId: 1, memberId: 6, displayName: "슬라이스강", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 109, sessionId: 1, memberId: 9, displayName: "백핸드호", gender: "M", ntrp: 2.5, status: "waitlisted", waitlistOrder: 1, isGuest: false },
+  { id: 110, sessionId: 1, memberId: 10, displayName: "드롭샷빈", gender: "F", ntrp: 2.0, status: "waitlisted", waitlistOrder: 2, isGuest: false },
 
   // Session 2: 9 confirmed / 12 capacity
-  { id: 201, sessionId: 2, memberId: 1, displayName: "박준영", gender: "M", ntrp: 4.0, status: "confirmed", isGuest: false },
-  { id: 202, sessionId: 2, memberId: 2, displayName: "김민수", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
-  { id: 203, sessionId: 2, memberId: 3, displayName: "이서연", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
-  { id: 204, sessionId: 2, memberId: 4, displayName: "송태양", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
-  { id: 205, sessionId: 2, memberId: 5, displayName: "최우진", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
-  { id: 206, sessionId: 2, memberId: 6, displayName: "강도현", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: false },
-  { id: 207, sessionId: 2, memberId: 7, displayName: "윤지혜", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
-  { id: 208, sessionId: 2, memberId: 8, displayName: "정하은", gender: "F", ntrp: 2.5, status: "confirmed", isGuest: false },
-  { id: 209, sessionId: 2, memberId: 9, displayName: "한승호", gender: "M", ntrp: 2.5, status: "confirmed", isGuest: false },
+  { id: 201, sessionId: 2, memberId: 1, displayName: "랠리킹", gender: "M", ntrp: 4.0, status: "confirmed", isGuest: false },
+  { id: 202, sessionId: 2, memberId: 2, displayName: "서브장인", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 203, sessionId: 2, memberId: 3, displayName: "포핸드퀸", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 204, sessionId: 2, memberId: 4, displayName: "스매시썬", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 205, sessionId: 2, memberId: 5, displayName: "발리마스터", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 206, sessionId: 2, memberId: 6, displayName: "슬라이스강", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 207, sessionId: 2, memberId: 7, displayName: "네트요정", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 208, sessionId: 2, memberId: 8, displayName: "테린이은", gender: "F", ntrp: 2.5, status: "confirmed", isGuest: false },
+  { id: 209, sessionId: 2, memberId: 9, displayName: "백핸드호", gender: "M", ntrp: 2.5, status: "confirmed", isGuest: false },
 
   // Session 3 (Completed): 8 confirmed (7 members + 1 approved guest)
-  { id: 301, sessionId: 3, memberId: 1, displayName: "박준영", gender: "M", ntrp: 4.0, status: "confirmed", isGuest: false },
-  { id: 302, sessionId: 3, memberId: 2, displayName: "김민수", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
-  { id: 303, sessionId: 3, memberId: 3, displayName: "이서연", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
-  { id: 304, sessionId: 3, memberId: 4, displayName: "송태양", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
-  { id: 305, sessionId: 3, memberId: 5, displayName: "최우진", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
-  { id: 306, sessionId: 3, memberId: 6, displayName: "강도현", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: false },
-  { id: 307, sessionId: 3, memberId: 7, displayName: "윤지혜", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 301, sessionId: 3, memberId: 1, displayName: "랠리킹", gender: "M", ntrp: 4.0, status: "confirmed", isGuest: false },
+  { id: 302, sessionId: 3, memberId: 2, displayName: "서브장인", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 303, sessionId: 3, memberId: 3, displayName: "포핸드퀸", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 304, sessionId: 3, memberId: 4, displayName: "스매시썬", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 305, sessionId: 3, memberId: 5, displayName: "발리마스터", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 306, sessionId: 3, memberId: 6, displayName: "슬라이스강", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 307, sessionId: 3, memberId: 7, displayName: "네트요정", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
   { id: 308, sessionId: 3, guestRequestId: 901, displayName: "이준호(게스트)", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: true },
 ];
 
@@ -331,10 +341,10 @@ const demoMatches: Match[] = [
     teamBScore: 4,
     status: "completed",
     players: [
-      { participantId: 301, displayName: "박준영", ntrp: 4.0, team: "A", slot: 1 },
-      { participantId: 303, displayName: "이서연", ntrp: 3.0, team: "A", slot: 2 },
-      { participantId: 302, displayName: "김민수", ntrp: 3.5, team: "B", slot: 1 },
-      { participantId: 307, displayName: "윤지혜", ntrp: 3.0, team: "B", slot: 2 },
+      { participantId: 301, memberId: 1, displayName: "랠리킹", ntrp: 4.0, team: "A", slot: 1 },
+      { participantId: 303, memberId: 3, displayName: "포핸드퀸", ntrp: 3.0, team: "A", slot: 2 },
+      { participantId: 302, memberId: 2, displayName: "서브장인", ntrp: 3.5, team: "B", slot: 1 },
+      { participantId: 307, memberId: 7, displayName: "네트요정", ntrp: 3.0, team: "B", slot: 2 },
     ],
   },
   {
@@ -347,10 +357,10 @@ const demoMatches: Match[] = [
     teamBScore: 5,
     status: "completed",
     players: [
-      { participantId: 304, displayName: "송태양", ntrp: 3.5, team: "A", slot: 1 },
-      { participantId: 306, displayName: "강도현", ntrp: 3.0, team: "A", slot: 2 },
-      { participantId: 305, displayName: "최우진", ntrp: 3.5, team: "B", slot: 1 },
-      { participantId: 308, displayName: "이준호(게스트)", ntrp: 3.0, team: "B", slot: 2 },
+      { participantId: 304, memberId: 4, displayName: "스매시썬", ntrp: 3.5, team: "A", slot: 1 },
+      { participantId: 306, memberId: 6, displayName: "슬라이스강", ntrp: 3.0, team: "A", slot: 2 },
+      { participantId: 305, memberId: 5, displayName: "발리마스터", ntrp: 3.5, team: "B", slot: 1 },
+      { participantId: 308, memberId: null, displayName: "이준호(게스트)", ntrp: 3.0, team: "B", slot: 2 },
     ],
   },
   {
@@ -363,10 +373,10 @@ const demoMatches: Match[] = [
     teamBScore: 3,
     status: "completed",
     players: [
-      { participantId: 301, displayName: "박준영", ntrp: 4.0, team: "A", slot: 1 },
-      { participantId: 308, displayName: "이준호(게스트)", ntrp: 3.0, team: "A", slot: 2 },
-      { participantId: 304, displayName: "송태양", ntrp: 3.5, team: "B", slot: 1 },
-      { participantId: 307, displayName: "윤지혜", ntrp: 3.0, team: "B", slot: 2 },
+      { participantId: 301, memberId: 1, displayName: "랠리킹", ntrp: 4.0, team: "A", slot: 1 },
+      { participantId: 308, memberId: null, displayName: "이준호(게스트)", ntrp: 3.0, team: "A", slot: 2 },
+      { participantId: 304, memberId: 4, displayName: "스매시썬", ntrp: 3.5, team: "B", slot: 1 },
+      { participantId: 307, memberId: 7, displayName: "네트요정", ntrp: 3.0, team: "B", slot: 2 },
     ],
   },
   {
@@ -379,10 +389,10 @@ const demoMatches: Match[] = [
     teamBScore: 6,
     status: "completed",
     players: [
-      { participantId: 302, displayName: "김민수", ntrp: 3.5, team: "A", slot: 1 },
-      { participantId: 306, displayName: "강도현", ntrp: 3.0, team: "A", slot: 2 },
-      { participantId: 305, displayName: "최우진", ntrp: 3.5, team: "B", slot: 1 },
-      { participantId: 303, displayName: "이서연", ntrp: 3.0, team: "B", slot: 2 },
+      { participantId: 302, memberId: 2, displayName: "서브장인", ntrp: 3.5, team: "A", slot: 1 },
+      { participantId: 306, memberId: 6, displayName: "슬라이스강", ntrp: 3.0, team: "A", slot: 2 },
+      { participantId: 305, memberId: 5, displayName: "발리마스터", ntrp: 3.5, team: "B", slot: 1 },
+      { participantId: 303, memberId: 3, displayName: "포핸드퀸", ntrp: 3.0, team: "B", slot: 2 },
     ],
   },
   // Session 1 (Pre-generated KDK Preview)
@@ -396,10 +406,10 @@ const demoMatches: Match[] = [
     teamBScore: null,
     status: "scheduled",
     players: [
-      { participantId: 101, displayName: "박준영", ntrp: 4.0, team: "A", slot: 1 },
-      { participantId: 107, displayName: "정하은", ntrp: 2.5, team: "A", slot: 2 },
-      { participantId: 102, displayName: "김민수", ntrp: 3.5, team: "B", slot: 1 },
-      { participantId: 103, displayName: "이서연", ntrp: 3.0, team: "B", slot: 2 },
+      { participantId: 101, memberId: 1, displayName: "랠리킹", ntrp: 4.0, team: "A", slot: 1 },
+      { participantId: 107, memberId: 8, displayName: "테린이은", ntrp: 2.5, team: "A", slot: 2 },
+      { participantId: 102, memberId: 2, displayName: "서브장인", ntrp: 3.5, team: "B", slot: 1 },
+      { participantId: 103, memberId: 3, displayName: "포핸드퀸", ntrp: 3.0, team: "B", slot: 2 },
     ],
   },
   {
@@ -412,10 +422,10 @@ const demoMatches: Match[] = [
     teamBScore: null,
     status: "scheduled",
     players: [
-      { participantId: 104, displayName: "송태양", ntrp: 3.5, team: "A", slot: 1 },
-      { participantId: 108, displayName: "강도현", ntrp: 3.0, team: "A", slot: 2 },
-      { participantId: 105, displayName: "최우진", ntrp: 3.5, team: "B", slot: 1 },
-      { participantId: 106, displayName: "윤지혜", ntrp: 3.0, team: "B", slot: 2 },
+      { participantId: 104, memberId: 4, displayName: "스매시썬", ntrp: 3.5, team: "A", slot: 1 },
+      { participantId: 108, memberId: 6, displayName: "슬라이스강", ntrp: 3.0, team: "A", slot: 2 },
+      { participantId: 105, memberId: 5, displayName: "발리마스터", ntrp: 3.5, team: "B", slot: 1 },
+      { participantId: 106, memberId: 7, displayName: "네트요정", ntrp: 3.0, team: "B", slot: 2 },
     ],
   },
 ];
@@ -438,13 +448,13 @@ const demoSettlements: Settlement[] = [
 ];
 
 const demoSettlementItems: SettlementItem[] = [
-  { id: 1, settlementId: 1, participantId: 301, displayName: "박준영", weight: 1, amount: 11000, isPaid: true },
-  { id: 2, settlementId: 1, participantId: 302, displayName: "김민수", weight: 1, amount: 11000, isPaid: true },
-  { id: 3, settlementId: 1, participantId: 303, displayName: "이서연", weight: 1, amount: 11000, isPaid: true },
-  { id: 4, settlementId: 1, participantId: 304, displayName: "송태양", weight: 1, amount: 11000, isPaid: true },
-  { id: 5, settlementId: 1, participantId: 305, displayName: "최우진", weight: 1, amount: 11000, isPaid: false },
-  { id: 6, settlementId: 1, participantId: 306, displayName: "강도현", weight: 1, amount: 11000, isPaid: true },
-  { id: 7, settlementId: 1, participantId: 307, displayName: "윤지혜", weight: 1, amount: 11000, isPaid: true },
+  { id: 1, settlementId: 1, participantId: 301, displayName: "랠리킹", weight: 1, amount: 11000, isPaid: true },
+  { id: 2, settlementId: 1, participantId: 302, displayName: "서브장인", weight: 1, amount: 11000, isPaid: true },
+  { id: 3, settlementId: 1, participantId: 303, displayName: "포핸드퀸", weight: 1, amount: 11000, isPaid: true },
+  { id: 4, settlementId: 1, participantId: 304, displayName: "스매시썬", weight: 1, amount: 11000, isPaid: true },
+  { id: 5, settlementId: 1, participantId: 305, displayName: "발리마스터", weight: 1, amount: 11000, isPaid: false },
+  { id: 6, settlementId: 1, participantId: 306, displayName: "슬라이스강", weight: 1, amount: 11000, isPaid: true },
+  { id: 7, settlementId: 1, participantId: 307, displayName: "네트요정", weight: 1, amount: 11000, isPaid: true },
   { id: 8, settlementId: 1, participantId: 308, displayName: "이준호(게스트)", weight: 1, amount: 15000, isPaid: false },
 ];
 
