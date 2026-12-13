@@ -200,6 +200,26 @@ async function fetchClubMemberRows(
   return [];
 }
 
+async function fetchClubGuestRequestRows(
+  supabase: BrowserSupabaseClient,
+  clubId: number
+): Promise<DbGuestRequestRow[]> {
+  const { data: rpcRows, error: rpcErr } = await supabase.rpc(
+    "list_club_guest_requests",
+    { p_club_id: clubId }
+  );
+  if (!rpcErr && Array.isArray(rpcRows)) {
+    return rpcRows as DbGuestRequestRow[];
+  }
+
+  const { data } = await supabase
+    .from("guest_requests")
+    .select("*")
+    .eq("club_id", clubId)
+    .order("created_at", { ascending: false });
+  return (data ?? []) as DbGuestRequestRow[];
+}
+
 export async function fetchClubSnapshotLive(
   slug: string,
   currentUserId?: string | null
@@ -223,7 +243,7 @@ export async function fetchClubSnapshotLive(
     // Ignore if 202612130011_auto_session_status.sql is not yet applied
   }
 
-  const [memberRows, sessionsRes, duesRes, settlementsRes, guestRes, ledgerRes] =
+  const [memberRows, sessionsRes, duesRes, settlementsRes, guestRows, ledgerRes] =
     await Promise.all([
       fetchClubMemberRows(supabase, club.id),
       supabase
@@ -241,11 +261,7 @@ export async function fetchClubSnapshotLive(
         .select("*")
         .eq("club_id", club.id)
         .order("id", { ascending: false }),
-      supabase
-        .from("guest_requests")
-        .select("*")
-        .eq("club_id", club.id)
-        .order("created_at", { ascending: false }),
+      fetchClubGuestRequestRows(supabase, club.id),
       supabase
         .from("club_ledger_entries")
         .select("*")
@@ -295,7 +311,7 @@ export async function fetchClubSnapshotLive(
     members: memberRows,
     sessions: sessionRows,
     participants: participantRows,
-    guestRequests: (guestRes.data ?? []) as DbGuestRequestRow[],
+    guestRequests: guestRows,
     matches: matchRows,
     settlements: settlementRows,
     settlementItems: settlementItemRows,
@@ -1058,20 +1074,28 @@ export async function submitGuestRequestDb(
     phone_last4: input.phoneLast4,
     note: input.note,
   };
+  const cleanDepositor = input.depositorName?.trim() || null;
 
-  const { error } = await supabase.from("guest_requests").insert({
+  let { error } = await supabase.from("guest_requests").insert({
     ...basePayload,
+    depositor_name: cleanDepositor,
     user_id: user.id,
   });
 
+  if (error && isMissingSchemaError(error, "depositor_name")) {
+    const retry = await supabase.from("guest_requests").insert({
+      ...basePayload,
+      user_id: user.id,
+    });
+    error = retry.error;
+  }
+
+  if (error && isMissingSchemaError(error, "user_id")) {
+    const retry = await supabase.from("guest_requests").insert(basePayload);
+    error = retry.error;
+  }
+
   if (error) {
-    if (error.message.includes("user_id")) {
-      const { error: fallbackErr } = await supabase
-        .from("guest_requests")
-        .insert(basePayload);
-      if (fallbackErr) throw new Error(fallbackErr.message);
-      return;
-    }
     throw new Error(error.message);
   }
 }

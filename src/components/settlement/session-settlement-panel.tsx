@@ -22,6 +22,7 @@ import {
   formatMemberDisplayName,
   getGuestParticipationInfo,
   isClubMemberRole,
+  resolveParticipantRealName,
 } from "@/lib/privacy";
 import {
   matchBankDepositsFromText,
@@ -83,7 +84,14 @@ export function SessionSettlementPanel({
     setSettlementFeedback(null);
   }, [session.id]);
 
-  const { club, members, participants, settlements, settlementItems } = snapshot;
+  const {
+    club,
+    members,
+    participants,
+    guestRequests,
+    settlements,
+    settlementItems,
+  } = snapshot;
 
   const activeSettlement =
     settlements.find((s) => s.sessionId === session.id) ?? null;
@@ -97,13 +105,16 @@ export function SessionSettlementPanel({
   );
 
   const memberById = new Map(members.map((m) => [m.id, m]));
+  const guestRequestById = new Map(guestRequests.map((g) => [g.id, g]));
   const depositorNameByParticipantId: Record<number, string> = {};
   for (const p of participants) {
-    if (p.memberId != null) {
-      const dep = memberById.get(p.memberId)?.depositorName?.trim();
-      if (dep) {
-        depositorNameByParticipantId[p.id] = dep;
-      }
+    const dep = resolveParticipantRealName(
+      p,
+      memberById,
+      guestRequestById
+    )?.trim();
+    if (dep) {
+      depositorNameByParticipantId[p.id] = dep;
     }
   }
 
@@ -390,7 +401,13 @@ export function SessionSettlementPanel({
                           : "border-slate-200 bg-slate-50 text-slate-700"
                       )}
                     >
-                      <span className="truncate">{p.displayName}</span>
+                      <span className="truncate">
+                        {formatMemberDisplayName(
+                          p.displayName,
+                          depositorNameByParticipantId[p.id],
+                          showRealNames
+                        )}
+                      </span>
                       <span>{w === 0.5 ? "0.5배" : "1.0배"}</span>
                     </button>
                   );

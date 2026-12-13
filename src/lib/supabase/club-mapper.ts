@@ -104,6 +104,7 @@ export interface DbGuestRequestRow {
   session_id: number;
   user_id?: string | null;
   name: string;
+  depositor_name?: string | null;
   gender: Gender;
   ntrp: number | string;
   career_months: number;
@@ -218,12 +219,36 @@ export function mapDbClub(row: DbClubRow): Club {
 export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
   const club = mapDbClub(bundle.club);
 
+  const guestRequests: GuestRequest[] = bundle.guestRequests.map((row) => ({
+    id: row.id,
+    clubId: row.club_id,
+    sessionId: row.session_id,
+    userId: row.user_id ?? null,
+    name: row.name,
+    depositorName: row.depositor_name ?? "",
+    gender: row.gender,
+    ntrp: Number(row.ntrp),
+    careerMonths: row.career_months,
+    phoneLast4: row.phone_last4 ?? "",
+    note: row.note ?? "",
+    status: row.status,
+    createdAt: row.created_at,
+  }));
+
+  const guestDepositorByRequestId = new Map(
+    guestRequests.map((g) => [g.id, g.depositorName ?? ""])
+  );
+
   const participants: SessionParticipant[] = bundle.participants.map((row) => ({
     id: row.id,
     sessionId: row.session_id,
     memberId: row.member_id,
     guestRequestId: row.guest_request_id,
     displayName: row.display_name,
+    depositorName:
+      row.guest_request_id != null
+        ? guestDepositorByRequestId.get(row.guest_request_id) || undefined
+        : undefined,
     gender: row.gender,
     ntrp: Number(row.ntrp),
     status: row.status,
@@ -358,21 +383,6 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
   });
 
   const memberNameMap = new Map(members.map((m) => [m.id, m.nickname]));
-
-  const guestRequests: GuestRequest[] = bundle.guestRequests.map((row) => ({
-    id: row.id,
-    clubId: row.club_id,
-    sessionId: row.session_id,
-    userId: row.user_id ?? null,
-    name: row.name,
-    gender: row.gender,
-    ntrp: Number(row.ntrp),
-    careerMonths: row.career_months,
-    phoneLast4: row.phone_last4 ?? "",
-    note: row.note ?? "",
-    status: row.status,
-    createdAt: row.created_at,
-  }));
 
   const settlements: Settlement[] = bundle.settlements.map((row) => ({
     id: row.id,

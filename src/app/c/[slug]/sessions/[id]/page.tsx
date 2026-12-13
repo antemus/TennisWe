@@ -33,6 +33,7 @@ import {
   getGuestParticipationInfo,
   isClubMemberRole,
   maskDisplayName,
+  resolveParticipantRealName,
 } from "@/lib/privacy";
 import {
   getMemberUnpaidDuesSummary,
@@ -129,6 +130,7 @@ export default function SessionDetailPage() {
 
   // Guest application fields
   const [guestName, setGuestName] = useState("");
+  const [guestDepositorName, setGuestDepositorName] = useState("");
   const [guestGender, setGuestGender] = useState<Gender>("M");
   const [guestNtrp, setGuestNtrp] = useState(3.0);
   const [guestCareerMonths, setGuestCareerMonths] = useState(24);
@@ -141,6 +143,7 @@ export default function SessionDetailPage() {
     const syncKey = `${user.id}:${profileRevision}`;
     if (guestAutoFilledFor === syncKey) return;
     setGuestName((prev) => prev || userProfile.nickname || displayName || "");
+    setGuestDepositorName((prev) => prev || displayName || "");
     if (userProfile.gender === "M" || userProfile.gender === "F") {
       setGuestGender(userProfile.gender);
     }
@@ -220,6 +223,7 @@ export default function SessionDetailPage() {
   );
   const showRealNames = canViewRealName(role, club);
   const memberById = new Map(members.map((m) => [m.id, m]));
+  const guestRequestById = new Map(guestRequests.map((g) => [g.id, g]));
   const noticeText = formatSessionNotice(club, session, sessionParticipants);
   const canManageSession =
     role === "admin" ||
@@ -403,6 +407,7 @@ export default function SessionDetailPage() {
       const input = {
         sessionId: session.id,
         name: guestName,
+        depositorName: guestDepositorName.trim() || displayName || "",
         gender: guestGender,
         ntrp: guestNtrp,
         careerMonths: guestCareerMonths,
@@ -419,6 +424,7 @@ export default function SessionDetailPage() {
         });
       }
       setGuestName("");
+      setGuestDepositorName("");
       setGuestPhoneLast4("");
       setGuestNote("");
       setShowGuestForm(false);
@@ -1076,8 +1082,8 @@ export default function SessionDetailPage() {
           <form onSubmit={handleGuestSubmit} className="mt-3 space-y-2.5">
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600">이름 *</label>
-                <input aria-label="이름"
+                <label className="block text-[11px] font-semibold text-slate-600">닉네임 / 이름 *</label>
+                <input aria-label="닉네임 / 이름"
                   type="text"
                   required
                   value={guestName}
@@ -1087,16 +1093,27 @@ export default function SessionDetailPage() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600">성별</label>
-                <select aria-label="성별"
-                  value={guestGender}
-                  onChange={(e) => setGuestGender(e.target.value as Gender)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-teal-600"
-                >
-                  <option value="M">남성</option>
-                  <option value="F">여성</option>
-                </select>
+                <label className="block text-[11px] font-semibold text-slate-600">실명 / 입금자명</label>
+                <input aria-label="실명 / 입금자명"
+                  type="text"
+                  value={guestDepositorName}
+                  onChange={(e) => setGuestDepositorName(e.target.value)}
+                  placeholder="정산 · 운영진 확인용"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
+                />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600">성별</label>
+              <select aria-label="성별"
+                value={guestGender}
+                onChange={(e) => setGuestGender(e.target.value as Gender)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-teal-600"
+              >
+                <option value="M">남성</option>
+                <option value="F">여성</option>
+              </select>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
@@ -1187,8 +1204,11 @@ export default function SessionDetailPage() {
 
         <div className="mt-3 grid grid-cols-2 gap-2">
           {confirmed.map((p, index) => {
-            const realName =
-              p.memberId != null ? memberById.get(p.memberId)?.depositorName : null;
+            const realName = resolveParticipantRealName(
+              p,
+              memberById,
+              guestRequestById
+            );
             return (
             <div
               key={p.id}
@@ -1241,8 +1261,11 @@ export default function SessionDetailPage() {
           </p>
           <div className="mt-2.5 space-y-2">
             {waitlisted.map((p, idx) => {
-              const realName =
-                p.memberId != null ? memberById.get(p.memberId)?.depositorName : null;
+              const realName = resolveParticipantRealName(
+                p,
+                memberById,
+                guestRequestById
+              );
               return (
               <div
                 key={p.id}
@@ -1298,7 +1321,8 @@ export default function SessionDetailPage() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-slate-900">
-                    {g.name} ({formatGenderLabel(g.gender)} · NTRP {formatNtrp(g.ntrp)} · 구력{" "}
+                    {formatMemberDisplayName(g.name, g.depositorName, showRealNames)} (
+                    {formatGenderLabel(g.gender)} · NTRP {formatNtrp(g.ntrp)} · 구력{" "}
                     {formatCareer(g.careerMonths)})
                   </span>
                 </div>

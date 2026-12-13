@@ -36,6 +36,7 @@ export type UpdateSessionInput = CreateSessionInput;
 export interface SubmitGuestRequestInput {
   sessionId: number;
   name: string;
+  depositorName?: string;
   gender: Gender;
   ntrp: number;
   careerMonths: number;
@@ -453,6 +454,7 @@ export function submitGuestRequestInSnapshot(
     clubId: snapshot.club.id,
     sessionId: input.sessionId,
     name,
+    depositorName: input.depositorName?.trim() || undefined,
     gender: input.gender,
     ntrp: Number(input.ntrp.toFixed(1)),
     careerMonths: Math.max(0, Math.floor(input.careerMonths || 0)),
@@ -540,6 +542,7 @@ export function reviewGuestRequestInSnapshot(
     sessionId: target.sessionId,
     guestRequestId: target.id,
     displayName: `${target.name}(게스트)`,
+    depositorName: target.depositorName,
     gender: target.gender,
     ntrp: target.ntrp,
     status,

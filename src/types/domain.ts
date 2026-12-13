@@ -137,6 +137,7 @@ export interface SessionParticipant {
   memberId?: number | null;
   guestRequestId?: number | null;
   displayName: string;
+  depositorName?: string;
   gender: Gender;
   ntrp: number;
   status: ParticipantStatus;
@@ -150,6 +151,7 @@ export interface GuestRequest {
   sessionId: number;
   userId?: string | null;
   name: string;
+  depositorName?: string;
   gender: Gender;
   ntrp: number;
   careerMonths: number;

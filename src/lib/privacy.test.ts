@@ -7,6 +7,7 @@ import {
   getGuestParticipationInfo,
   isClubMemberRole,
   maskDisplayName,
+  resolveParticipantRealName,
 } from "@/lib/privacy";
 
 describe("privacy helpers", () => {
@@ -91,6 +92,41 @@ describe("privacy helpers", () => {
     expect(formatMemberDisplayName("플로우", "조영진", false)).toBe("플로우");
     expect(formatMemberDisplayName("조영진", "조영진", true)).toBe("조영진");
     expect(formatMemberDisplayName("플로우", "", true)).toBe("플로우");
+
+    // Guest suffix formatting preserves "(게스트)" after real name
+    expect(formatMemberDisplayName("플로우(게스트)", "조영진", true)).toBe(
+      "플로우(조영진)(게스트)"
+    );
+    expect(formatMemberDisplayName("조영진(게스트)", "조영진", true)).toBe(
+      "조영진(게스트)"
+    );
+    expect(formatMemberDisplayName("플로우(게스트)", "조영진", false)).toBe(
+      "플로우(게스트)"
+    );
+
+    const memberMap = new Map([[1, { depositorName: "박준영" }]]);
+    const guestMap = new Map([[901, { depositorName: "조영진" }]]);
+    expect(
+      resolveParticipantRealName(
+        { memberId: 1, guestRequestId: null },
+        memberMap,
+        guestMap
+      )
+    ).toBe("박준영");
+    expect(
+      resolveParticipantRealName(
+        { memberId: null, guestRequestId: 901 },
+        memberMap,
+        guestMap
+      )
+    ).toBe("조영진");
+    expect(
+      resolveParticipantRealName(
+        { memberId: null, guestRequestId: 901, depositorName: "홍길동" },
+        memberMap,
+        guestMap
+      )
+    ).toBe("홍길동");
   });
 
   it("migrates legacy cached gangnam-rally snapshots without depositorName", () => {

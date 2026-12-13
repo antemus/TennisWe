@@ -1,4 +1,11 @@
-import type { Club, ClubSnapshot, DemoRole } from "@/types/domain";
+import type {
+  Club,
+  ClubMember,
+  ClubSnapshot,
+  DemoRole,
+  GuestRequest,
+  SessionParticipant,
+} from "@/types/domain";
 
 export function isClubMemberRole(role: DemoRole): boolean {
   return role === "admin" || role === "member";
@@ -25,10 +32,37 @@ export function formatMemberDisplayName(
 ): string {
   const cleanNick = nickname.trim();
   const cleanReal = (realName ?? "").trim();
-  if (showRealName && cleanReal && cleanReal !== cleanNick) {
-    return `${cleanNick}(${cleanReal})`;
+  const guestSuffix = "(게스트)";
+  const hasGuestSuffix = cleanNick.endsWith(guestSuffix);
+  const coreNick = hasGuestSuffix
+    ? cleanNick.slice(0, cleanNick.length - guestSuffix.length).trim()
+    : cleanNick;
+  if (showRealName && cleanReal && cleanReal !== coreNick) {
+    return hasGuestSuffix
+      ? `${coreNick}(${cleanReal})${guestSuffix}`
+      : `${coreNick}(${cleanReal})`;
   }
   return cleanNick;
+}
+
+export function resolveParticipantRealName(
+  participant: Pick<
+    SessionParticipant,
+    "memberId" | "guestRequestId" | "depositorName"
+  >,
+  memberMap: Map<number, Pick<ClubMember, "depositorName">>,
+  guestRequestMap?: Map<number, Pick<GuestRequest, "depositorName">>
+): string | null {
+  if (participant.memberId != null) {
+    return memberMap.get(participant.memberId)?.depositorName ?? null;
+  }
+  if (participant.depositorName?.trim()) {
+    return participant.depositorName.trim();
+  }
+  if (participant.guestRequestId != null && guestRequestMap) {
+    return guestRequestMap.get(participant.guestRequestId)?.depositorName ?? null;
+  }
+  return null;
 }
 
 /**

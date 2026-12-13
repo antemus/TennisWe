@@ -37,6 +37,7 @@ export function GuestApplyForm({
   } = useAuth();
 
   const [name, setName] = useState("");
+  const [depositorName, setDepositorName] = useState("");
   const [gender, setGender] = useState<Gender>("M");
   const [ntrp, setNtrp] = useState("3.0");
   const [careerMonths, setCareerMonths] = useState("24");
@@ -52,6 +53,7 @@ export function GuestApplyForm({
     const syncKey = `${user.id}:${profileRevision}`;
     if (autoFilledForUser === syncKey) return;
     setName((prev) => prev || userProfile.nickname || displayName || "");
+    setDepositorName((prev) => prev || displayName || "");
     if (userProfile.gender === "M" || userProfile.gender === "F") {
       setGender(userProfile.gender);
     }
@@ -115,6 +117,7 @@ export function GuestApplyForm({
       await submitGuestRequestDb(clubId, {
         sessionId,
         name: trimmedName,
+        depositorName: depositorName.trim() || displayName || "",
         gender,
         ntrp: Number(ntrp) || 3.0,
         careerMonths: Number(careerMonths) || 0,
@@ -164,21 +167,31 @@ export function GuestApplyForm({
 
       <div className="grid grid-cols-2 gap-2">
         <input
+          aria-label="닉네임 또는 이름"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="이름 (필수)"
+          placeholder="닉네임 또는 이름 *"
           required
           className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400"
         />
-        <select
-          value={gender}
-          onChange={(e) => setGender(e.target.value as Gender)}
-          className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900"
-        >
-          <option value="M">남성</option>
-          <option value="F">여성</option>
-        </select>
+        <input
+          aria-label="실명 / 입금자명"
+          value={depositorName}
+          onChange={(e) => setDepositorName(e.target.value)}
+          placeholder="실명 / 입금자명 (정산 확인용)"
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400"
+        />
       </div>
+
+      <select
+        aria-label="성별"
+        value={gender}
+        onChange={(e) => setGender(e.target.value as Gender)}
+        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900"
+      >
+        <option value="M">남성</option>
+        <option value="F">여성</option>
+      </select>
 
       <div className="grid grid-cols-3 gap-2">
         <div>

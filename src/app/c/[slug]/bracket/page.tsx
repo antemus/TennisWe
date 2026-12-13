@@ -42,6 +42,7 @@ import {
   getGuestParticipationInfo,
   isClubMemberRole,
   maskDisplayName,
+  resolveParticipantRealName,
 } from "@/lib/privacy";
 import {
   cn,
@@ -152,6 +153,7 @@ export default function BracketPage() {
 
   const memberMap = new Map(members.map((m) => [m.id, m]));
   const participantMap = new Map(participants.map((p) => [p.id, p]));
+  const guestRequestMap = new Map(snapshot.guestRequests.map((g) => [g.id, g]));
   const showRealNames = canViewRealName(role, club);
   const bracketInputs: BracketPlayerInput[] = confirmedParticipants.map((p) => {
     const member = p.memberId != null ? memberMap.get(p.memberId) : undefined;
@@ -193,31 +195,27 @@ export default function BracketPage() {
   for (const p of confirmedParticipants) {
     const liveMember = p.memberId != null ? memberMap.get(p.memberId) : undefined;
     const baseName = liveMember?.nickname ?? p.displayName;
+    const realName = resolveParticipantRealName(p, memberMap, guestRequestMap);
     editablePlayerOptionsMap.set(p.id, {
       participantId: p.id,
-      label: formatMemberDisplayName(
-        baseName,
-        liveMember?.depositorName ?? null,
-        showRealNames
-      ),
+      label: formatMemberDisplayName(baseName, realName, showRealNames),
       ntrp: liveMember?.ntrp ?? p.ntrp,
     });
   }
   for (const match of matches) {
     for (const player of match.players) {
       if (editablePlayerOptionsMap.has(player.participantId)) continue;
-      const resolvedMemberId =
-        player.memberId ?? participantMap.get(player.participantId)?.memberId;
+      const basePart = participantMap.get(player.participantId);
+      const resolvedMemberId = player.memberId ?? basePart?.memberId;
       const liveMember =
         resolvedMemberId != null ? memberMap.get(resolvedMemberId) : undefined;
       const baseName = liveMember?.nickname ?? player.displayName;
+      const realName = basePart
+        ? resolveParticipantRealName(basePart, memberMap, guestRequestMap)
+        : liveMember?.depositorName ?? null;
       editablePlayerOptionsMap.set(player.participantId, {
         participantId: player.participantId,
-        label: formatMemberDisplayName(
-          baseName,
-          liveMember?.depositorName ?? null,
-          showRealNames
-        ),
+        label: formatMemberDisplayName(baseName, realName, showRealNames),
         ntrp: liveMember?.ntrp ?? player.ntrp,
       });
     }
@@ -726,14 +724,21 @@ export default function BracketPage() {
                             )}
                           </div>
                           {teamA.map((player) => {
+                            const basePart = participantMap.get(player.participantId);
                             const resolvedMemberId =
-                              player.memberId ??
-                              participantMap.get(player.participantId)?.memberId;
+                              player.memberId ?? basePart?.memberId;
                             const liveMember =
                               resolvedMemberId != null
                                 ? memberMap.get(resolvedMemberId)
                                 : undefined;
                             const baseName = liveMember?.nickname ?? player.displayName;
+                            const realName = basePart
+                              ? resolveParticipantRealName(
+                                  basePart,
+                                  memberMap,
+                                  guestRequestMap
+                                )
+                              : liveMember?.depositorName ?? null;
                             return (
                               <p
                                 key={player.participantId}
@@ -742,7 +747,7 @@ export default function BracketPage() {
                                 {canViewThisSession
                                   ? formatMemberDisplayName(
                                       baseName,
-                                      liveMember?.depositorName ?? null,
+                                      realName,
                                       showRealNames
                                     )
                                   : maskDisplayName(baseName)}{" "}
@@ -789,14 +794,21 @@ export default function BracketPage() {
                             <p className="text-[10px] font-bold text-slate-600">TEAM B</p>
                           </div>
                           {teamB.map((player) => {
+                            const basePart = participantMap.get(player.participantId);
                             const resolvedMemberId =
-                              player.memberId ??
-                              participantMap.get(player.participantId)?.memberId;
+                              player.memberId ?? basePart?.memberId;
                             const liveMember =
                               resolvedMemberId != null
                                 ? memberMap.get(resolvedMemberId)
                                 : undefined;
                             const baseName = liveMember?.nickname ?? player.displayName;
+                            const realName = basePart
+                              ? resolveParticipantRealName(
+                                  basePart,
+                                  memberMap,
+                                  guestRequestMap
+                                )
+                              : liveMember?.depositorName ?? null;
                             return (
                               <p
                                 key={player.participantId}
@@ -810,7 +822,7 @@ export default function BracketPage() {
                                 {canViewThisSession
                                   ? formatMemberDisplayName(
                                       baseName,
-                                      liveMember?.depositorName ?? null,
+                                      realName,
                                       showRealNames
                                     )
                                   : maskDisplayName(baseName)}
@@ -953,9 +965,13 @@ export default function BracketPage() {
           <p className="text-[11px] text-slate-500">완료된 경기 기준 승점 · 득실차 집계</p>
           <ul className="mt-2.5 divide-y divide-slate-100">
             {standings.map((row, idx) => {
-              const mId = participantMap.get(row.participantId)?.memberId;
+              const basePart = participantMap.get(row.participantId);
+              const mId = basePart?.memberId;
               const liveMember = mId != null ? memberMap.get(mId) : undefined;
               const baseName = liveMember?.nickname ?? row.displayName;
+              const realName = basePart
+                ? resolveParticipantRealName(basePart, memberMap, guestRequestMap)
+                : liveMember?.depositorName ?? null;
               return (
               <li
                 key={row.participantId}
@@ -967,7 +983,7 @@ export default function BracketPage() {
                     {canViewThisSession
                       ? formatMemberDisplayName(
                           baseName,
-                          liveMember?.depositorName ?? null,
+                          realName,
                           showRealNames
                         )
                       : maskDisplayName(baseName)}
