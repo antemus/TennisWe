@@ -1,3 +1,4 @@
+import { resolveAutoSessionStatus } from "@/lib/session-engine";
 import type {
   Club,
   ClubMember,
@@ -213,31 +214,39 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
 
   const participantMap = new Map(participants.map((p) => [p.id, p]));
 
-  const sessions: TennisSession[] = bundle.sessions.map((row) => ({
-    id: row.id,
-    clubId: row.club_id,
-    type: row.type,
-    title: row.title,
-    startsAt: row.starts_at,
-    endsAt: row.ends_at,
-    location: row.location,
-    courtInfo: row.court_info ?? "",
-    courtCount: row.court_count,
-    capacity: row.capacity,
-    maleLimit: row.male_limit,
-    femaleLimit: row.female_limit,
-    minNtrp: row.min_ntrp != null ? Number(row.min_ntrp) : null,
-    maxNtrp: row.max_ntrp != null ? Number(row.max_ntrp) : null,
-    feeType: row.fee_type ?? "fixed",
-    memberFee: row.member_fee,
-    guestFee: row.guest_fee,
-    notice: row.notice ?? "",
-    status: row.status,
-    createdBy: row.created_by ?? null,
-    guestRecruit: Boolean(row.guest_recruit),
-    guestSlots: row.guest_slots ?? null,
-    settlementConfig: row.settlement_config ?? null,
-  }));
+  const sessions: TennisSession[] = bundle.sessions.map((row) => {
+    const confirmedCount = participants.filter(
+      (p) => p.sessionId === row.id && p.status === "confirmed"
+    ).length;
+    return {
+      id: row.id,
+      clubId: row.club_id,
+      type: row.type,
+      title: row.title,
+      startsAt: row.starts_at,
+      endsAt: row.ends_at,
+      location: row.location,
+      courtInfo: row.court_info ?? "",
+      courtCount: row.court_count,
+      capacity: row.capacity,
+      maleLimit: row.male_limit,
+      femaleLimit: row.female_limit,
+      minNtrp: row.min_ntrp != null ? Number(row.min_ntrp) : null,
+      maxNtrp: row.max_ntrp != null ? Number(row.max_ntrp) : null,
+      feeType: row.fee_type ?? "fixed",
+      memberFee: row.member_fee,
+      guestFee: row.guest_fee,
+      notice: row.notice ?? "",
+      status: resolveAutoSessionStatus(
+        { status: row.status, endsAt: row.ends_at, capacity: row.capacity },
+        confirmedCount
+      ),
+      createdBy: row.created_by ?? null,
+      guestRecruit: Boolean(row.guest_recruit),
+      guestSlots: row.guest_slots ?? null,
+      settlementConfig: row.settlement_config ?? null,
+    };
+  });
 
   const matches: Match[] = bundle.matches.map((row) => {
     const players: MatchPlayer[] = (row.match_players ?? []).map((mp) => {

@@ -942,7 +942,7 @@ export default function SessionDetailPage() {
                     ⏳ 현재 <strong>대기 {myParticipation.waitlistOrder}번</strong>입니다.
                   </span>
                 )
-              ) : session.status !== "open" ? (
+              ) : session.status !== "open" && !(session.status === "closed" && isFull) ? (
                 <span>모집이 마감되어 신청할 수 없습니다.</span>
               ) : isFull ? (
                 <span>정원 마감 — 신청 시 대기 {waitlisted.length + 1}번으로 등록됩니다.</span>
@@ -962,7 +962,7 @@ export default function SessionDetailPage() {
             ) : (
               <button
                 type="button"
-                disabled={session.status !== "open"}
+                disabled={session.status !== "open" && !(session.status === "closed" && isFull)}
                 onClick={() => void handleJoin()}
                 className={cn(
                   "shrink-0 rounded-xl px-4 py-2 text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-50",

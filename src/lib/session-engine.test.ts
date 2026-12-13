@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { getDemoClubSnapshot } from "@/lib/demo-data";
 import {
+  applyAutoSessionStatuses,
   cancelParticipationInSnapshot,
   createSessionInSnapshot,
   joinSessionInSnapshot,
+  resolveAutoSessionStatus,
   reviewGuestRequestInSnapshot,
   submitGuestRequestInSnapshot,
   updateSessionInSnapshot,
@@ -178,5 +180,52 @@ describe("session-engine", () => {
     const rejected = reviewGuestRequestInSnapshot(approvedWait.snapshot, 2, "rejected");
     expect(rejected.request.status).toBe("rejected");
     expect(rejected.addedParticipant).toBeNull();
+  });
+
+  it("auto-closes full sessions, reopens on cancel, and completes expired sessions", () => {
+    const initial = loadFixture();
+    // Create an open session with capacity 2
+    const { snapshot: withCap2, session } = createSessionInSnapshot(initial, {
+      type: "flash",
+      title: "자동 마감 테스트",
+      startsAt: "2026-12-25T19:00:00+09:00",
+      endsAt: "2026-12-25T21:00:00+09:00",
+      location: "올림픽공원",
+      courtInfo: "1번",
+      courtCount: 1,
+      capacity: 2,
+      memberFee: 0,
+      guestFee: 0,
+    });
+
+    const j1 = joinSessionInSnapshot(withCap2, session.id, 1);
+    expect(j1.snapshot.sessions.find((s) => s.id === session.id)?.status).toBe("open");
+
+    // 2nd member fills capacity -> status becomes closed automatically
+    const j2 = joinSessionInSnapshot(j1.snapshot, session.id, 2);
+    expect(j2.outcome).toBe("confirmed");
+    expect(j2.snapshot.sessions.find((s) => s.id === session.id)?.status).toBe("closed");
+
+    // 3rd member can still join waitlist even while closed due to capacity
+    const j3 = joinSessionInSnapshot(j2.snapshot, session.id, 3);
+    expect(j3.outcome).toBe("waitlisted");
+
+    // Cancel waitlisted -> still full (2/2) -> stays closed
+    const cancelWait = cancelParticipationInSnapshot(j3.snapshot, session.id, j3.participant.id);
+    expect(cancelWait.snapshot.sessions.find((s) => s.id === session.id)?.status).toBe("closed");
+
+    // Cancel confirmed -> 1/2 -> reopens to open
+    const cancelConf = cancelParticipationInSnapshot(
+      cancelWait.snapshot,
+      session.id,
+      j1.participant.id
+    );
+    expect(cancelConf.snapshot.sessions.find((s) => s.id === session.id)?.status).toBe("open");
+
+    // Time expiry -> completed
+    const afterEndMs = Date.parse("2026-12-25T21:01:00+09:00");
+    expect(resolveAutoSessionStatus(session, 1, afterEndMs)).toBe("completed");
+    const expiredSnap = applyAutoSessionStatuses(cancelConf.snapshot, afterEndMs);
+    expect(expiredSnap.sessions.find((s) => s.id === session.id)?.status).toBe("completed");
   });
 });

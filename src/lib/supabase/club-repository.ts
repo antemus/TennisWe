@@ -114,6 +114,12 @@ export async function fetchClubSnapshotLive(
   if (clubError || !clubRow) return null;
   const club = clubRow as DbClubRow;
 
+  try {
+    await supabase.rpc("sync_club_session_statuses", { p_club_id: club.id });
+  } catch {
+    // Ignore if 202612130011_auto_session_status.sql is not yet applied
+  }
+
   const [membersRes, sessionsRes, duesRes, settlementsRes, guestRes] =
     await Promise.all([
       supabase
@@ -843,6 +849,38 @@ export async function adminCancelParticipantDb(
     }
   }
 
+  if (wasConfirmed && !promotedDisplayName) {
+    const [{ data: sessRow }, { count: confirmedAfter }] = await Promise.all([
+      supabase
+        .from("sessions")
+        .select("status, capacity, ends_at")
+        .eq("id", sessionId)
+        .single(),
+      supabase
+        .from("session_participants")
+        .select("*", { count: "exact", head: true })
+        .eq("session_id", sessionId)
+        .eq("status", "confirmed"),
+    ]);
+
+    const sessInfo = sessRow as {
+      status?: string;
+      capacity?: number;
+      ends_at?: string;
+    } | null;
+    if (
+      sessInfo?.status === "closed" &&
+      (confirmedAfter ?? 0) < (sessInfo.capacity ?? 0) &&
+      sessInfo.ends_at &&
+      Date.parse(sessInfo.ends_at) > Date.now()
+    ) {
+      await supabase
+        .from("sessions")
+        .update({ status: "open", updated_at: new Date().toISOString() })
+        .eq("id", sessionId);
+    }
+  }
+
   return { promotedDisplayName };
 }
 
@@ -934,6 +972,13 @@ export async function reviewGuestRequestDb(
   });
 
   if (partErr) throw new Error(partErr.message);
+  if (status === "confirmed" && confirmedCount + 1 >= capacity) {
+    await supabase
+      .from("sessions")
+      .update({ status: "closed", updated_at: new Date().toISOString() })
+      .eq("id", request.sessionId)
+      .eq("status", "open");
+  }
   return { addedStatus: status, waitlistOrder };
 }
 

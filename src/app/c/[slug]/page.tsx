@@ -363,7 +363,7 @@ export default function ClubHomePage() {
         >
           <span className="flex items-center gap-1">
             <Users className="h-3.5 w-3.5 text-teal-700" />
-            회원 · 게스트
+            클럽 · 회원
           </span>
           <ArrowRight className="h-4 w-4 text-slate-400" />
         </Link>

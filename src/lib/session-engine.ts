@@ -137,6 +137,44 @@ export function createSessionInSnapshot(
   };
 }
 
+export function resolveAutoSessionStatus(
+  session: Pick<TennisSession, "status" | "endsAt" | "capacity">,
+  confirmedCount: number,
+  nowMs = Date.now()
+): SessionStatus {
+  if (session.status === "canceled" || session.status === "completed") {
+    return session.status;
+  }
+  const endsMs = Date.parse(session.endsAt);
+  if (Number.isFinite(endsMs) && endsMs <= nowMs) {
+    return "completed";
+  }
+  if (session.status === "open" && confirmedCount >= session.capacity) {
+    return "closed";
+  }
+  return session.status;
+}
+
+export function applyAutoSessionStatuses(
+  snapshot: ClubSnapshot,
+  nowMs = Date.now()
+): ClubSnapshot {
+  let changed = false;
+  const nextSessions = snapshot.sessions.map((s) => {
+    if (s.status === "canceled" || s.status === "completed") return s;
+    const confirmedCount = snapshot.participants.filter(
+      (p) => p.sessionId === s.id && p.status === "confirmed"
+    ).length;
+    const nextStatus = resolveAutoSessionStatus(s, confirmedCount, nowMs);
+    if (nextStatus !== s.status) {
+      changed = true;
+      return { ...s, status: nextStatus };
+    }
+    return s;
+  });
+  return changed ? { ...snapshot, sessions: nextSessions } : snapshot;
+}
+
 export function updateSessionInSnapshot(
   snapshot: ClubSnapshot,
   sessionId: number,
@@ -154,6 +192,21 @@ export function updateSessionInSnapshot(
   }
 
   const fees = normalizeSessionFees(input);
+  const nextCapacity = Math.floor(input.capacity);
+  const confirmedCount = snapshot.participants.filter(
+    (p) => p.sessionId === sessionId && p.status === "confirmed"
+  ).length;
+  const endsMs = Date.parse(input.endsAt);
+  let nextStatus: SessionStatus = existing.status;
+  if (existing.status !== "canceled") {
+    if (Number.isFinite(endsMs) && endsMs <= Date.now()) {
+      nextStatus = "completed";
+    } else if (existing.status === "open" && confirmedCount >= nextCapacity) {
+      nextStatus = "closed";
+    } else if (existing.status === "closed" && confirmedCount < nextCapacity) {
+      nextStatus = "open";
+    }
+  }
 
   const updated: TennisSession = {
     ...existing,
@@ -164,13 +217,14 @@ export function updateSessionInSnapshot(
     location,
     courtInfo: input.courtInfo.trim(),
     courtCount: Math.max(1, Math.floor(input.courtCount || 1)),
-    capacity: Math.floor(input.capacity),
+    capacity: nextCapacity,
     minNtrp: input.minNtrp ?? null,
     maxNtrp: input.maxNtrp ?? null,
     feeType: fees.feeType,
     memberFee: fees.memberFee,
     guestFee: fees.guestFee,
     notice: (input.notice ?? "").trim(),
+    status: nextStatus,
     guestRecruit: Boolean(input.guestRecruit),
     guestSlots: input.guestSlots ?? null,
     settlementConfig: input.settlementConfig ?? null,
@@ -210,7 +264,20 @@ export function joinSessionInSnapshot(
 } {
   const session = snapshot.sessions.find((s) => s.id === sessionId);
   if (!session) throw new Error("모임을 찾을 수 없습니다.");
-  if (session.status !== "open") throw new Error("모집 중인 모임만 신청할 수 있습니다.");
+
+  const endsMs = Date.parse(session.endsAt);
+  if (Number.isFinite(endsMs) && endsMs <= Date.now()) {
+    throw new Error("이미 종료된 모임입니다.");
+  }
+
+  const confirmedCount = snapshot.participants.filter(
+    (p) => p.sessionId === sessionId && p.status === "confirmed"
+  ).length;
+  const canJoinWaitlistWhenClosed =
+    session.status === "closed" && confirmedCount >= session.capacity;
+  if (session.status !== "open" && !canJoinWaitlistWhenClosed) {
+    throw new Error("모집 중인 모임만 신청할 수 있습니다.");
+  }
 
   const member = snapshot.members.find((m) => m.id === memberId && m.status === "active");
   if (!member) throw new Error("활동 중인 클럽 회원을 찾을 수 없습니다.");
@@ -226,10 +293,6 @@ export function joinSessionInSnapshot(
       outcome: "already_joined",
     };
   }
-
-  const confirmedCount = snapshot.participants.filter(
-    (p) => p.sessionId === sessionId && p.status === "confirmed"
-  ).length;
 
   const outcome: "confirmed" | "waitlisted" =
     confirmedCount < session.capacity ? "confirmed" : "waitlisted";
@@ -271,9 +334,19 @@ export function joinSessionInSnapshot(
     nextParticipants = [...snapshot.participants, updatedParticipant];
   }
 
+  const nextSessions =
+    outcome === "confirmed" &&
+    confirmedCount + 1 >= session.capacity &&
+    session.status === "open"
+      ? snapshot.sessions.map((s) =>
+          s.id === sessionId ? { ...s, status: "closed" as const } : s
+        )
+      : snapshot.sessions;
+
   return {
     snapshot: {
       ...snapshot,
+      sessions: nextSessions,
       participants: nextParticipants,
     },
     participant: updatedParticipant,
@@ -333,9 +406,27 @@ export function cancelParticipationInSnapshot(
 
   nextParticipants = renumberWaitlist(nextParticipants, sessionId);
 
+  const session = snapshot.sessions.find((s) => s.id === sessionId);
+  const confirmedAfter = nextParticipants.filter(
+    (p) => p.sessionId === sessionId && p.status === "confirmed"
+  ).length;
+  const endsMs = session ? Date.parse(session.endsAt) : NaN;
+  const shouldReopen =
+    Boolean(session) &&
+    session?.status === "closed" &&
+    confirmedAfter < (session?.capacity ?? 0) &&
+    (!Number.isFinite(endsMs) || endsMs > Date.now());
+
+  const nextSessions = shouldReopen
+    ? snapshot.sessions.map((s) =>
+        s.id === sessionId ? { ...s, status: "open" as const } : s
+      )
+    : snapshot.sessions;
+
   return {
     snapshot: {
       ...snapshot,
+      sessions: nextSessions,
       participants: nextParticipants,
     },
     canceled,
@@ -456,9 +547,19 @@ export function reviewGuestRequestInSnapshot(
     isGuest: true,
   };
 
+  const nextSessions =
+    status === "confirmed" &&
+    confirmedCount + 1 >= capacity &&
+    session?.status === "open"
+      ? snapshot.sessions.map((s) =>
+          s.id === target.sessionId ? { ...s, status: "closed" as const } : s
+        )
+      : snapshot.sessions;
+
   return {
     snapshot: {
       ...snapshot,
+      sessions: nextSessions,
       guestRequests: nextRequests,
       participants: [...snapshot.participants, addedParticipant],
     },

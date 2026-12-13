@@ -24,6 +24,7 @@ import {
   replaceSessionMatchesInSnapshot,
 } from "@/lib/elo";
 import {
+  applyAutoSessionStatuses,
   cancelParticipationInSnapshot,
   createSessionInSnapshot,
   joinSessionInSnapshot,
@@ -456,13 +457,18 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const resolveSnapshot = useCallback(
     (slug: string): ClubSnapshot | null => {
-      if (liveSnapshots[slug]) return liveSnapshots[slug];
-      if (snapshots[slug]) return snapshots[slug];
-      const builtIn = getDemoClubSnapshot(slug);
-      if (builtIn) return builtIn;
-      const custom = customClubs.find((c) => c.slug === slug);
-      if (custom) return buildEmptyClubSnapshot(custom);
-      return null;
+      let raw: ClubSnapshot | null = null;
+      if (liveSnapshots[slug]) raw = liveSnapshots[slug];
+      else if (snapshots[slug]) raw = snapshots[slug];
+      else {
+        const builtIn = getDemoClubSnapshot(slug);
+        if (builtIn) raw = builtIn;
+        else {
+          const custom = customClubs.find((c) => c.slug === slug);
+          if (custom) raw = buildEmptyClubSnapshot(custom);
+        }
+      }
+      return raw ? applyAutoSessionStatuses(raw) : null;
     },
     [liveSnapshots, snapshots, customClubs]
   );

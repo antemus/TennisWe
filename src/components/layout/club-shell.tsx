@@ -29,6 +29,7 @@ import { siteConfig } from "@/config/site";
 import { fetchPublicGuestSessionLive } from "@/lib/supabase/club-repository";
 import {
   cn,
+  formatLoginIdentity,
   formatNtrp,
   formatSessionDate,
   formatSessionFeeSummary,
@@ -233,6 +234,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
         careerMonths: 24,
         hand: "R",
       });
+      await updateUserProfile({ nickname: joinNickname.trim() });
     } catch (err) {
       setJoinError(err instanceof Error ? err.message : "가입 중 오류가 발생했습니다.");
     } finally {
@@ -268,6 +270,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
         hand: editHand,
       });
       await updateUserProfile({
+        nickname: editNickname.trim(),
         gender: editGender,
         ntrp: editNtrp,
         careerMonths: editCareerMonths,
@@ -326,7 +329,11 @@ export function ClubShell({ slug, children }: ClubShellProps) {
 
           <div className="flex shrink-0 items-center gap-1.5">
             {isLiveAuth && (
-              <KakaoLoginButton compact nextPath={pathname || `/c/${slug}`} />
+              <KakaoLoginButton
+                compact
+                clubNickname={myMember?.nickname}
+                nextPath={pathname || `/c/${slug}`}
+              />
             )}
             {!isPrivateBlocked && (
               <button
@@ -361,7 +368,11 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                   </span>
                 ) : (
                   <span>
-                    내 클럽 프로필: <strong>{myMember.nickname}</strong> (
+                    내 클럽 프로필:{" "}
+                    <strong>
+                      {formatLoginIdentity(myMember.nickname, authDisplayName)}
+                    </strong>{" "}
+                    (
                     {myMember.role === "owner"
                       ? "방장"
                       : myMember.role === "admin"

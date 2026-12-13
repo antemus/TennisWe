@@ -142,3 +142,15 @@ export function slugifyClubName(input: string): string {
   if (ascii.length >= 3) return ascii;
   return `club-${Math.random().toString(36).slice(2, 7)}`;
 }
+
+export function formatLoginIdentity(
+  nickname?: string | null,
+  realName?: string | null
+): string {
+  const nick = (nickname ?? "").trim();
+  const name = (realName ?? "").trim();
+  if (nick && name && nick !== name) {
+    return `${nick}(${name})`;
+  }
+  return nick || name || "회원";
+}

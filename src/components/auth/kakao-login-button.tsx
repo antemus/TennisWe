@@ -6,23 +6,30 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { cn } from "@/lib/utils";
+import { cn, formatLoginIdentity } from "@/lib/utils";
 
 interface KakaoLoginButtonProps {
   nextPath?: string;
   compact?: boolean;
+  clubNickname?: string | null;
   className?: string;
 }
 
 export function KakaoLoginButton({
   nextPath = "/",
   compact = false,
+  clubNickname,
   className,
 }: KakaoLoginButtonProps) {
-  const { user, displayName, loading: authLoading, signOut } = useAuth();
+  const { user, displayName, userProfile, loading: authLoading, signOut } = useAuth();
   const { role, setRole } = useDemo();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const identityLabel = formatLoginIdentity(
+    clubNickname || userProfile.nickname,
+    displayName
+  );
 
   async function handleKakaoLogin() {
     if (isSupabaseConfigured()) {
@@ -68,7 +75,7 @@ export function KakaoLoginButton({
             className
           )}
         >
-          <span className="max-w-[76px] truncate">{displayName}</span>
+          <span className="max-w-[140px] truncate">{identityLabel}</span>
           <button
             type="button"
             onClick={() => void signOut()}
@@ -90,7 +97,7 @@ export function KakaoLoginButton({
       >
         <div className="flex min-w-0 items-center gap-2 text-xs">
           <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-lime-300" />
-          <span className="truncate font-bold">카카오 로그인됨: {displayName}</span>
+          <span className="truncate font-bold">카카오 로그인됨: {identityLabel}</span>
         </div>
         <button
           type="button"

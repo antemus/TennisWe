@@ -365,7 +365,7 @@ function SettlementsContent() {
           )}
         >
           <Users className="h-3.5 w-3.5" />
-          회원 · 게스트 ({activeMembers.length})
+          클럽 · 회원 ({activeMembers.length})
           {pendingMembers.length > 0 && role === "admin" && (
             <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
               +{pendingMembers.length}
@@ -613,10 +613,10 @@ function SettlementsContent() {
         <section className="rounded-2xl border border-slate-200 bg-white p-5 text-center">
           <Lock className="mx-auto h-6 w-6 text-slate-400" />
           <h3 className="mt-2 text-sm font-bold text-slate-900">
-            정회원 전용 회원 · 게스트 관리
+            정회원 전용 클럽 · 회원 관리
           </h3>
           <p className="mt-1 text-xs text-slate-500">
-            회원 목록, NTRP, 입금자 정보, 게스트 신청 내역은 클럽 정회원 로그인 후 열람할 수 있습니다.
+            클럽 설정, 회원 목록, NTRP, 입금자 정보는 클럽 정회원 로그인 후 열람할 수 있습니다.
           </p>
         </section>
       ) : (
