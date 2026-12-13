@@ -678,28 +678,52 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           .filter((st) => st.status === "open")
           .map((st) => st.id)
       );
-      const syncedParticipantIds = new Set<number>();
+      const allMemberParticipantIds = new Set<number>();
 
       const nextParticipants = current.participants.map((p) => {
-        if (p.memberId === memberId && activeSessionIds.has(p.sessionId)) {
-          syncedParticipantIds.add(p.id);
-          return {
-            ...p,
-            displayName: nextMember.nickname,
-            gender: nextMember.gender,
-            ntrp: nextMember.ntrp,
-          };
+        if (p.memberId === memberId) {
+          allMemberParticipantIds.add(p.id);
+          if (activeSessionIds.has(p.sessionId)) {
+            return {
+              ...p,
+              displayName: nextMember.nickname,
+              gender: nextMember.gender,
+              ntrp: nextMember.ntrp,
+            };
+          }
         }
         return p;
+      });
+
+      const nextMatches = current.matches.map((match) => {
+        if (!activeSessionIds.has(match.sessionId)) return match;
+        let touched = false;
+        const players = match.players.map((pl) => {
+          if (
+            pl.memberId === memberId ||
+            allMemberParticipantIds.has(pl.participantId)
+          ) {
+            touched = true;
+            return {
+              ...pl,
+              memberId,
+              displayName: nextMember.nickname,
+              ntrp: nextMember.ntrp,
+            };
+          }
+          return pl;
+        });
+        return touched ? { ...match, players } : match;
       });
 
       const updated: ClubSnapshot = {
         ...current,
         members: current.members.map((m) => (m.id === memberId ? nextMember : m)),
         participants: nextParticipants,
+        matches: nextMatches,
         settlementItems: current.settlementItems.map((si) =>
           openSettlementIds.has(si.settlementId) &&
-          syncedParticipantIds.has(si.participantId)
+          allMemberParticipantIds.has(si.participantId)
             ? { ...si, displayName: nextMember.nickname }
             : si
         ),

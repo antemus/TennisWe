@@ -281,6 +281,11 @@ export function computeSessionStandings(
   );
 }
 
+export interface MemberMatchParticipantRef {
+  memberId: number | null;
+  displayName: string;
+}
+
 export interface MemberRecentMatch {
   matchId: number;
   sessionId: number;
@@ -290,6 +295,8 @@ export interface MemberRecentMatch {
   courtNo: number;
   partners: string[];
   opponents: string[];
+  partnerEntries: MemberMatchParticipantRef[];
+  opponentEntries: MemberMatchParticipantRef[];
   myScore: number;
   oppScore: number;
   result: "W" | "D" | "L";
@@ -298,6 +305,7 @@ export interface MemberRecentMatch {
 
 export interface MemberRelationStat {
   key: string;
+  memberId: number | null;
   displayName: string;
   games: number;
   wins: number;
@@ -326,18 +334,24 @@ export function computeMemberProfileStats(
   if (!member) return null;
 
   const participantMap = new Map(snapshot.participants.map((p) => [p.id, p]));
+  const memberById = new Map(snapshot.members.map((m) => [m.id, m]));
   const sessionMap = new Map(snapshot.sessions.map((s) => [s.id, s]));
 
   const resolveMemberId = (participantId: number, explicitMemberId?: number | null) =>
     explicitMemberId ?? participantMap.get(participantId)?.memberId ?? null;
 
+  const resolveCurrentName = (participantId: number, fallback: string, explicitMemberId?: number | null) => {
+    const resolvedId = resolveMemberId(participantId, explicitMemberId);
+    return (resolvedId != null ? memberById.get(resolvedId)?.nickname : null) ?? fallback;
+  };
+
   const partnerAgg = new Map<
     string,
-    { displayName: string; games: number; wins: number; draws: number; losses: number }
+    { memberId: number | null; displayName: string; games: number; wins: number; draws: number; losses: number }
   >();
   const rivalAgg = new Map<
     string,
-    { displayName: string; games: number; wins: number; draws: number; losses: number }
+    { memberId: number | null; displayName: string; games: number; wins: number; draws: number; losses: number }
   >();
   const recentMatches: MemberRecentMatch[] = [];
 
@@ -368,9 +382,11 @@ export function computeMemberProfileStats(
 
     for (const mate of teammates) {
       const mateMemberId = resolveMemberId(mate.participantId, mate.memberId);
-      const key = mateMemberId != null ? `m:${mateMemberId}` : `n:${mate.displayName}`;
+      const mateName = resolveCurrentName(mate.participantId, mate.displayName, mate.memberId);
+      const key = mateMemberId != null ? `m:${mateMemberId}` : `n:${mateName}`;
       const row = partnerAgg.get(key) ?? {
-        displayName: mate.displayName,
+        memberId: mateMemberId,
+        displayName: mateName,
         games: 0,
         wins: 0,
         draws: 0,
@@ -385,9 +401,11 @@ export function computeMemberProfileStats(
 
     for (const opp of opponents) {
       const oppMemberId = resolveMemberId(opp.participantId, opp.memberId);
-      const key = oppMemberId != null ? `m:${oppMemberId}` : `n:${opp.displayName}`;
+      const oppName = resolveCurrentName(opp.participantId, opp.displayName, opp.memberId);
+      const key = oppMemberId != null ? `m:${oppMemberId}` : `n:${oppName}`;
       const row = rivalAgg.get(key) ?? {
-        displayName: opp.displayName,
+        memberId: oppMemberId,
+        displayName: oppName,
         games: 0,
         wins: 0,
         draws: 0,
@@ -402,6 +420,15 @@ export function computeMemberProfileStats(
 
     const eloImpact = match.eloApplied?.find((imp) => imp.memberId === memberId);
 
+    const partnerEntries: MemberMatchParticipantRef[] = teammates.map((t) => ({
+      memberId: resolveMemberId(t.participantId, t.memberId),
+      displayName: resolveCurrentName(t.participantId, t.displayName, t.memberId),
+    }));
+    const opponentEntries: MemberMatchParticipantRef[] = opponents.map((o) => ({
+      memberId: resolveMemberId(o.participantId, o.memberId),
+      displayName: resolveCurrentName(o.participantId, o.displayName, o.memberId),
+    }));
+
     recentMatches.push({
       matchId: match.id,
       sessionId: match.sessionId,
@@ -409,8 +436,10 @@ export function computeMemberProfileStats(
       startsAt: session?.startsAt ?? "",
       roundNo: match.roundNo,
       courtNo: match.courtNo,
-      partners: teammates.map((t) => t.displayName),
-      opponents: opponents.map((o) => o.displayName),
+      partners: partnerEntries.map((p) => p.displayName),
+      opponents: opponentEntries.map((o) => o.displayName),
+      partnerEntries,
+      opponentEntries,
       myScore,
       oppScore,
       result,
@@ -428,7 +457,7 @@ export function computeMemberProfileStats(
   const toRelationList = (
     map: Map<
       string,
-      { displayName: string; games: number; wins: number; draws: number; losses: number }
+      { memberId: number | null; displayName: string; games: number; wins: number; draws: number; losses: number }
     >
   ): MemberRelationStat[] =>
     Array.from(map.entries()).map(([key, row]) => ({

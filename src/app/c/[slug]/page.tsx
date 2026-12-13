@@ -43,15 +43,27 @@ export default function ClubHomePage() {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center">
         <p className="text-sm font-bold text-slate-900">클럽을 찾을 수 없습니다</p>
-        <p className="mt-1 text-xs text-slate-500">
-          초대 링크(`/c/{slug}`)를 다시 확인하거나 데모 클럽으로 이동해 보세요.
+        <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+          초대 링크(
+          <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
+            /c/{slug}
+          </code>
+          )를 다시 확인하거나 홈 또는 데모 클럽으로 이동해 보세요.
         </p>
-        <Link
-          href="/c/gangnam-rally"
-          className="mt-4 inline-flex items-center gap-1 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white"
-        >
-          강남 랠리방으로 이동
-        </Link>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            홈으로 돌아가기
+          </Link>
+          <Link
+            href="/c/gangnam-rally"
+            className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+          >
+            강남 랠리방으로 이동
+          </Link>
+        </div>
       </div>
     );
   }

@@ -48,8 +48,8 @@ export function CopyButton({
       type="button"
       onClick={handleCopy}
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-xl font-medium transition active:scale-[0.98]",
-        size === "sm" ? "px-3 py-1.5 text-xs" : "px-4 py-2.5 text-sm",
+        "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl font-medium whitespace-nowrap transition active:scale-[0.98]",
+        size === "sm" ? "px-3 py-2 text-xs" : "px-4 py-2.5 text-sm",
         variant === "primary" &&
           "bg-teal-700 text-white hover:bg-teal-800 shadow-xs",
         variant === "secondary" &&

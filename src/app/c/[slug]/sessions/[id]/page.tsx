@@ -977,6 +977,19 @@ export default function SessionDetailPage() {
               </button>
             )}
           </div>
+
+          {!myParticipation &&
+            ((session.minNtrp != null && selectedMember.ntrp < session.minNtrp) ||
+              (session.maxNtrp != null && selectedMember.ntrp > session.maxNtrp)) && (
+              <p
+                role="alert"
+                className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900"
+              >
+                권장 NTRP 범위({session.minNtrp != null ? formatNtrp(session.minNtrp) : "무관"}~
+                {session.maxNtrp != null ? formatNtrp(session.maxNtrp) : "무관"}) 밖입니다
+                (현재 NTRP {formatNtrp(selectedMember.ntrp)}). 참고 후 신청해 주세요.
+              </p>
+            )}
         </section>
       )}
 
@@ -1141,7 +1154,7 @@ export default function SessionDetailPage() {
               className="flex items-center justify-between gap-1 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2"
             >
               <div className="min-w-0">
-                <p className="truncate text-xs font-bold text-slate-900">
+                <p className="break-words text-xs leading-snug font-bold text-slate-900">
                   {index + 1}.{" "}
                   {canViewThisSession
                     ? formatMemberDisplayName(p.displayName, realName, showRealNames)

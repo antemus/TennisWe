@@ -66,6 +66,13 @@ export default function MemberProfilePage() {
 
   const { member, bestPartners, rivals, recentMatches } = profile;
   const showRealNames = canViewRealName(role, snapshot.club);
+  const memberMap = new Map(snapshot.members.map((m) => [m.id, m]));
+  const formatRef = (ref: { memberId: number | null; displayName: string }) =>
+    formatMemberDisplayName(
+      ref.displayName,
+      ref.memberId != null ? memberMap.get(ref.memberId)?.depositorName : null,
+      showRealNames
+    );
 
   return (
     <div className="space-y-4">
@@ -142,7 +149,7 @@ export default function MemberProfilePage() {
               <div key={partner.key} className="rounded-xl bg-slate-50 p-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-900">
-                    {idx + 1}. {partner.displayName}
+                    {idx + 1}. {formatRef(partner)}
                   </span>
                   <span className="font-bold text-teal-700">
                     승률 {partner.winRate}% ({partner.wins}승 {partner.draws}무{" "}
@@ -176,7 +183,7 @@ export default function MemberProfilePage() {
                 key={rival.key}
                 className="flex items-center justify-between py-2 text-xs"
               >
-                <span className="font-bold text-slate-900">{rival.displayName}</span>
+                <span className="font-bold text-slate-900">{formatRef(rival)}</span>
                 <span className="text-slate-600">
                   {rival.games}전 {rival.wins}승 {rival.draws}무 {rival.losses}패 (승률{" "}
                   {rival.winRate}%)
@@ -238,9 +245,11 @@ export default function MemberProfilePage() {
                   <span>
                     파트너:{" "}
                     <strong>
-                      {m.partners.length > 0 ? m.partners.join(", ") : "단식"}
+                      {m.partnerEntries.length > 0
+                        ? m.partnerEntries.map(formatRef).join(", ")
+                        : "단식"}
                     </strong>{" "}
-                    · 상대: {m.opponents.join(", ")}
+                    · 상대: {m.opponentEntries.map(formatRef).join(", ")}
                   </span>
                   {m.eloDelta != null && (
                     <span

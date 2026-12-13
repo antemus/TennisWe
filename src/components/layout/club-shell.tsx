@@ -110,7 +110,8 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   const mode = getClubMode(slug);
   const myMember = getMyMember(slug);
   const isLoading = loadingClubSlug === slug && !snapshot && !gateInfo;
-  const clubName = snapshot?.club.name ?? gateInfo?.name ?? slug;
+  const isClubMissing = !isLoading && !snapshot && !gateInfo;
+  const clubName = snapshot?.club.name ?? gateInfo?.name ?? (isClubMissing ? "클럽 없음" : slug);
   const isPrivateBlocked =
     mode === "live"
       ? Boolean(!snapshot && gateInfo && !gateInfo.isPublic && gateInfo.myStatus !== "active")
@@ -321,11 +322,11 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                   <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
                     LIVE DB
                   </span>
-                ) : (
+                ) : !isClubMissing ? (
                   <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
                     DEMO
                   </span>
-                )}
+                ) : null}
               </div>
               <h1 className="truncate text-base font-bold tracking-tight text-slate-900">
                 {clubName}
@@ -341,7 +342,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 nextPath={pathname || `/c/${slug}`}
               />
             )}
-            {!isPrivateBlocked && (
+            {!isPrivateBlocked && !isClubMissing && (
               <button
                 type="button"
                 onClick={handleShareLink}
@@ -355,7 +356,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
         </div>
 
         {/* Live status bar OR Demo role switcher */}
-        {mode === "live" ? (
+        {isClubMissing ? null : mode === "live" ? (
           <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-emerald-50/80 px-3 py-1.5 text-[11px]">
             <div className="min-w-0 truncate font-medium text-emerald-900">
               {isPrivateBlocked ? (
@@ -420,8 +421,8 @@ export function ClubShell({ slug, children }: ClubShellProps) {
             </div>
           </div>
         ) : (
-          <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-slate-100 p-1">
-            <div className="flex items-center gap-1.5 pl-2">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-slate-100 p-1">
+            <div className="flex items-center gap-1.5 pl-1.5">
               <span className="text-[11px] font-medium text-slate-500">시점 체험</span>
               <button
                 type="button"
@@ -431,20 +432,20 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                   window.setTimeout(() => setResetDone(false), 1500);
                 }}
                 title="데모 데이터 초기화"
-                className="inline-flex items-center gap-0.5 rounded-md bg-white/70 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
+                className="inline-flex items-center gap-0.5 rounded-md bg-white/70 px-2 py-1 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
                 <span>{resetDone ? "초기화됨" : "초기화"}</span>
               </button>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5 sm:gap-1">
               {ROLE_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   onClick={() => setRole(opt.value)}
                   className={cn(
-                    "rounded-lg px-2.5 py-1 text-[11px] font-semibold transition",
+                    "rounded-lg px-2 py-1 text-[11px] font-semibold whitespace-nowrap transition sm:px-2.5",
                     role === opt.value
                       ? "bg-white text-teal-800 shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
@@ -892,7 +893,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
       </main>
 
       {/* Fixed Mobile Bottom Navigation */}
-      {!isPrivateBlocked && (
+      {!isPrivateBlocked && !isClubMissing && (
         <nav
           aria-label="클럽 하단 메뉴"
           className="pb-safe fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-slate-200 bg-white/95 px-2 pt-1.5 backdrop-blur-md"

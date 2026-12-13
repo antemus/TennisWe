@@ -114,6 +114,18 @@ export default function ClubSessionsPage() {
   async function handleCreateSession(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
+    if (!title.trim()) {
+      setFormError("모임 제목을 입력해 주세요.");
+      return;
+    }
+    if (!location.trim()) {
+      setFormError("코트 장소를 입력해 주세요.");
+      return;
+    }
+    if (!dateStr || !startTime || !endTime) {
+      setFormError("모임 날짜와 시작·종료 시간을 모두 입력해 주세요.");
+      return;
+    }
     try {
       const startsAt = `${dateStr}T${startTime}:00+09:00`;
       const endsAt = `${dateStr}T${endTime}:00+09:00`;
@@ -198,6 +210,7 @@ export default function ClubSessionsPage() {
       {/* Interactive Create Session Form */}
       {canCreateSession && showCreateForm && (
         <form
+          noValidate
           onSubmit={handleCreateSession}
           className="space-y-3 rounded-2xl border border-teal-200 bg-white p-4 shadow-xs"
         >
@@ -498,7 +511,10 @@ export default function ClubSessionsPage() {
           </div>
 
           {formError && (
-            <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+            <p
+              role="alert"
+              className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
+            >
               {formError}
             </p>
           )}
@@ -666,7 +682,7 @@ export default function ClubSessionsPage() {
                 </div>
 
                 <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                  <div className="min-w-0 text-xs">
+                  <div className="min-w-0 break-keep text-xs">
                     {totalCost > 0 && (
                       <p className="font-bold text-slate-900">
                         총비용 {formatKRW(totalCost)}

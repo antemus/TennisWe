@@ -34,11 +34,11 @@ import { cn, formatMatchFormatLabel, formatNtrp, formatSessionDate } from "@/lib
 import type { Match, MatchFormat } from "@/types/domain";
 
 const FORMAT_OPTIONS: { value: MatchFormat; label: string }[] = [
-  { value: "kdk", label: "KDK 복식" },
-  { value: "hanul", label: "한울 혼복" },
-  { value: "balanced", label: "밸런스 랜덤" },
-  { value: "fixed_doubles", label: "고정복식" },
-  { value: "singles", label: "단식" },
+  { value: "kdk", label: formatMatchFormatLabel("kdk") },
+  { value: "hanul", label: formatMatchFormatLabel("hanul") },
+  { value: "balanced", label: formatMatchFormatLabel("balanced") },
+  { value: "fixed_doubles", label: formatMatchFormatLabel("fixed_doubles") },
+  { value: "singles", label: formatMatchFormatLabel("singles") },
 ];
 
 const ROUND_OPTIONS = [2, 3, 4, 5, 6];
@@ -235,14 +235,14 @@ export default function BracketPage() {
           </select>
 
           {/* Format Chips */}
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+          <div className="flex flex-wrap gap-1.5">
             {FORMAT_OPTIONS.map((fmt) => (
               <button
                 key={fmt.value}
                 type="button"
                 onClick={() => setSelectedFormat(fmt.value)}
                 className={cn(
-                  "shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold transition",
+                  "rounded-full px-3 py-1.5 text-[11px] font-semibold transition",
                   selectedFormat === fmt.value
                     ? "bg-teal-700 text-white"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -425,11 +425,11 @@ export default function BracketPage() {
                         </div>
                       </div>
 
-                      <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
                         {/* Team A */}
                         <div
                           className={cn(
-                            "space-y-1 rounded-xl p-2.5",
+                            "min-w-0 space-y-1 overflow-hidden rounded-xl p-2 sm:p-2.5",
                             aWon
                               ? "bg-emerald-50 ring-1 ring-emerald-300"
                               : "bg-teal-50/70"
@@ -447,23 +447,26 @@ export default function BracketPage() {
                             const resolvedMemberId =
                               player.memberId ??
                               participantMap.get(player.participantId)?.memberId;
+                            const liveMember =
+                              resolvedMemberId != null
+                                ? memberMap.get(resolvedMemberId)
+                                : undefined;
+                            const baseName = liveMember?.nickname ?? player.displayName;
                             return (
                               <p
                                 key={player.participantId}
-                                className="truncate text-xs font-bold text-slate-900"
+                                className="break-words text-xs leading-snug font-bold text-slate-900"
                               >
                                 {canViewThisSession
                                   ? formatMemberDisplayName(
-                                      player.displayName,
-                                      resolvedMemberId != null
-                                        ? memberMap.get(resolvedMemberId)?.depositorName
-                                        : null,
+                                      baseName,
+                                      liveMember?.depositorName ?? null,
                                       showRealNames
                                     )
-                                  : maskDisplayName(player.displayName)}{" "}
+                                  : maskDisplayName(baseName)}{" "}
                                 {canViewThisSession && (
                                   <span className="font-normal text-slate-500">
-                                    ({formatNtrp(player.ntrp)})
+                                    ({formatNtrp(liveMember?.ntrp ?? player.ntrp)})
                                   </span>
                                 )}
                               </p>
@@ -472,8 +475,8 @@ export default function BracketPage() {
                         </div>
 
                         {/* Score */}
-                        <div className="flex flex-col items-center px-1">
-                          <div className="rounded-xl bg-slate-900 px-3 py-1.5 text-sm font-extrabold tracking-wider text-white">
+                        <div className="flex shrink-0 flex-col items-center px-0.5 sm:px-1">
+                          <div className="rounded-xl bg-slate-900 px-2.5 py-1.5 text-sm font-extrabold tracking-wider text-white sm:px-3">
                             {match.teamAScore ?? "-"} : {match.teamBScore ?? "-"}
                           </div>
                           {firstImpactA && firstImpactB && (
@@ -487,7 +490,7 @@ export default function BracketPage() {
                         {/* Team B */}
                         <div
                           className={cn(
-                            "space-y-1 rounded-xl p-2.5 text-right",
+                            "min-w-0 space-y-1 overflow-hidden rounded-xl p-2 text-right sm:p-2.5",
                             bWon
                               ? "bg-emerald-50 ring-1 ring-emerald-300"
                               : "bg-slate-100/80"
@@ -507,25 +510,28 @@ export default function BracketPage() {
                             const resolvedMemberId =
                               player.memberId ??
                               participantMap.get(player.participantId)?.memberId;
+                            const liveMember =
+                              resolvedMemberId != null
+                                ? memberMap.get(resolvedMemberId)
+                                : undefined;
+                            const baseName = liveMember?.nickname ?? player.displayName;
                             return (
                               <p
                                 key={player.participantId}
-                                className="truncate text-xs font-bold text-slate-900"
+                                className="break-words text-xs leading-snug font-bold text-slate-900"
                               >
                                 {canViewThisSession && (
                                   <span className="font-normal text-slate-500">
-                                    ({formatNtrp(player.ntrp)})
+                                    ({formatNtrp(liveMember?.ntrp ?? player.ntrp)})
                                   </span>
                                 )}{" "}
                                 {canViewThisSession
                                   ? formatMemberDisplayName(
-                                      player.displayName,
-                                      resolvedMemberId != null
-                                        ? memberMap.get(resolvedMemberId)?.depositorName
-                                        : null,
+                                      baseName,
+                                      liveMember?.depositorName ?? null,
                                       showRealNames
                                     )
-                                  : maskDisplayName(player.displayName)}
+                                  : maskDisplayName(baseName)}
                               </p>
                             );
                           })}
@@ -643,7 +649,11 @@ export default function BracketPage() {
           <h3 className="text-sm font-bold text-slate-900">오늘의 모임 순위</h3>
           <p className="text-[11px] text-slate-500">완료된 경기 기준 승점 · 득실차 집계</p>
           <ul className="mt-2.5 divide-y divide-slate-100">
-            {standings.map((row, idx) => (
+            {standings.map((row, idx) => {
+              const mId = participantMap.get(row.participantId)?.memberId;
+              const liveMember = mId != null ? memberMap.get(mId) : undefined;
+              const baseName = liveMember?.nickname ?? row.displayName;
+              return (
               <li
                 key={row.participantId}
                 className="flex items-center justify-between py-2 text-xs"
@@ -653,14 +663,11 @@ export default function BracketPage() {
                   <span className="font-bold text-slate-900">
                     {canViewThisSession
                       ? formatMemberDisplayName(
-                          row.displayName,
-                          (() => {
-                            const mId = participantMap.get(row.participantId)?.memberId;
-                            return mId != null ? memberMap.get(mId)?.depositorName : null;
-                          })(),
+                          baseName,
+                          liveMember?.depositorName ?? null,
                           showRealNames
                         )
-                      : maskDisplayName(row.displayName)}
+                      : maskDisplayName(baseName)}
                   </span>
                 </div>
                 <div className="flex items-center gap-3 text-[11px]">
@@ -675,7 +682,8 @@ export default function BracketPage() {
                   </span>
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </section>
       )}

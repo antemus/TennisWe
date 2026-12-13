@@ -67,7 +67,7 @@ export default function RankingPage() {
             type="button"
             onClick={() => setSortBy(opt.key)}
             className={cn(
-              "rounded-xl py-1.5 text-xs font-semibold transition",
+              "rounded-xl py-2 text-xs font-semibold transition",
               sortBy === opt.key
                 ? "bg-white text-teal-800 shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
@@ -97,7 +97,7 @@ export default function RankingPage() {
                 <div className="mx-auto flex h-7 w-7 items-center justify-center rounded-full bg-teal-700 text-xs font-extrabold text-white">
                   {member.rank}
                 </div>
-                <p className="mt-1.5 truncate text-xs font-bold text-slate-900">
+                <p className="mt-1.5 break-keep text-xs leading-tight font-bold text-slate-900">
                   {canViewMemberDetails
                     ? formatMemberDisplayName(
                         member.nickname,

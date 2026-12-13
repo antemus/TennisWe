@@ -461,9 +461,9 @@ export function SessionSettlementPanel({
           {/* Bank Copy & Unpaid Notice Copy */}
           <div className="mt-3 rounded-xl border border-teal-100 bg-teal-50/70 p-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-semibold text-teal-800">입금 계좌</p>
-                <p className="truncate text-xs font-bold text-slate-900">
+                <p className="break-all text-xs font-bold text-slate-900">
                   {activeSettlement.bankInfo}
                 </p>
               </div>
