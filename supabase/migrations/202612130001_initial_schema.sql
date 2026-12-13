@@ -636,6 +636,7 @@ declare
   v_session public.sessions%rowtype;
   v_member public.club_members%rowtype;
   v_existing public.session_participants%rowtype;
+  v_has_existing boolean := false;
   v_confirmed_count integer;
   v_next_waitlist integer;
   v_result public.session_participants%rowtype;
@@ -672,7 +673,9 @@ begin
   where session_id = p_session_id
     and member_id = v_member.id;
 
-  if found and v_existing.status in ('confirmed', 'waitlisted') then
+  v_has_existing := found;
+
+  if v_has_existing and v_existing.status in ('confirmed', 'waitlisted') then
     return v_existing;
   end if;
 
@@ -682,7 +685,7 @@ begin
     and status = 'confirmed';
 
   if v_confirmed_count < v_session.capacity then
-    if found then
+    if v_has_existing then
       update public.session_participants
       set status = 'confirmed',
           waitlist_order = null,
@@ -704,7 +707,7 @@ begin
     where session_id = p_session_id
       and status = 'waitlisted';
 
-    if found then
+    if v_has_existing then
       update public.session_participants
       set status = 'waitlisted',
           waitlist_order = v_next_waitlist,
@@ -720,6 +723,10 @@ begin
       )
       returning * into v_result;
     end if;
+  end if;
+
+  if v_result.id is null then
+    raise exception 'Failed to persist session participation';
   end if;
 
   return v_result;

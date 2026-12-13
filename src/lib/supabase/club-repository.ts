@@ -327,10 +327,15 @@ export async function joinSessionDb(
   if (error || !data) {
     throw new Error(error?.message ?? "모임 참석 신청에 실패했습니다.");
   }
-  const row = data as DbSessionParticipantRow;
+  const row = data as Partial<DbSessionParticipantRow>;
+  if (!row.id || (row.status !== "confirmed" && row.status !== "waitlisted")) {
+    throw new Error(
+      "참석 신청이 DB에 저장되지 않았습니다. Supabase SQL Editor에서 최신 마이그레이션(202612130003_fix_join_session_rpc.sql)을 실행해 주세요."
+    );
+  }
   return {
-    status: row.status === "waitlisted" ? "waitlisted" : "confirmed",
-    waitlistOrder: row.waitlist_order,
+    status: row.status,
+    waitlistOrder: row.waitlist_order ?? null,
   };
 }
 
