@@ -6,8 +6,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarCheck2,
-  CheckCircle2,
-  Database,
+  Lock,
   Plus,
   RefreshCw,
   Sparkles,
@@ -20,6 +19,7 @@ import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { siteConfig } from "@/config/site";
+import { fetchClubGateInfoLive } from "@/lib/supabase/club-repository";
 
 interface HomeHubClientProps {
   supabaseConfigured: boolean;
@@ -58,6 +58,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [ownerNickname, setOwnerNickname] = useState("");
   const [nicknameRule, setNicknameRule] = useState("");
   const [requireJoinApproval, setRequireJoinApproval] = useState(false);
+  const [isPrivate, setIsPrivate] = useState(false);
   const [clubDesc, setClubDesc] = useState("");
   const [bankAccount, setBankAccount] = useState("");
   const [creating, setCreating] = useState(false);
@@ -85,6 +86,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
       const { club } = await createClub({
         name: clubName,
         description: clubDesc,
+        isPublic: !isPrivate,
         ownerNickname: ownerNickname.trim(),
         nicknameRule: nicknameRule.trim(),
         requireJoinApproval,
@@ -94,6 +96,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
       setOwnerNickname("");
       setNicknameRule("");
       setRequireJoinApproval(false);
+      setIsPrivate(false);
       setClubDesc("");
       setBankAccount("");
       setShowCreate(false);
@@ -107,9 +110,10 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
     }
   }
 
-  function handleInviteGo(e: FormEvent) {
+  async function handleInviteGo(e: FormEvent) {
     e.preventDefault();
-    const code = inviteInput.trim().toLowerCase();
+    const rawCode = inviteInput.trim();
+    const code = rawCode.toLowerCase();
     if (!code) return;
     const matchedLive = liveClubs.find(
       (c) => c.slug.toLowerCase() === code || c.inviteCode.toLowerCase() === code
@@ -125,33 +129,45 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
     const matched = customClubs.find(
       (c) => c.slug.toLowerCase() === code || c.inviteCode.toLowerCase() === code
     );
-    router.push(`/c/${matched ? matched.slug : code}`);
+    if (matched) {
+      router.push(`/c/${matched.slug}`);
+      return;
+    }
+    if (supabaseConfigured) {
+      const gate = await fetchClubGateInfoLive(rawCode);
+      if (gate) {
+        const suffix =
+          gate.slug.toLowerCase() !== code
+            ? `?code=${encodeURIComponent(rawCode.toUpperCase())}`
+            : "";
+        router.push(`/c/${gate.slug}${suffix}`);
+        return;
+      }
+    }
+    router.push(`/c/${code}`);
   }
 
   return (
     <div className="mx-auto min-h-dvh w-full max-w-[480px] bg-slate-50 shadow-xl shadow-slate-200/70">
       {/* Hero */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-teal-900 via-teal-800 to-emerald-800 px-5 pt-8 pb-7 text-white">
+      <section className="relative overflow-hidden bg-gradient-to-br from-teal-900 via-teal-800 to-emerald-800 px-5 pt-6 pb-7 text-white">
         <div className="absolute -top-10 -right-10 h-40 w-40 rounded-full bg-lime-300/15 blur-2xl" />
-        <div className="flex items-center justify-between gap-2">
+        <div className="relative flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium backdrop-blur-xs">
             <span className="h-2 w-2 rounded-full bg-lime-300" />
-            <span>{siteConfig.name} · 가칭</span>
+            <span>{siteConfig.name}</span>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium text-teal-50">
-            <Database className="h-3 w-3" />
-            {supabaseConfigured ? "Supabase 연결됨" : "로컬 데모 모드"}
-          </span>
+          <KakaoLoginButton compact nextPath="/" />
         </div>
 
         <h1 className="mt-4 text-2xl leading-snug font-bold tracking-tight">
-          테니스 오픈채팅방 운영,
-          <br />
-          <span className="text-lime-300">공지·대진표·정산</span>을 한 링크로
+          테니스We
+          <span className="mt-0.5 block text-base font-semibold text-lime-300">
+            테니스 클럽 · 오픈채팅방 운영 플랫폼
+          </span>
         </h1>
-        <p className="mt-2.5 text-sm leading-relaxed text-teal-50/90">
-          복붙과 수기 정산 없이 초대 링크 하나로 모임 모집부터 코트 현장 KDK 대진표,
-          1/N 입금 확인까지 한 번에 처리하세요.
+        <p className="mt-2 text-xs leading-relaxed text-teal-50/90">
+          모임 모집 · 자동 대진표 · 랭킹 · 1/N 정산을 한 링크로 간편하게 관리하세요.
         </p>
 
         <div className="mt-5 flex flex-col gap-2.5">
@@ -174,8 +190,6 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             <Plus className="h-4 w-4" />
             새 클럽 / 오픈채팅방 만들기
           </button>
-
-          <KakaoLoginButton nextPath="/" />
         </div>
       </section>
 
@@ -308,6 +322,17 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                     <strong>가입 승인제</strong> 사용 (신규 가입 시 운영진 승인 후 정회원 전환)
                   </span>
                 </label>
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={isPrivate}
+                    onChange={(e) => setIsPrivate(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                  />
+                  <span>
+                    <strong>비공개 클럽</strong>으로 만들기 (회원 외 입장 불가 · 초대코드 가입)
+                  </span>
+                </label>
                 {createError && (
                   <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
                     {createError}
@@ -324,13 +349,13 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             </form>
           ))}
 
-        {/* Live Supabase Clubs */}
+        {/* Active Clubs */}
         {supabaseConfigured && (
           <section className="rounded-2xl border border-emerald-200 bg-white p-4">
             <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-emerald-800 uppercase">
+              <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-emerald-800">
                 <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                Supabase 실DB 클럽 ({liveClubs.length})
+                운영 중인 클럽 ({liveClubs.length})
               </h2>
               <button
                 type="button"
@@ -343,7 +368,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             </div>
             {liveClubs.length === 0 ? (
               <p className="mt-2 text-xs leading-relaxed text-slate-500">
-                아직 Supabase에 등록된 클럽이 없습니다. 위{" "}
+                아직 등록된 클럽이 없습니다. 위{" "}
                 <strong>새 클럽 / 오픈채팅방 만들기</strong>로 첫 클럽을 만들어 보세요!
               </p>
             ) : (
@@ -354,17 +379,20 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                     href={`/c/${club.slug}`}
                     className="flex items-center justify-between rounded-xl border border-emerald-100 bg-emerald-50/40 px-3.5 py-2.5 transition hover:border-emerald-300 hover:bg-emerald-50"
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 pr-2">
                       <div className="flex items-center gap-1.5">
                         <p className="truncate text-sm font-bold text-slate-900">
                           {club.name}
                         </p>
-                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                          LIVE DB
-                        </span>
+                        {!club.isPublic && (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                            <Lock className="h-2.5 w-2.5" />
+                            비공개
+                          </span>
+                        )}
                       </div>
                       <p className="truncate text-xs text-slate-500">
-                        초대코드 {club.inviteCode} · /c/{club.slug}
+                        {club.description || "오픈채팅방 테니스 클럽"}
                       </p>
                     </div>
                     <ArrowRight className="h-4 w-4 shrink-0 text-emerald-700" />
@@ -441,19 +469,6 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
               );
             })}
           </div>
-        </section>
-
-        {/* Kakao Auth & Phase Status */}
-        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-950">
-          <div className="flex items-center gap-1.5 font-bold">
-            <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-            <span>Phase 1 완료 상태: 설계 · DB 스키마 · 모바일 PWA 셸</span>
-          </div>
-          <p className="mt-1.5 leading-relaxed text-emerald-900/85">
-            모임·대진표·랭킹은 <strong>비로그인으로 즉시 열람</strong>할 수 있으며,{" "}
-            <code className="rounded bg-white/80 px-1 py-0.5">.env.local</code>에 Supabase 키를
-            연결하면 Phase 2에서 카카오 로그인 및 실시간 DB 저장이 활성화됩니다.
-          </p>
         </section>
       </div>
     </div>

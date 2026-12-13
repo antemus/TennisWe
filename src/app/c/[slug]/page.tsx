@@ -81,6 +81,11 @@ export default function ClubHomePage() {
               <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
                 초대코드: {club.inviteCode}
               </span>
+              {!club.isPublic && (
+                <span className="rounded-md bg-slate-200 px-2 py-0.5 font-semibold text-slate-700">
+                  비공개
+                </span>
+              )}
               {club.requireJoinApproval && (
                 <span className="rounded-md bg-amber-50 px-2 py-0.5 font-semibold text-amber-800 ring-1 ring-amber-200">
                   가입 승인제

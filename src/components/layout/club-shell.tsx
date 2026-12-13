@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   Clock,
   Home,
+  Lock,
   Pencil,
   RefreshCw,
   RotateCcw,
@@ -46,6 +47,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     ensureClubLoaded,
     refreshClub,
     getClubMode,
+    getClubGateInfo,
     getMyMember,
     loadingClubSlug,
     joinClub,
@@ -57,6 +59,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
 
   // Join club inline form state for live clubs (never auto-fill Kakao name as open-chat nickname)
   const [joinNickname, setJoinNickname] = useState("");
+  const [joinInviteCode, setJoinInviteCode] = useState("");
   const [joinDepositorName, setJoinDepositorName] = useState("");
   const [joinGender, setJoinGender] = useState<Gender>("M");
   const [joinNtrp, setJoinNtrp] = useState(3.0);
@@ -75,10 +78,22 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   const [profileFeedback, setProfileFeedback] = useState<string | null>(null);
 
   const snapshot = resolveSnapshot(slug);
+  const gateInfo = getClubGateInfo(slug);
   const mode = getClubMode(slug);
   const myMember = getMyMember(slug);
-  const isLoading = loadingClubSlug === slug && !snapshot;
-  const clubName = snapshot?.club.name ?? slug;
+  const isLoading = loadingClubSlug === slug && !snapshot && !gateInfo;
+  const clubName = snapshot?.club.name ?? gateInfo?.name ?? slug;
+  const isPrivateBlocked =
+    mode === "live"
+      ? Boolean(!snapshot && gateInfo && !gateInfo.isPublic && gateInfo.myStatus !== "active")
+      : Boolean(snapshot && !snapshot.club.isPublic && role === "guest");
+
+  useEffect(() => {
+    const codeParam = new URLSearchParams(window.location.search).get("code");
+    if (codeParam) {
+      setJoinInviteCode(codeParam);
+    }
+  }, [slug]);
 
   useEffect(() => {
     void ensureClubLoaded(slug, { maxAgeMs: 2000 });
@@ -136,6 +151,10 @@ export function ClubShell({ slug, children }: ClubShellProps) {
 
   async function handleJoinClubSubmit(e: FormEvent) {
     e.preventDefault();
+    if (isPrivateBlocked && !joinInviteCode.trim()) {
+      setJoinError("비공개 클럽 초대코드를 입력해 주세요.");
+      return;
+    }
     if (!joinNickname.trim()) {
       setJoinError("오픈채팅방에서 사용하는 닉네임을 입력해 주세요.");
       return;
@@ -146,6 +165,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
       await joinClub(slug, {
         nickname: joinNickname.trim(),
         depositorName: joinDepositorName.trim() || authDisplayName || "",
+        inviteCode: isPrivateBlocked ? joinInviteCode.trim() : undefined,
         gender: joinGender,
         ntrp: joinNtrp,
         careerMonths: 24,
@@ -236,14 +256,16 @@ export function ClubShell({ slug, children }: ClubShellProps) {
             {isLiveAuth && (
               <KakaoLoginButton compact nextPath={pathname || `/c/${slug}`} />
             )}
-            <button
-              type="button"
-              onClick={handleShareLink}
-              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 active:scale-[0.98]"
-            >
-              <Share2 className="h-3.5 w-3.5 text-teal-700" />
-              <span>{linkCopied ? "링크 복사됨" : "초대링크"}</span>
-            </button>
+            {!isPrivateBlocked && (
+              <button
+                type="button"
+                onClick={handleShareLink}
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 active:scale-[0.98]"
+              >
+                <Share2 className="h-3.5 w-3.5 text-teal-700" />
+                <span>{linkCopied ? "링크 복사됨" : "초대링크"}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -251,7 +273,14 @@ export function ClubShell({ slug, children }: ClubShellProps) {
         {mode === "live" ? (
           <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-emerald-50/80 px-3 py-1.5 text-[11px]">
             <div className="min-w-0 truncate font-medium text-emerald-900">
-              {myMember ? (
+              {isPrivateBlocked ? (
+                <span className="inline-flex items-center gap-1 text-slate-700">
+                  <Lock className="h-3 w-3 text-slate-500" />
+                  {gateInfo?.myStatus === "pending"
+                    ? "비공개 클럽 · 가입 승인 대기 중"
+                    : "비공개 클럽 · 회원 전용"}
+                </span>
+              ) : myMember ? (
                 myMember.status === "pending" ? (
                   <span className="text-amber-800">
                     가입 승인 대기 중 · 신청 닉네임: <strong>{myMember.nickname}</strong>
@@ -550,49 +579,158 @@ export function ClubShell({ slug, children }: ClubShellProps) {
 
         {isLoading ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-            Supabase에서 클럽 데이터를 불러오는 중...
+            클럽 데이터를 불러오는 중...
           </div>
+        ) : isPrivateBlocked ? (
+          <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                <Lock className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">비공개 클럽입니다</h2>
+                <p className="text-[11px] font-normal text-slate-500">
+                  회원 외에는 클럽 내용을 열람하거나 입장할 수 없습니다.
+                </p>
+              </div>
+            </div>
+
+            {mode === "demo" ? (
+              <p className="rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+                현재 데모 모드에서 <strong>비로그인</strong> 시점으로 보고 있습니다. 상단{" "}
+                <strong>시점 체험</strong>을 <strong>정회원</strong> 또는{" "}
+                <strong>운영진</strong>으로 변경해 확인해 보세요.
+              </p>
+            ) : !user ? (
+              <div className="space-y-3 pt-1">
+                <p className="text-xs leading-relaxed text-slate-600">
+                  이미 클럽 회원이거나 초대코드를 받으셨다면 먼저{" "}
+                  <strong>카카오 로그인</strong>을 진행해 주세요.
+                </p>
+                <KakaoLoginButton nextPath={pathname || `/c/${slug}`} />
+              </div>
+            ) : gateInfo?.myStatus === "pending" ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
+                <p className="font-bold">가입 승인 대기 중입니다</p>
+                <p className="mt-1 leading-relaxed text-amber-900">
+                  운영진이 가입 신청을 승인하면 비공개 클럽에 입장할 수 있습니다.
+                </p>
+              </div>
+            ) : (
+              <form onSubmit={handleJoinClubSubmit} className="space-y-2.5 pt-1">
+                {gateInfo?.nicknameRule && (
+                  <p className="rounded-xl bg-teal-50/70 px-2.5 py-1.5 text-[11px] font-medium text-teal-900">
+                    닉네임 양식 안내: <strong>{gateInfo.nicknameRule}</strong>
+                  </p>
+                )}
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700">
+                    초대코드 *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={joinInviteCode}
+                    onChange={(e) => setJoinInviteCode(e.target.value)}
+                    placeholder="운영진에게 받은 초대코드 입력 (예: CLUB-JW8B)"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs uppercase outline-none focus:border-teal-600"
+                  />
+                </div>
+                <div className="grid grid-cols-[1fr_auto_auto] gap-1.5">
+                  <input
+                    type="text"
+                    required
+                    value={joinNickname}
+                    onChange={(e) => setJoinNickname(e.target.value)}
+                    placeholder="오픈채팅방 닉네임 직접 입력 *"
+                    className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                  />
+                  <select
+                    value={joinGender}
+                    onChange={(e) => setJoinGender(e.target.value as Gender)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="M">남</option>
+                    <option value="F">여</option>
+                  </select>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={1.0}
+                    max={6.0}
+                    value={joinNtrp}
+                    onChange={(e) => setJoinNtrp(Number(e.target.value))}
+                    aria-label="NTRP"
+                    className="w-16 rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold"
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={joinDepositorName}
+                  onChange={(e) => setJoinDepositorName(e.target.value)}
+                  placeholder="입금자명 (정산 확인용 · 운영진만 열람)"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                />
+                {joinError && (
+                  <p className="text-[11px] font-semibold text-rose-600">{joinError}</p>
+                )}
+                <button
+                  type="submit"
+                  disabled={joiningClub}
+                  className="w-full rounded-xl bg-teal-700 py-2.5 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
+                >
+                  {joiningClub
+                    ? "가입 확인 중..."
+                    : gateInfo?.requireJoinApproval
+                      ? "초대코드 확인 · 가입 신청"
+                      : "초대코드 확인 · 클럽 입장"}
+                </button>
+              </form>
+            )}
+          </section>
         ) : (
           children
         )}
       </main>
 
       {/* Fixed Mobile Bottom Navigation */}
-      <nav
-        aria-label="클럽 하단 메뉴"
-        className="pb-safe fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-slate-200 bg-white/95 px-2 pt-1.5 backdrop-blur-md"
-      >
-        <ul className="grid grid-cols-5 gap-1">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = tab.exact
-              ? pathname === tab.href
-              : pathname.startsWith(tab.href);
+      {!isPrivateBlocked && (
+        <nav
+          aria-label="클럽 하단 메뉴"
+          className="pb-safe fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-slate-200 bg-white/95 px-2 pt-1.5 backdrop-blur-md"
+        >
+          <ul className="grid grid-cols-5 gap-1">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = tab.exact
+                ? pathname === tab.href
+                : pathname.startsWith(tab.href);
 
-            return (
-              <li key={tab.href}>
-                <Link
-                  href={tab.href}
-                  className={cn(
-                    "flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition",
-                    active
-                      ? "bg-teal-50/90 font-semibold text-teal-800"
-                      : "text-slate-500 hover:text-slate-800"
-                  )}
-                >
-                  <Icon
+              return (
+                <li key={tab.href}>
+                  <Link
+                    href={tab.href}
                     className={cn(
-                      "h-5 w-5",
-                      active ? "stroke-[2.3] text-teal-700" : "stroke-[1.8]"
+                      "flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition",
+                      active
+                        ? "bg-teal-50/90 font-semibold text-teal-800"
+                        : "text-slate-500 hover:text-slate-800"
                     )}
-                  />
-                  <span>{tab.label}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+                  >
+                    <Icon
+                      className={cn(
+                        "h-5 w-5",
+                        active ? "stroke-[2.3] text-teal-700" : "stroke-[1.8]"
+                      )}
+                    />
+                    <span>{tab.label}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      )}
     </div>
   );
 }

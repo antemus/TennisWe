@@ -104,6 +104,7 @@ function SettlementsContent() {
   const [bankHolderInput, setBankHolderInput] = useState("");
   const [nicknameRuleInput, setNicknameRuleInput] = useState("");
   const [requireApprovalInput, setRequireApprovalInput] = useState(false);
+  const [isPublicInput, setIsPublicInput] = useState(true);
   const [savingClubSettings, setSavingClubSettings] = useState(false);
   const [editingMemberId, setEditingMemberId] = useState<number | null>(null);
   const [editMemberNickname, setEditMemberNickname] = useState("");
@@ -127,10 +128,12 @@ function SettlementsContent() {
     setBankHolderInput(snapshot.club.bankHolder);
     setNicknameRuleInput(snapshot.club.nicknameRule ?? "");
     setRequireApprovalInput(Boolean(snapshot.club.requireJoinApproval));
+    setIsPublicInput(snapshot.club.isPublic);
   }, [
     snapshot?.club.id,
     snapshot?.club.name,
     snapshot?.club.description,
+    snapshot?.club.isPublic,
     snapshot?.club.bankName,
     snapshot?.club.bankAccount,
     snapshot?.club.bankHolder,
@@ -360,6 +363,7 @@ function SettlementsContent() {
       await updateClubSettings(slug, {
         name: clubNameInput.trim(),
         description: clubDescInput.trim(),
+        isPublic: isPublicInput,
         bankName: bankNameInput.trim(),
         bankAccount: bankAccountInput.trim(),
         bankHolder: bankHolderInput.trim(),
@@ -1288,6 +1292,17 @@ function SettlementsContent() {
                 />
                 <span>
                   <strong>가입 승인제</strong> 켜기 (신규 가입 신청을 운영진이 확인 후 승인)
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={!isPublicInput}
+                  onChange={(e) => setIsPublicInput(!e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                />
+                <span>
+                  <strong>비공개 클럽</strong>으로 전환 (회원 외 입장 불가 · 초대코드로만 가입)
                 </span>
               </label>
               <button

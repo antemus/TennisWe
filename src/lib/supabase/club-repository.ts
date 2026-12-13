@@ -181,10 +181,63 @@ function mapDbMemberRow(row: DbClubMemberRow): ClubMember {
   };
 }
 
+export interface ClubGateInfo {
+  id: number;
+  slug: string;
+  name: string;
+  isPublic: boolean;
+  nicknameRule: string;
+  requireJoinApproval: boolean;
+  myStatus: "none" | "pending" | "active" | "inactive";
+}
+
+export async function fetchClubGateInfoLive(
+  slugOrCode: string
+): Promise<ClubGateInfo | null> {
+  if (!isSupabaseConfigured()) return null;
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return null;
+
+  const trimmed = slugOrCode.trim();
+  if (!trimmed) return null;
+
+  const { data, error } = await supabase.rpc("get_club_gate_info", {
+    p_slug_or_code: trimmed,
+  });
+
+  if (error || !data) return null;
+  const raw = data as {
+    id?: number;
+    slug?: string;
+    name?: string;
+    is_public?: boolean;
+    nickname_rule?: string;
+    require_join_approval?: boolean;
+    my_status?: string;
+  };
+  if (!raw.id || !raw.slug || !raw.name) return null;
+  const status: ClubGateInfo["myStatus"] =
+    raw.my_status === "active" ||
+    raw.my_status === "pending" ||
+    raw.my_status === "inactive"
+      ? raw.my_status
+      : "none";
+  return {
+    id: raw.id,
+    slug: raw.slug,
+    name: raw.name,
+    isPublic: Boolean(raw.is_public),
+    nicknameRule: raw.nickname_rule ?? "",
+    requireJoinApproval: Boolean(raw.require_join_approval),
+    myStatus: status,
+  };
+}
+
 export async function createClubLive(
   input: {
     name: string;
     description: string;
+    isPublic?: boolean;
     bankName?: string;
     bankAccount?: string;
     bankHolder?: string;
@@ -212,7 +265,7 @@ export async function createClubLive(
       description:
         input.description.trim() || "오픈채팅방에서 함께 치는 즐거운 테니스 클럽",
       invite_code: inviteCode,
-      is_public: true,
+      is_public: input.isPublic ?? true,
       bank_name: input.bankName?.trim() || "카카오뱅크",
       bank_account: input.bankAccount?.trim() || "",
       bank_holder: input.bankHolder?.trim() || cleanDepositor || cleanOwnerNickname,
@@ -260,6 +313,7 @@ export async function joinClubLive(
   profile: {
     nickname: string;
     depositorName?: string;
+    inviteCode?: string;
     gender: Gender;
     ntrp: number;
     careerMonths: number;
@@ -280,13 +334,14 @@ export async function joinClubLive(
     p_ntrp: profile.ntrp,
     p_career_months: Math.max(0, Math.floor(profile.careerMonths)),
     p_hand: profile.hand,
+    p_invite_code: profile.inviteCode?.trim() || null,
   });
 
   if (error || !data) {
     const msg = error?.message ?? "클럽 가입에 실패했습니다.";
-    if (msg.includes("join_club")) {
+    if (msg.includes("join_club") || msg.includes("p_invite_code")) {
       throw new Error(
-        `가입 RPC 오류(${msg}). Supabase SQL Editor에서 202612130004_openchat_identity_and_approval.sql을 실행해 주세요.`
+        `가입 RPC 오류(${msg}). Supabase SQL Editor에서 202612130006_private_club_access_rpc.sql을 실행해 주세요.`
       );
     }
     throw new Error(msg);
@@ -306,6 +361,7 @@ export async function updateClubSettingsDb(
   input: {
     name: string;
     description: string;
+    isPublic?: boolean;
     bankName: string;
     bankAccount: string;
     bankHolder: string;
@@ -324,6 +380,7 @@ export async function updateClubSettingsDb(
     .update({
       name: cleanName,
       description: input.description.trim(),
+      is_public: input.isPublic ?? true,
       bank_name: input.bankName.trim(),
       bank_account: input.bankAccount.trim(),
       bank_holder: input.bankHolder.trim(),

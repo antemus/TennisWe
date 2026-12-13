@@ -49,8 +49,10 @@ import {
   createClubLive,
   createMembershipDuesPeriodDb,
   createSessionDb,
+  fetchClubGateInfoLive,
   fetchClubSnapshotLive,
   fetchClubsLive,
+  type ClubGateInfo,
   joinClubLive,
   joinSessionDb,
   recordMatchScoreDb,
@@ -91,6 +93,7 @@ const ACTIVE_MEMBER_STORAGE_KEY = "tenniswe_active_member_v1";
 export interface CreateClubInput {
   name: string;
   description: string;
+  isPublic?: boolean;
   ownerNickname?: string;
   nicknameRule?: string;
   requireJoinApproval?: boolean;
@@ -102,6 +105,7 @@ export interface CreateClubInput {
 export interface JoinClubProfileInput {
   nickname: string;
   depositorName?: string;
+  inviteCode?: string;
   gender: Gender;
   ntrp: number;
   careerMonths: number;
@@ -120,6 +124,7 @@ export interface UpdateMemberProfileInput {
 export interface UpdateClubSettingsInput {
   name: string;
   description: string;
+  isPublic?: boolean;
   bankName: string;
   bankAccount: string;
   bankHolder: string;
@@ -139,6 +144,7 @@ interface DemoContextValue {
   ensureClubLoaded: (slug: string, options?: { maxAgeMs?: number }) => Promise<void>;
   refreshClub: (slug: string, options?: { silent?: boolean }) => Promise<void>;
   getClubMode: (slug: string) => "live" | "demo";
+  getClubGateInfo: (slug: string) => ClubGateInfo | null;
   getMyMember: (slug: string) => ClubMember | null;
   getEffectiveRole: (slug: string) => DemoRole;
   createClub: (input: CreateClubInput) => Promise<{ club: Club; mode: "live" | "demo" }>;
@@ -260,6 +266,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const [liveClubs, setLiveClubs] = useState<Club[]>([]);
   const [liveSnapshots, setLiveSnapshots] = useState<Record<string, ClubSnapshot>>({});
+  const [liveGateInfos, setLiveGateInfos] = useState<Record<string, ClubGateInfo | null>>({});
   const [liveMyMembers, setLiveMyMembers] = useState<Record<string, ClubMember | null>>({});
   const [loadingClubSlug, setLoadingClubSlug] = useState<string | null>(null);
   const attemptedLiveSlugsRef = useRef<Set<string>>(new Set());
@@ -313,6 +320,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     loadedSlugsRef.current.clear();
     inFlightSlugsRef.current.clear();
     lastFetchedAtRef.current = {};
+    setLiveGateInfos({});
     void refreshLiveClubs();
   }, [refreshLiveClubs, user?.id]);
 
@@ -334,6 +342,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           loadedSlugsRef.current.add(slug);
           setLiveSnapshots((prev) => ({ ...prev, [slug]: res.snapshot }));
           setLiveMyMembers((prev) => ({ ...prev, [slug]: res.myMember }));
+          setLiveGateInfos((prev) => ({ ...prev, [slug]: null }));
+        } else {
+          const gate = await fetchClubGateInfoLive(slug);
+          setLiveGateInfos((prev) => ({ ...prev, [slug]: gate }));
+          setLiveSnapshots((prev) => {
+            if (!(slug in prev)) return prev;
+            const next = { ...prev };
+            delete next[slug];
+            return next;
+          });
+          setLiveMyMembers((prev) => ({ ...prev, [slug]: null }));
         }
       } finally {
         inFlightSlugsRef.current.delete(slug);
@@ -388,10 +407,16 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const getClubMode = useCallback(
     (slug: string): "live" | "demo" => {
       if (liveSnapshots[slug]) return "live";
+      if (liveGateInfos[slug]) return "live";
       if (liveClubs.some((c) => c.slug === slug)) return "live";
       return "demo";
     },
-    [liveSnapshots, liveClubs]
+    [liveSnapshots, liveGateInfos, liveClubs]
+  );
+
+  const getClubGateInfo = useCallback(
+    (slug: string): ClubGateInfo | null => liveGateInfos[slug] ?? null,
+    [liveGateInfos]
   );
 
   const getMyMember = useCallback(
@@ -449,7 +474,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         description:
           input.description.trim() || "오픈채팅방에서 함께 치는 즐거운 테니스 클럽",
         inviteCode: slug.toUpperCase().slice(0, 8),
-        isPublic: true,
+        isPublic: input.isPublic ?? true,
         bankName: input.bankName?.trim() || "카카오뱅크",
         bankAccount: input.bankAccount?.trim() || "미등록",
         bankHolder: input.bankHolder?.trim() || "총무",
@@ -504,12 +529,14 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const joinClub = useCallback(
     async (slug: string, profile: JoinClubProfileInput): Promise<ClubMember> => {
       if (!user) throw new Error("카카오 로그인이 필요합니다.");
-      const snap = requireSnapshot(slug);
-      const member = await joinClubLive(snap.club.id, user.id, profile);
-      await refreshClub(slug);
+      const clubId =
+        resolveSnapshot(slug)?.club.id ?? liveGateInfos[slug]?.id ?? null;
+      if (!clubId) throw new Error("클럽 정보를 찾을 수 없습니다.");
+      const member = await joinClubLive(clubId, user.id, profile);
+      await Promise.all([refreshClub(slug), refreshLiveClubs()]);
       return member;
     },
-    [user, requireSnapshot, refreshClub]
+    [user, resolveSnapshot, liveGateInfos, refreshClub, refreshLiveClubs]
   );
 
   const updateClubSettings = useCallback(
@@ -528,6 +555,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         ...current.club,
         name: cleanName,
         description: input.description.trim(),
+        isPublic: input.isPublic ?? current.club.isPublic,
         bankName: input.bankName.trim(),
         bankAccount: input.bankAccount.trim(),
         bankHolder: input.bankHolder.trim(),
@@ -1108,6 +1136,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       ensureClubLoaded,
       refreshClub,
       getClubMode,
+      getClubGateInfo,
       getMyMember,
       getEffectiveRole,
       createClub,
@@ -1148,6 +1177,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       ensureClubLoaded,
       refreshClub,
       getClubMode,
+      getClubGateInfo,
       getMyMember,
       getEffectiveRole,
       createClub,
