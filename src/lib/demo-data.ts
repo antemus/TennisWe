@@ -485,6 +485,112 @@ export function getDemoClubSnapshot(slug: string): ClubSnapshot | null {
   };
 }
 
+/**
+ * Upgrades pre-nickname `gangnam-rally` snapshots cached in browser localStorage
+ * so existing demo sessions and settings stay intact while member names split
+ * into open-chat `nickname` and real `depositorName`.
+ */
+export function migrateLegacyDemoSnapshot(snapshot: ClubSnapshot): {
+  snapshot: ClubSnapshot;
+  changed: boolean;
+} {
+  if (snapshot.club?.slug !== demoClub.slug || !Array.isArray(snapshot.members)) {
+    return { snapshot, changed: false };
+  }
+
+  const canonicalById = new Map(demoMembers.map((m) => [m.id, m]));
+  const upgradedByMemberId = new Map<number, { nickname: string; depositorName: string }>();
+  let changed = false;
+
+  const members = snapshot.members.map((member) => {
+    const canonical = canonicalById.get(member.id);
+    if (
+      canonical &&
+      canonical.depositorName &&
+      !(member.depositorName ?? "").trim() &&
+      member.nickname.trim() === canonical.depositorName
+    ) {
+      upgradedByMemberId.set(member.id, {
+        nickname: canonical.nickname,
+        depositorName: canonical.depositorName,
+      });
+      changed = true;
+      return {
+        ...member,
+        nickname: canonical.nickname,
+        depositorName: canonical.depositorName,
+      };
+    }
+    return member;
+  });
+
+  if (!changed) {
+    return { snapshot, changed: false };
+  }
+
+  const memberIdByParticipantId = new Map<number, number>();
+  const participants = (snapshot.participants ?? []).map((p) => {
+    if (p.memberId != null) {
+      memberIdByParticipantId.set(p.id, p.memberId);
+      const upgraded = upgradedByMemberId.get(p.memberId);
+      if (upgraded && p.displayName.trim() === upgraded.depositorName) {
+        return { ...p, displayName: upgraded.nickname };
+      }
+    }
+    return p;
+  });
+
+  const matches = (snapshot.matches ?? []).map((match) => ({
+    ...match,
+    players: match.players.map((player) => {
+      const resolvedMemberId =
+        player.memberId ?? memberIdByParticipantId.get(player.participantId) ?? null;
+      if (resolvedMemberId == null) return player;
+      const upgraded = upgradedByMemberId.get(resolvedMemberId);
+      if (upgraded && player.displayName.trim() === upgraded.depositorName) {
+        return {
+          ...player,
+          memberId: resolvedMemberId,
+          displayName: upgraded.nickname,
+        };
+      }
+      return player.memberId === undefined
+        ? { ...player, memberId: resolvedMemberId }
+        : player;
+    }),
+  }));
+
+  const settlementItems = (snapshot.settlementItems ?? []).map((item) => {
+    const memberId = memberIdByParticipantId.get(item.participantId);
+    if (memberId == null) return item;
+    const upgraded = upgradedByMemberId.get(memberId);
+    if (upgraded && item.displayName.trim() === upgraded.depositorName) {
+      return { ...item, displayName: upgraded.nickname };
+    }
+    return item;
+  });
+
+  const membershipDues = (snapshot.membershipDues ?? []).map((due) => {
+    const upgraded = upgradedByMemberId.get(due.memberId);
+    if (upgraded && due.memberName.trim() === upgraded.depositorName) {
+      return { ...due, memberName: upgraded.nickname };
+    }
+    return due;
+  });
+
+  return {
+    snapshot: {
+      ...snapshot,
+      members,
+      participants,
+      matches,
+      settlementItems,
+      membershipDues,
+    },
+    changed: true,
+  };
+}
+
 export function buildEmptyClubSnapshot(
   club: Club,
   ownerNickname = "방장",

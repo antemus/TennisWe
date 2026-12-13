@@ -17,7 +17,11 @@ import {
   type BracketFairnessSummary,
   type BracketPlayerInput,
 } from "@/lib/bracket/generator";
-import { buildEmptyClubSnapshot, getDemoClubSnapshot } from "@/lib/demo-data";
+import {
+  buildEmptyClubSnapshot,
+  getDemoClubSnapshot,
+  migrateLegacyDemoSnapshot,
+} from "@/lib/demo-data";
 import {
   ntrpToInitialElo,
   recordMatchScoreInSnapshot,
@@ -316,6 +320,22 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       if (rawSnapshots) {
         const parsedSnapshots = JSON.parse(rawSnapshots) as Record<string, ClubSnapshot>;
         if (parsedSnapshots && typeof parsedSnapshots === "object") {
+          const demoEntry = parsedSnapshots["gangnam-rally"];
+          if (demoEntry) {
+            const migrated = migrateLegacyDemoSnapshot(demoEntry);
+            if (migrated.changed) {
+              const nextSnapshots = {
+                ...parsedSnapshots,
+                "gangnam-rally": migrated.snapshot,
+              };
+              setSnapshots(nextSnapshots);
+              window.localStorage.setItem(
+                SNAPSHOTS_STORAGE_KEY,
+                JSON.stringify(nextSnapshots)
+              );
+              return;
+            }
+          }
           setSnapshots(parsedSnapshots);
         }
       }

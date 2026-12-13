@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getDemoClubSnapshot } from "@/lib/demo-data";
+import { getDemoClubSnapshot, migrateLegacyDemoSnapshot } from "@/lib/demo-data";
 import {
   canViewRealName,
   canViewSessionPrivateData,
@@ -91,5 +91,45 @@ describe("privacy helpers", () => {
     expect(formatMemberDisplayName("플로우", "조영진", false)).toBe("플로우");
     expect(formatMemberDisplayName("조영진", "조영진", true)).toBe("조영진");
     expect(formatMemberDisplayName("플로우", "", true)).toBe("플로우");
+  });
+
+  it("migrates legacy cached gangnam-rally snapshots without depositorName", () => {
+    const current = getDemoClubSnapshot("gangnam-rally");
+    if (!current) throw new Error("Missing fixture");
+
+    const legacy = {
+      ...current,
+      club: { ...current.club, showRealName: true },
+      members: current.members.map((m) => ({
+        ...m,
+        nickname: m.depositorName ?? m.nickname,
+        depositorName: undefined,
+      })),
+      participants: current.participants.map((p) => {
+        const matched = current.members.find((m) => m.id === p.memberId);
+        return matched?.depositorName ? { ...p, displayName: matched.depositorName } : p;
+      }),
+      settlementItems: current.settlementItems.map((item) => {
+        const part = current.participants.find((p) => p.id === item.participantId);
+        const matched = current.members.find((m) => m.id === part?.memberId);
+        return matched?.depositorName ? { ...item, displayName: matched.depositorName } : item;
+      }),
+      membershipDues: current.membershipDues.map((due) => {
+        const matched = current.members.find((m) => m.id === due.memberId);
+        return matched?.depositorName ? { ...due, memberName: matched.depositorName } : due;
+      }),
+    };
+
+    const { snapshot: migrated, changed } = migrateLegacyDemoSnapshot(legacy);
+    expect(changed).toBe(true);
+    expect(migrated.club.showRealName).toBe(true);
+    expect(migrated.members[0].nickname).toBe("랠리킹");
+    expect(migrated.members[0].depositorName).toBe("박준영");
+    expect(migrated.participants[0].displayName).toBe("랠리킹");
+    expect(migrated.settlementItems[4].displayName).toBe("발리마스터");
+    expect(migrated.membershipDues[0].memberName).toBe("랠리킹");
+
+    const secondPass = migrateLegacyDemoSnapshot(migrated);
+    expect(secondPass.changed).toBe(false);
   });
 });
