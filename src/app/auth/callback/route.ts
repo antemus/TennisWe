@@ -1,10 +1,9 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { siteConfig } from "@/config/site";
 import { getSupabaseConfig } from "@/lib/supabase/env";
 
 function sanitizeRedirectPath(rawNext: string | null): string {
-  const fallback = `/c/${siteConfig.defaultClubSlug}`;
+  const fallback = "/";
   if (!rawNext) return fallback;
   const trimmed = rawNext.trim();
   if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {

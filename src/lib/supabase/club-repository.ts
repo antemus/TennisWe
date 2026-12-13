@@ -303,12 +303,30 @@ export async function joinClubLive(
 
 export async function updateClubSettingsDb(
   clubId: number,
-  input: { nicknameRule: string; requireJoinApproval: boolean }
+  input: {
+    name: string;
+    description: string;
+    bankName: string;
+    bankAccount: string;
+    bankHolder: string;
+    nicknameRule: string;
+    requireJoinApproval: boolean;
+  }
 ): Promise<void> {
   const supabase = getClientOrThrow();
+  const cleanName = input.name.trim();
+  if (!cleanName) {
+    throw new Error("클럽 이름은 비워둘 수 없습니다.");
+  }
+
   const { error } = await supabase
     .from("clubs")
     .update({
+      name: cleanName,
+      description: input.description.trim(),
+      bank_name: input.bankName.trim(),
+      bank_account: input.bankAccount.trim(),
+      bank_holder: input.bankHolder.trim(),
       nickname_rule: input.nicknameRule.trim(),
       require_join_approval: input.requireJoinApproval,
       updated_at: new Date().toISOString(),
@@ -316,7 +334,7 @@ export async function updateClubSettingsDb(
     .eq("id", clubId);
   if (error) {
     throw new Error(
-      `클럽 설정 저장 오류(${error.message}). 202612130004_openchat_identity_and_approval.sql 적용 여부를 확인하세요.`
+      `클럽 정보 저장 오류(${error.message}). 202612130004_openchat_identity_and_approval.sql 적용 여부를 확인하세요.`
     );
   }
 }

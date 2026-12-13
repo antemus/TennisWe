@@ -75,7 +75,7 @@ export default function ClubHomePage() {
       {/* Club Bio */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4">
         <div className="flex items-start justify-between gap-2">
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="text-xs leading-relaxed text-slate-600">{club.description}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
               <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
@@ -94,6 +94,14 @@ export default function ClubHomePage() {
               </p>
             )}
           </div>
+          {role === "admin" && (
+            <Link
+              href={`/c/${slug}/settlements?tab=members`}
+              className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100"
+            >
+              클럽 수정
+            </Link>
+          )}
         </div>
       </section>
 

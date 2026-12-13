@@ -175,7 +175,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             새 클럽 / 오픈채팅방 만들기
           </button>
 
-          <KakaoLoginButton nextPath={`/c/${siteConfig.defaultClubSlug}`} />
+          <KakaoLoginButton nextPath="/" />
         </div>
       </section>
 

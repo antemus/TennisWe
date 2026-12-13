@@ -115,6 +115,11 @@ export interface UpdateMemberProfileInput {
 }
 
 export interface UpdateClubSettingsInput {
+  name: string;
+  description: string;
+  bankName: string;
+  bankAccount: string;
+  bankHolder: string;
   nicknameRule: string;
   requireJoinApproval: boolean;
 }
@@ -474,23 +479,51 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const updateClubSettings = useCallback(
     async (slug: string, input: UpdateClubSettingsInput): Promise<void> => {
+      const cleanName = input.name.trim();
+      if (!cleanName) {
+        throw new Error("클럽 이름은 비워둘 수 없습니다.");
+      }
       const current = requireSnapshot(slug);
       if (getClubMode(slug) === "live") {
         await updateClubSettingsDb(current.club.id, input);
-        await refreshClub(slug);
+        await Promise.all([refreshClub(slug), refreshLiveClubs()]);
         return;
       }
+      const nextClub: Club = {
+        ...current.club,
+        name: cleanName,
+        description: input.description.trim(),
+        bankName: input.bankName.trim(),
+        bankAccount: input.bankAccount.trim(),
+        bankHolder: input.bankHolder.trim(),
+        nicknameRule: input.nicknameRule.trim(),
+        requireJoinApproval: input.requireJoinApproval,
+      };
       const updated: ClubSnapshot = {
         ...current,
-        club: {
-          ...current.club,
-          nicknameRule: input.nicknameRule.trim(),
-          requireJoinApproval: input.requireJoinApproval,
-        },
+        club: nextClub,
       };
       persistSnapshots({ ...snapshots, [slug]: updated });
+
+      if (customClubs.some((c) => c.slug === slug)) {
+        const nextCustom = customClubs.map((c) => (c.slug === slug ? nextClub : c));
+        setCustomClubs(nextCustom);
+        try {
+          window.localStorage.setItem(CUSTOM_CLUBS_KEY, JSON.stringify(nextCustom));
+        } catch {
+          // Ignore storage failures.
+        }
+      }
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [
+      requireSnapshot,
+      getClubMode,
+      refreshClub,
+      refreshLiveClubs,
+      snapshots,
+      persistSnapshots,
+      customClubs,
+    ]
   );
 
   const updateMemberProfile = useCallback(

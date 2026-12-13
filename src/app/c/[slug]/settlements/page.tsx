@@ -86,6 +86,11 @@ function SettlementsContent() {
   const [newPeriodAmount, setNewPeriodAmount] = useState(30000);
 
   // Club settings & member profile edit state
+  const [clubNameInput, setClubNameInput] = useState("");
+  const [clubDescInput, setClubDescInput] = useState("");
+  const [bankNameInput, setBankNameInput] = useState("");
+  const [bankAccountInput, setBankAccountInput] = useState("");
+  const [bankHolderInput, setBankHolderInput] = useState("");
   const [nicknameRuleInput, setNicknameRuleInput] = useState("");
   const [requireApprovalInput, setRequireApprovalInput] = useState(false);
   const [savingClubSettings, setSavingClubSettings] = useState(false);
@@ -104,9 +109,23 @@ function SettlementsContent() {
 
   useEffect(() => {
     if (!snapshot) return;
+    setClubNameInput(snapshot.club.name);
+    setClubDescInput(snapshot.club.description);
+    setBankNameInput(snapshot.club.bankName);
+    setBankAccountInput(snapshot.club.bankAccount);
+    setBankHolderInput(snapshot.club.bankHolder);
     setNicknameRuleInput(snapshot.club.nicknameRule ?? "");
     setRequireApprovalInput(Boolean(snapshot.club.requireJoinApproval));
-  }, [snapshot?.club.id, snapshot?.club.nicknameRule, snapshot?.club.requireJoinApproval]);
+  }, [
+    snapshot?.club.id,
+    snapshot?.club.name,
+    snapshot?.club.description,
+    snapshot?.club.bankName,
+    snapshot?.club.bankAccount,
+    snapshot?.club.bankHolder,
+    snapshot?.club.nicknameRule,
+    snapshot?.club.requireJoinApproval,
+  ]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -327,10 +346,15 @@ function SettlementsContent() {
     setMemberFeedback(null);
     try {
       await updateClubSettings(slug, {
+        name: clubNameInput.trim(),
+        description: clubDescInput.trim(),
+        bankName: bankNameInput.trim(),
+        bankAccount: bankAccountInput.trim(),
+        bankHolder: bankHolderInput.trim(),
         nicknameRule: nicknameRuleInput.trim(),
         requireJoinApproval: requireApprovalInput,
       });
-      setMemberFeedback("✅ 클럽 닉네임 규칙 및 가입 승인 설정이 저장되었습니다.");
+      setMemberFeedback("✅ 클럽 정보 및 운영 설정이 저장되었습니다.");
     } catch (err) {
       setMemberFeedback(
         err instanceof Error ? err.message : "클럽 설정 저장 중 오류가 발생했습니다."
@@ -1082,7 +1106,7 @@ function SettlementsContent() {
             </div>
           )}
 
-          {/* Club Identity & Join Approval Settings (Admin Only) */}
+          {/* Club Info & Join Approval Settings (Admin Only) */}
           {role === "admin" && (
             <form
               onSubmit={handleSaveClubSettings}
@@ -1091,9 +1115,71 @@ function SettlementsContent() {
               <div className="flex items-center justify-between">
                 <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
                   <Settings className="h-4 w-4 text-teal-700" />
-                  오픈채팅 닉네임 · 가입 설정
+                  클럽 정보 · 운영 설정
                 </h2>
                 <span className="text-[11px] text-slate-400">운영진 전용</span>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  클럽 / 오픈채팅방 이름 *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={clubNameInput}
+                  onChange={(e) => setClubNameInput(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs outline-none focus:border-teal-600"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  한 줄 소개
+                </label>
+                <input
+                  type="text"
+                  value={clubDescInput}
+                  onChange={(e) => setClubDescInput(e.target.value)}
+                  placeholder="예: NTRP 2.5~3.5 매주 주말 모임"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs outline-none focus:border-teal-600"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    총무 은행
+                  </label>
+                  <input
+                    type="text"
+                    value={bankNameInput}
+                    onChange={(e) => setBankNameInput(e.target.value)}
+                    placeholder="카카오뱅크"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    정산 계좌번호
+                  </label>
+                  <input
+                    type="text"
+                    value={bankAccountInput}
+                    onChange={(e) => setBankAccountInput(e.target.value)}
+                    placeholder="3333-01-..."
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    예금주
+                  </label>
+                  <input
+                    type="text"
+                    value={bankHolderInput}
+                    onChange={(e) => setBankHolderInput(e.target.value)}
+                    placeholder="총무 성명"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600">
@@ -1123,7 +1209,7 @@ function SettlementsContent() {
                 disabled={savingClubSettings}
                 className="w-full rounded-xl bg-slate-900 py-2 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-60"
               >
-                {savingClubSettings ? "저장 중..." : "운영 설정 저장"}
+                {savingClubSettings ? "저장 중..." : "클럽 정보 저장"}
               </button>
             </form>
           )}

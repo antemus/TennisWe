@@ -4,7 +4,6 @@ import { LogOut, MessageCircle } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
-import { siteConfig } from "@/config/site";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { cn } from "@/lib/utils";
@@ -16,7 +15,7 @@ interface KakaoLoginButtonProps {
 }
 
 export function KakaoLoginButton({
-  nextPath = `/c/${siteConfig.defaultClubSlug}`,
+  nextPath = "/",
   compact = false,
   className,
 }: KakaoLoginButtonProps) {
@@ -34,7 +33,7 @@ export function KakaoLoginButton({
         const safeNext =
           nextPath.startsWith("/") && !nextPath.startsWith("//")
             ? nextPath
-            : `/c/${siteConfig.defaultClubSlug}`;
+            : "/";
 
         const { error } = await supabase.auth.signInWithOAuth({
           provider: "kakao",
