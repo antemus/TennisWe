@@ -1,0 +1,610 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  Check,
+  Minus,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Trophy,
+  Users,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { useDemo } from "@/components/providers/demo-provider";
+import { CopyButton } from "@/components/ui/copy-button";
+import {
+  summarizeBracketFairness,
+  type BracketPlayerInput,
+} from "@/lib/bracket/generator";
+import { computeSessionStandings, ntrpToInitialElo } from "@/lib/elo";
+import { formatBracketNotice } from "@/lib/kakao-template";
+import {
+  recordMatchScoreLive,
+  saveSessionBracketLive,
+} from "@/lib/supabase/match-actions";
+import { cn, formatMatchFormatLabel, formatNtrp, formatSessionDate } from "@/lib/utils";
+import type { Match, MatchFormat } from "@/types/domain";
+
+const FORMAT_OPTIONS: { value: MatchFormat; label: string }[] = [
+  { value: "kdk", label: "KDK 복식" },
+  { value: "hanul", label: "한울 혼복" },
+  { value: "balanced", label: "밸런스 랜덤" },
+  { value: "fixed_doubles", label: "고정복식" },
+  { value: "singles", label: "단식" },
+];
+
+const ROUND_OPTIONS = [2, 3, 4, 5, 6];
+const COURT_OPTIONS = [1, 2, 3, 4];
+const SCORE_PRESETS: [number, number][] = [
+  [6, 4],
+  [6, 3],
+  [6, 2],
+  [5, 5],
+  [4, 6],
+];
+
+export default function BracketPage() {
+  const params = useParams<{ slug: string }>();
+  const slug = params.slug;
+  const { role, resolveSnapshot, generateBracket, recordMatchScore } = useDemo();
+
+  const snapshot = resolveSnapshot(slug);
+  const sessions = snapshot?.sessions ?? [];
+  const defaultSession =
+    sessions.find((s) => s.status === "open" && snapshot?.matches.some((m) => m.sessionId === s.id)) ??
+    sessions.find((s) => s.status === "open") ??
+    sessions[0] ??
+    null;
+
+  const [selectedSessionId, setSelectedSessionId] = useState<number>(
+    defaultSession?.id ?? 0
+  );
+  const [selectedFormat, setSelectedFormat] = useState<MatchFormat>("kdk");
+  const [rounds, setRounds] = useState<number>(4);
+  const [courtCount, setCourtCount] = useState<number>(defaultSession?.courtCount ?? 2);
+  const [feedback, setFeedback] = useState<{ type: "ok" | "error"; text: string } | null>(
+    null
+  );
+
+  // Inline scoreboard editing state
+  const [editingMatchId, setEditingMatchId] = useState<number | null>(null);
+  const [draftScoreA, setDraftScoreA] = useState<number>(6);
+  const [draftScoreB, setDraftScoreB] = useState<number>(4);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    const currentSession = snapshot.sessions.find((s) => s.id === selectedSessionId);
+    if (currentSession) {
+      setCourtCount(currentSession.courtCount);
+    } else if (snapshot.sessions[0]) {
+      setSelectedSessionId(snapshot.sessions[0].id);
+      setCourtCount(snapshot.sessions[0].courtCount);
+    }
+  }, [selectedSessionId, snapshot]);
+
+  if (!snapshot) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-600">
+        클럽 정보를 찾을 수 없습니다.
+      </div>
+    );
+  }
+
+  const { club, members, participants } = snapshot;
+  const selectedSession = sessions.find((s) => s.id === selectedSessionId) ?? null;
+  const confirmedParticipants = participants.filter(
+    (p) => p.sessionId === selectedSessionId && p.status === "confirmed"
+  );
+
+  const matches = snapshot.matches.filter((m) => m.sessionId === selectedSessionId);
+  const roundsList = Array.from(new Set(matches.map((m) => m.roundNo))).sort(
+    (a, b) => a - b
+  );
+
+  const memberMap = new Map(members.map((m) => [m.id, m]));
+  const bracketInputs: BracketPlayerInput[] = confirmedParticipants.map((p) => {
+    const member = p.memberId != null ? memberMap.get(p.memberId) : undefined;
+    return {
+      participantId: p.id,
+      memberId: p.memberId ?? null,
+      displayName: p.displayName,
+      gender: p.gender,
+      ntrp: p.ntrp,
+      eloRating: member ? member.eloRating : ntrpToInitialElo(p.ntrp),
+    };
+  });
+
+  const fairness =
+    matches.length > 0 ? summarizeBracketFairness(bracketInputs, matches) : null;
+  const standings = selectedSession
+    ? computeSessionStandings(snapshot, selectedSession.id)
+    : [];
+
+  const canEdit = role === "admin" || role === "member";
+
+  function handleGenerate() {
+    if (!selectedSession) return;
+    setFeedback(null);
+    setEditingMatchId(null);
+    try {
+      const seed = Math.floor(Math.random() * 1_000_000) + 1;
+      const res = generateBracket(slug, selectedSession.id, {
+        format: selectedFormat,
+        rounds,
+        courtCount,
+        seed,
+      });
+      void saveSessionBracketLive(selectedSession.id, res.matches);
+      setFeedback({
+        type: "ok",
+        text: `✅ ${formatMatchFormatLabel(selectedFormat)} ${res.matches.length}경기가 생성되었습니다 (1인 ${res.fairness.minGames}~${res.fairness.maxGames}경기 · 파트너 중복 ${res.fairness.partnerRepeats}회).`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "대진표 생성 중 오류가 발생했습니다.",
+      });
+    }
+  }
+
+  function openScoreEditor(match: Match) {
+    setEditingMatchId(match.id);
+    setDraftScoreA(match.teamAScore ?? 6);
+    setDraftScoreB(match.teamBScore ?? 4);
+  }
+
+  function handleSaveScore(matchId: number) {
+    setFeedback(null);
+    try {
+      const res = recordMatchScore(slug, matchId, draftScoreA, draftScoreB);
+      void recordMatchScoreLive(matchId, draftScoreA, draftScoreB);
+      setEditingMatchId(null);
+      const signA = res.deltaA >= 0 ? `+${res.deltaA}` : `${res.deltaA}`;
+      const signB = res.deltaB >= 0 ? `+${res.deltaB}` : `${res.deltaB}`;
+      setFeedback({
+        type: "ok",
+        text: `🎾 스코어(${draftScoreA}:${draftScoreB})가 저장되고 ELO(Team A ${signA} / Team B ${signB}) 및 랭킹에 즉시 반영되었습니다.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "스코어 저장 중 오류가 발생했습니다.",
+      });
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">자동 대진표 & 스코어</h2>
+          <p className="text-xs text-slate-500">코트 현장 매치 생성 · 탭 한 번 점수 & ELO 반영</p>
+        </div>
+        <Link
+          href={`/c/${slug}/ranking`}
+          className="rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+        >
+          랭킹 보기 →
+        </Link>
+      </div>
+
+      {/* Session & Bracket Generator Controls */}
+      {sessions.length > 0 && selectedSession && (
+        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-[11px] font-semibold text-slate-500">모임 선택</label>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700">
+              <Users className="h-3 w-3" />
+              확정 {confirmedParticipants.length}명
+            </span>
+          </div>
+          <select
+            value={selectedSessionId}
+            onChange={(e) => {
+              setSelectedSessionId(Number(e.target.value));
+              setEditingMatchId(null);
+              setFeedback(null);
+            }}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-teal-600"
+          >
+            {sessions.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title} ({formatSessionDate(s.startsAt)})
+              </option>
+            ))}
+          </select>
+
+          {/* Format Chips */}
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+            {FORMAT_OPTIONS.map((fmt) => (
+              <button
+                key={fmt.value}
+                type="button"
+                onClick={() => setSelectedFormat(fmt.value)}
+                className={cn(
+                  "shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold transition",
+                  selectedFormat === fmt.value
+                    ? "bg-teal-700 text-white"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                )}
+              >
+                {fmt.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Round & Court Counts */}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500">라운드 수</label>
+              <select
+                value={rounds}
+                onChange={(e) => setRounds(Number(e.target.value))}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600"
+              >
+                {ROUND_OPTIONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}라운드
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500">사용 코트</label>
+              <select
+                value={courtCount}
+                onChange={(e) => setCourtCount(Number(e.target.value))}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600"
+              >
+                {COURT_OPTIONS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}면
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex items-center gap-2 pt-0.5">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={handleGenerate}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-teal-800 active:scale-[0.99]"
+              >
+                {matches.length > 0 ? (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                <span>{matches.length > 0 ? "다시 섞기" : "자동 대진표 생성"}</span>
+              </button>
+            )}
+            <CopyButton
+              text={formatBracketNotice(club, selectedSession, matches)}
+              label="대진표 카톡 복사"
+              variant="secondary"
+              size="md"
+              className={canEdit ? "py-2.5 text-xs" : "w-full py-2.5 text-xs"}
+            />
+          </div>
+
+          {fairness && (
+            <div className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-700">
+              출전 균등 <strong>{fairness.minGames}~{fairness.maxGames}경기</strong> · 파트너 중복{" "}
+              <strong>{fairness.partnerRepeats}회</strong> · 총{" "}
+              <strong>{fairness.totalMatches}경기</strong>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Feedback Banner */}
+      {feedback && (
+        <div
+          className={cn(
+            "rounded-2xl border p-3 text-xs font-semibold leading-relaxed",
+            feedback.type === "error"
+              ? "border-rose-200 bg-rose-50 text-rose-800"
+              : "border-emerald-200 bg-emerald-50 text-emerald-950"
+          )}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {/* Round Matches */}
+      {roundsList.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
+          <Trophy className="mx-auto h-6 w-6 text-slate-400" />
+          <p className="mt-2 text-xs font-bold text-slate-700">
+            이 모임의 대진표가 아직 생성되지 않았습니다
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            위에서 포맷과 라운드를 선택한 뒤 &ldquo;자동 대진표 생성&rdquo;을 눌러보세요.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {roundsList.map((roundNo) => {
+            const roundMatches = matches
+              .filter((m) => m.roundNo === roundNo)
+              .sort((a, b) => a.courtNo - b.courtNo);
+
+            return (
+              <section key={roundNo} className="space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <h3 className="text-xs font-bold tracking-wide text-slate-600 uppercase">
+                    ROUND {roundNo}
+                  </h3>
+                  <span className="text-[11px] text-slate-400">
+                    {roundMatches.length}개 코트 동시 진행
+                  </span>
+                </div>
+
+                {roundMatches.map((match) => {
+                  const teamA = match.players.filter((p) => p.team === "A");
+                  const teamB = match.players.filter((p) => p.team === "B");
+                  const isDone = match.status === "completed";
+                  const aWon =
+                    isDone && (match.teamAScore ?? 0) > (match.teamBScore ?? 0);
+                  const bWon =
+                    isDone && (match.teamBScore ?? 0) > (match.teamAScore ?? 0);
+                  const isEditing = editingMatchId === match.id;
+
+                  const firstImpactA = match.eloApplied?.find((imp) =>
+                    teamA.some((p) => p.memberId === imp.memberId)
+                  );
+                  const firstImpactB = match.eloApplied?.find((imp) =>
+                    teamB.some((p) => p.memberId === imp.memberId)
+                  );
+
+                  return (
+                    <div
+                      key={match.id}
+                      className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs"
+                    >
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 font-bold text-slate-700">
+                          {match.courtNo}번 코트 · {formatMatchFormatLabel(match.format)}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={cn(
+                              "font-bold",
+                              isDone ? "text-teal-700" : "text-amber-600"
+                            )}
+                          >
+                            {isDone ? "경기 종료" : "경기 예정"}
+                          </span>
+                          {canEdit && !isEditing && (
+                            <button
+                              type="button"
+                              onClick={() => openScoreEditor(match)}
+                              className="rounded-lg border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+                            >
+                              {isDone ? "점수 수정" : "점수 입력"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                        {/* Team A */}
+                        <div
+                          className={cn(
+                            "space-y-1 rounded-xl p-2.5",
+                            aWon
+                              ? "bg-emerald-50 ring-1 ring-emerald-300"
+                              : "bg-teal-50/70"
+                          )}
+                        >
+                          <div className="flex items-center justify-between">
+                            <p className="text-[10px] font-bold text-teal-800">TEAM A</p>
+                            {aWon && (
+                              <span className="rounded bg-emerald-600 px-1 text-[9px] font-bold text-white">
+                                WIN
+                              </span>
+                            )}
+                          </div>
+                          {teamA.map((player) => (
+                            <p
+                              key={player.participantId}
+                              className="truncate text-xs font-bold text-slate-900"
+                            >
+                              {player.displayName}{" "}
+                              <span className="font-normal text-slate-500">
+                                ({formatNtrp(player.ntrp)})
+                              </span>
+                            </p>
+                          ))}
+                        </div>
+
+                        {/* Score */}
+                        <div className="flex flex-col items-center px-1">
+                          <div className="rounded-xl bg-slate-900 px-3 py-1.5 text-sm font-extrabold tracking-wider text-white">
+                            {match.teamAScore ?? "-"} : {match.teamBScore ?? "-"}
+                          </div>
+                          {firstImpactA && firstImpactB && (
+                            <span className="mt-1 text-[10px] font-semibold text-slate-500">
+                              A {firstImpactA.delta >= 0 ? `+${firstImpactA.delta}` : firstImpactA.delta}{" "}
+                              / B {firstImpactB.delta >= 0 ? `+${firstImpactB.delta}` : firstImpactB.delta}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Team B */}
+                        <div
+                          className={cn(
+                            "space-y-1 rounded-xl p-2.5 text-right",
+                            bWon
+                              ? "bg-emerald-50 ring-1 ring-emerald-300"
+                              : "bg-slate-100/80"
+                          )}
+                        >
+                          <div className="flex items-center justify-between">
+                            {bWon ? (
+                              <span className="rounded bg-emerald-600 px-1 text-[9px] font-bold text-white">
+                                WIN
+                              </span>
+                            ) : (
+                              <span />
+                            )}
+                            <p className="text-[10px] font-bold text-slate-600">TEAM B</p>
+                          </div>
+                          {teamB.map((player) => (
+                            <p
+                              key={player.participantId}
+                              className="truncate text-xs font-bold text-slate-900"
+                            >
+                              <span className="font-normal text-slate-500">
+                                ({formatNtrp(player.ntrp)})
+                              </span>{" "}
+                              {player.displayName}
+                            </p>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Inline One-Hand Scoreboard Editor */}
+                      {isEditing && (
+                        <div className="mt-3 space-y-2.5 rounded-xl border border-teal-200 bg-teal-50/50 p-3">
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="flex items-center justify-between rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-slate-200">
+                              <span className="text-[11px] font-bold text-teal-800">A팀</span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  aria-label="A팀 점수 감소"
+                                  onClick={() => setDraftScoreA((v) => Math.max(0, v - 1))}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200"
+                                >
+                                  <Minus className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="w-5 text-center text-sm font-extrabold text-slate-900">
+                                  {draftScoreA}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label="A팀 점수 증가"
+                                  onClick={() => setDraftScoreA((v) => Math.min(12, v + 1))}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-700 text-white hover:bg-teal-800"
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-slate-200">
+                              <span className="text-[11px] font-bold text-slate-700">B팀</span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  aria-label="B팀 점수 감소"
+                                  onClick={() => setDraftScoreB((v) => Math.max(0, v - 1))}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200"
+                                >
+                                  <Minus className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="w-5 text-center text-sm font-extrabold text-slate-900">
+                                  {draftScoreB}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label="B팀 점수 증가"
+                                  onClick={() => setDraftScoreB((v) => Math.min(12, v + 1))}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-white hover:bg-slate-800"
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Quick score presets */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {SCORE_PRESETS.map(([a, b]) => (
+                              <button
+                                key={`${a}:${b}`}
+                                type="button"
+                                onClick={() => {
+                                  setDraftScoreA(a);
+                                  setDraftScoreB(b);
+                                }}
+                                className={cn(
+                                  "rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
+                                  draftScoreA === a && draftScoreB === b
+                                    ? "bg-slate-900 text-white"
+                                    : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                                )}
+                              >
+                                {a}:{b}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingMatchId(null)}
+                              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600"
+                            >
+                              취소
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveScore(match.id)}
+                              className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              저장 · ELO 반영
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Session Live Standings Mini-Card */}
+      {standings.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-4">
+          <h3 className="text-sm font-bold text-slate-900">오늘의 모임 순위</h3>
+          <p className="text-[11px] text-slate-500">완료된 경기 기준 승점 · 득실차 집계</p>
+          <ul className="mt-2.5 divide-y divide-slate-100">
+            {standings.map((row, idx) => (
+              <li
+                key={row.participantId}
+                className="flex items-center justify-between py-2 text-xs"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="w-4 text-center font-bold text-teal-700">{idx + 1}</span>
+                  <span className="font-bold text-slate-900">{row.displayName}</span>
+                </div>
+                <div className="flex items-center gap-3 text-[11px]">
+                  <span className="text-slate-600">
+                    {row.wins}승 {row.draws}무 {row.losses}패
+                  </span>
+                  <span className="font-semibold text-slate-500">
+                    득실 {row.diff >= 0 ? `+${row.diff}` : row.diff}
+                  </span>
+                  <span className="rounded bg-teal-50 px-1.5 py-0.5 font-bold text-teal-800">
+                    {row.points}점
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}

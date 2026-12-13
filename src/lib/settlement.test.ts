@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+import { getDemoClubSnapshot } from "@/lib/demo-data";
+import {
+  applyDepositMatchesInSnapshot,
+  calculateSettlementShares,
+  createMembershipDuesPeriodInSnapshot,
+  matchBankDepositsFromText,
+  requestSettlementPaymentInSnapshot,
+  toggleMembershipDueInSnapshot,
+  toggleSettlementItemPaidInSnapshot,
+  upsertSettlementInSnapshot,
+} from "@/lib/settlement";
+
+function loadFixture() {
+  const snapshot = getDemoClubSnapshot("gangnam-rally");
+  if (!snapshot) throw new Error("Missing demo fixture");
+  return structuredClone(snapshot);
+}
+
+describe("settlement engine", () => {
+  it("calculates equal 1/N shares with weights and rounding units", () => {
+    const initial = loadFixture();
+    const participants = initial.participants.filter(
+      (p) => p.sessionId === 3 && p.status === "confirmed"
+    );
+    const weights: Record<number, number> = {
+      [participants[0].id]: 0.5,
+    };
+
+    const shares = calculateSettlementShares(participants, 92000, {
+      mode: "equal",
+      roundingUnit: 100,
+      roundingMode: "ceil",
+      participantWeights: weights,
+    });
+
+    expect(shares).toHaveLength(8);
+    // Total weight = 7.5 -> 0.5 weight share = 6,133 -> ceil 100 = 6,200; 1.0 weight share = 12,266 -> 12,300
+    expect(shares[0].amount).toBe(6200);
+    expect(shares[1].amount).toBe(12300);
+  });
+
+  it("calculates guest_fixed shares subtracting guest fees before splitting among members", () => {
+    const initial = loadFixture();
+    const participants = initial.participants.filter(
+      (p) => p.sessionId === 3 && p.status === "confirmed"
+    ); // 7 members + 1 guest
+
+    const shares = calculateSettlementShares(participants, 92000, {
+      mode: "guest_fixed",
+      roundingUnit: 100,
+      roundingMode: "ceil",
+      guestFixedFee: 15000,
+    });
+
+    const guestShare = shares.find((s) => s.displayName.includes("게스트"));
+    const memberShare = shares.find((s) => !s.displayName.includes("게스트"));
+
+    expect(guestShare?.amount).toBe(15000);
+    // (92,000 - 15,000) / 7 = 11,000
+    expect(memberShare?.amount).toBe(11000);
+  });
+
+  it("creates or updates settlements and transitions status to settled when all items are paid", () => {
+    const initial = loadFixture();
+    // Create settlement for Session 1 (8 confirmed)
+    const { snapshot: createdSnap, settlement, items } = upsertSettlementInSnapshot(
+      initial,
+      {
+        sessionId: 1,
+        breakdown: [
+          { label: "코트비", amount: 64000 },
+          { label: "볼비", amount: 16000 },
+        ],
+        mode: "equal",
+        roundingUnit: 1000,
+        roundingMode: "ceil",
+        bankInfo: "카카오뱅크 3333-01-9284712 김민수",
+      }
+    );
+
+    expect(settlement.totalAmount).toBe(80000);
+    expect(items).toHaveLength(8);
+    expect(items[0].amount).toBe(10000);
+
+    // Member requests payment on item #1
+    const requestedSnap = requestSettlementPaymentInSnapshot(
+      createdSnap,
+      settlement.id,
+      items[0].id
+    );
+    expect(
+      requestedSnap.settlementItems.find((i) => i.id === items[0].id)?.paymentRequested
+    ).toBe(true);
+
+    // Toggle all items paid -> settlement.status becomes settled
+    let cur = requestedSnap;
+    for (const item of items) {
+      cur = toggleSettlementItemPaidInSnapshot(cur, settlement.id, item.id);
+    }
+    expect(cur.settlements.find((s) => s.id === settlement.id)?.status).toBe("settled");
+  });
+
+  it("matches bank deposit SMS/notification lines against unpaid settlement items", () => {
+    const initial = loadFixture();
+    const items = initial.settlementItems.filter((i) => i.settlementId === 1);
+
+    const rawText = [
+      "12/13 15:10 최우진 11,000원 입금",
+      "12/13 15:14 이준호 15000",
+      "12/13 15:15 무관한입금 5,000원",
+    ].join("\n");
+
+    const matches = matchBankDepositsFromText(rawText, items);
+    expect(matches).toHaveLength(2);
+    expect(matches[0].displayName).toBe("최우진");
+    expect(matches[0].amountMatched).toBe(true);
+    expect(matches[1].displayName).toBe("이준호(게스트)");
+    expect(matches[1].amountMatched).toBe(true);
+
+    const applied = applyDepositMatchesInSnapshot(
+      initial,
+      1,
+      matches.map((m) => m.itemId)
+    );
+    expect(applied.settlements.find((s) => s.id === 1)?.status).toBe("settled");
+  });
+
+  it("creates a new monthly dues period and toggles paid state", () => {
+    const initial = loadFixture();
+    const { snapshot, created } = createMembershipDuesPeriodInSnapshot(
+      initial,
+      "2027-01",
+      30000
+    );
+    expect(created).toHaveLength(initial.members.length);
+    expect(created[0].isPaid).toBe(false);
+
+    const toggled = toggleMembershipDueInSnapshot(snapshot, created[0].id);
+    expect(
+      toggled.membershipDues.find((d) => d.id === created[0].id)?.isPaid
+    ).toBe(true);
+  });
+});

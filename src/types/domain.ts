@@ -1,0 +1,179 @@
+export type ClubRole = "owner" | "admin" | "member" | "guest";
+export type DemoRole = "admin" | "member" | "guest";
+export type Gender = "M" | "F" | "O";
+export type Hand = "R" | "L";
+export type SessionType = "regular" | "flash" | "friendly";
+export type SessionStatus = "open" | "closed" | "completed" | "canceled";
+export type ParticipantStatus = "confirmed" | "waitlisted" | "canceled";
+export type GuestRequestStatus = "pending" | "approved" | "rejected";
+export type MatchFormat = "kdk" | "hanul" | "balanced" | "fixed_doubles" | "singles";
+export type MatchStatus = "scheduled" | "in_progress" | "completed";
+
+export interface ScoringRules {
+  win: number;
+  draw: number;
+  loss: number;
+}
+
+export interface Club {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  inviteCode: string;
+  isPublic: boolean;
+  bankName: string;
+  bankAccount: string;
+  bankHolder: string;
+  scoringRules: ScoringRules;
+}
+
+export interface ClubMember {
+  id: number;
+  clubId: number;
+  nickname: string;
+  role: ClubRole;
+  gender: Gender;
+  ntrp: number;
+  careerMonths: number;
+  hand: Hand;
+  eloRating: number;
+  status: "active" | "inactive";
+  wins: number;
+  draws: number;
+  losses: number;
+  attendanceCount: number;
+}
+
+export interface TennisSession {
+  id: number;
+  clubId: number;
+  type: SessionType;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  location: string;
+  courtInfo: string;
+  courtCount: number;
+  capacity: number;
+  maleLimit?: number | null;
+  femaleLimit?: number | null;
+  minNtrp?: number | null;
+  maxNtrp?: number | null;
+  memberFee: number;
+  guestFee: number;
+  notice: string;
+  status: SessionStatus;
+}
+
+export interface SessionParticipant {
+  id: number;
+  sessionId: number;
+  memberId?: number | null;
+  guestRequestId?: number | null;
+  displayName: string;
+  gender: Gender;
+  ntrp: number;
+  status: ParticipantStatus;
+  waitlistOrder?: number | null;
+  isGuest: boolean;
+}
+
+export interface GuestRequest {
+  id: number;
+  clubId: number;
+  sessionId: number;
+  name: string;
+  gender: Gender;
+  ntrp: number;
+  careerMonths: number;
+  phoneLast4: string;
+  note: string;
+  status: GuestRequestStatus;
+  createdAt: string;
+}
+
+export interface MatchPlayer {
+  participantId: number;
+  memberId?: number | null;
+  displayName: string;
+  ntrp: number;
+  team: "A" | "B";
+  slot: 1 | 2;
+}
+
+export interface MatchEloImpact {
+  memberId: number;
+  delta: number;
+  result: "W" | "D" | "L";
+}
+
+export interface Match {
+  id: number;
+  sessionId: number;
+  roundNo: number;
+  courtNo: number;
+  format: MatchFormat;
+  teamAScore: number | null;
+  teamBScore: number | null;
+  status: MatchStatus;
+  players: MatchPlayer[];
+  eloApplied?: MatchEloImpact[];
+}
+
+export interface SettlementBreakdownItem {
+  label: string;
+  amount: number;
+}
+
+export interface Settlement {
+  id: number;
+  sessionId: number;
+  clubId: number;
+  totalAmount: number;
+  breakdown: SettlementBreakdownItem[];
+  roundingUnit: number;
+  bankInfo: string;
+  status: "open" | "settled";
+  mode?: "equal" | "guest_fixed";
+}
+
+export interface SettlementItem {
+  id: number;
+  settlementId: number;
+  participantId: number;
+  displayName: string;
+  weight: number;
+  amount: number;
+  isPaid: boolean;
+  paymentRequested?: boolean;
+}
+
+export interface MembershipDue {
+  id: number;
+  clubId: number;
+  periodKey: string;
+  memberId: number;
+  memberName: string;
+  amount: number;
+  isPaid: boolean;
+}
+
+export interface MemberStats extends ClubMember {
+  matchesPlayed: number;
+  points: number;
+  winRate: number;
+  rank: number;
+}
+
+export interface ClubSnapshot {
+  club: Club;
+  members: ClubMember[];
+  sessions: TennisSession[];
+  participants: SessionParticipant[];
+  guestRequests: GuestRequest[];
+  matches: Match[];
+  settlements: Settlement[];
+  settlementItems: SettlementItem[];
+  membershipDues: MembershipDue[];
+}

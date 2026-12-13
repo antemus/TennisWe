@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { getDemoClubSnapshot } from "@/lib/demo-data";
+import {
+  formatBracketNotice,
+  formatDuesNotice,
+  formatSessionNotice,
+  formatSettlementNotice,
+} from "@/lib/kakao-template";
+
+describe("kakao-template", () => {
+  it("formats a KakaoTalk session notice with confirmed and waitlisted players", () => {
+    const snapshot = getDemoClubSnapshot("gangnam-rally");
+    expect(snapshot).not.toBeNull();
+    if (!snapshot) return;
+
+    const session = snapshot.sessions[0];
+    const participants = snapshot.participants.filter((p) => p.sessionId === session.id);
+
+    const text = formatSessionNotice(snapshot.club, session, participants, "https://tenniswe.app");
+
+    expect(text).toContain("[강남 랠리방]");
+    expect(text).toContain("금요 야간 번개");
+    expect(text).toContain("참석 확정 (8/8명 · 정원 마감)");
+    expect(text).toContain("대기 명단 (2명)");
+    expect(text).toContain("대기 1. 한승호");
+    expect(text).toContain("https://tenniswe.app/c/gangnam-rally/sessions/1");
+  });
+
+  it("formats a 1/N settlement notice highlighting unpaid participants and bank account", () => {
+    const snapshot = getDemoClubSnapshot("gangnam-rally");
+    expect(snapshot).not.toBeNull();
+    if (!snapshot) return;
+
+    const session = snapshot.sessions[2];
+    const settlement = snapshot.settlements[0];
+    const items = snapshot.settlementItems.filter((i) => i.settlementId === settlement.id);
+
+    const text = formatSettlementNotice(snapshot.club, session, settlement, items);
+
+    expect(text).toContain("총 비용 92,000원");
+    expect(text).toContain("카카오뱅크 3333-01-9284712");
+    expect(text).toContain("입금 완료: 6/8명");
+    expect(text).toContain("미입금 안내 (2명)");
+    expect(text).toContain("최우진: 11,000원");
+    expect(text).toContain("이준호(게스트): 15,000원");
+  });
+
+  it("formats a KakaoTalk bracket notice grouped by round and court", () => {
+    const snapshot = getDemoClubSnapshot("gangnam-rally");
+    expect(snapshot).not.toBeNull();
+    if (!snapshot) return;
+
+    const session = snapshot.sessions[2];
+    const matches = snapshot.matches.filter((m) => m.sessionId === session.id);
+
+    const text = formatBracketNotice(snapshot.club, session, matches, "https://tenniswe.app");
+
+    expect(text).toContain("[강남 랠리방]");
+    expect(text).toContain("[ROUND 1]");
+    expect(text).toContain("1번 코트: 박준영·이서연 vs 김민수·윤지혜 [6:4]");
+    expect(text).toContain("https://tenniswe.app/c/gangnam-rally/bracket");
+  });
+
+  it("formats a KakaoTalk monthly dues notice with unpaid members", () => {
+    const snapshot = getDemoClubSnapshot("gangnam-rally");
+    expect(snapshot).not.toBeNull();
+    if (!snapshot) return;
+
+    const text = formatDuesNotice(snapshot.club, "2026-12", snapshot.membershipDues);
+
+    expect(text).toContain("[강남 랠리방] 2026-12 정기 회비 안내");
+    expect(text).toContain("납부 7/10명");
+    expect(text).toContain("미납 회원 (3명)");
+  });
+});

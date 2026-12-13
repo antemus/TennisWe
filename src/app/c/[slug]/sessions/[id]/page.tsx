@@ -1,0 +1,722 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  ArrowLeft,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  MapPin,
+  Sparkles,
+  Trophy,
+  UserMinus,
+  UserPlus,
+  Wallet,
+} from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { useDemo } from "@/components/providers/demo-provider";
+import { CopyButton } from "@/components/ui/copy-button";
+import { formatSessionNotice } from "@/lib/kakao-template";
+import {
+  cancelSessionLive,
+  joinSessionLive,
+  submitGuestRequestLive,
+} from "@/lib/supabase/session-actions";
+import {
+  cn,
+  formatCareer,
+  formatGenderLabel,
+  formatKRW,
+  formatNtrp,
+  formatSessionDate,
+  formatSessionTypeLabel,
+  formatTimeRange,
+} from "@/lib/utils";
+import type { Gender, SessionStatus } from "@/types/domain";
+
+const STATUS_BUTTONS: { value: SessionStatus; label: string }[] = [
+  { value: "open", label: "모집중" },
+  { value: "closed", label: "마감" },
+  { value: "completed", label: "종료" },
+];
+
+export default function SessionDetailPage() {
+  const params = useParams<{ slug: string; id: string }>();
+  const slug = params.slug;
+  const sessionId = Number(params.id);
+  const {
+    role,
+    activeMemberId,
+    setActiveMemberId,
+    resolveSnapshot,
+    updateSessionStatus,
+    joinSession,
+    cancelParticipation,
+    submitGuestRequest,
+    reviewGuestRequest,
+  } = useDemo();
+
+  const [showNoticeText, setShowNoticeText] = useState(false);
+  const [showGuestForm, setShowGuestForm] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    type: "info" | "promoted" | "error";
+    text: string;
+  } | null>(null);
+
+  // Guest application fields
+  const [guestName, setGuestName] = useState("");
+  const [guestGender, setGuestGender] = useState<Gender>("M");
+  const [guestNtrp, setGuestNtrp] = useState(3.0);
+  const [guestCareerMonths, setGuestCareerMonths] = useState(24);
+  const [guestPhoneLast4, setGuestPhoneLast4] = useState("");
+  const [guestNote, setGuestNote] = useState("");
+
+  const snapshot = resolveSnapshot(slug);
+  const session = snapshot?.sessions.find((s) => s.id === sessionId);
+
+  if (!snapshot || !session) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center">
+        <p className="text-sm font-bold text-slate-900">모임을 찾을 수 없습니다</p>
+        <Link
+          href={`/c/${slug}/sessions`}
+          className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-teal-700"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          모임 목록으로 돌아가기
+        </Link>
+      </div>
+    );
+  }
+
+  const { club, members, participants, guestRequests } = snapshot;
+  const activeMembers = members.filter((m) => m.status === "active");
+  const selectedMember =
+    activeMembers.find((m) => m.id === activeMemberId) ?? activeMembers[0] ?? null;
+
+  const sessionParticipants = participants.filter((p) => p.sessionId === session.id);
+  const confirmed = sessionParticipants.filter((p) => p.status === "confirmed");
+  const waitlisted = sessionParticipants
+    .filter((p) => p.status === "waitlisted")
+    .sort((a, b) => (a.waitlistOrder ?? 999) - (b.waitlistOrder ?? 999));
+
+  const myParticipation = selectedMember
+    ? sessionParticipants.find(
+        (p) =>
+          p.memberId === selectedMember.id &&
+          (p.status === "confirmed" || p.status === "waitlisted")
+      )
+    : undefined;
+
+  const pendingGuests = guestRequests.filter(
+    (g) => g.sessionId === session.id && g.status === "pending"
+  );
+
+  const isFull = confirmed.length >= session.capacity;
+  const noticeText = formatSessionNotice(club, session, sessionParticipants);
+
+  function handleJoin() {
+    if (!selectedMember || !session) return;
+    try {
+      const res = joinSession(slug, session.id, selectedMember.id);
+      void joinSessionLive(session.id);
+      if (res.outcome === "confirmed") {
+        setFeedback({
+          type: "info",
+          text: `${selectedMember.nickname} 님이 참석 확정되었습니다.`,
+        });
+      } else if (res.outcome === "waitlisted") {
+        setFeedback({
+          type: "info",
+          text: `정원이 마감되어 ${selectedMember.nickname} 님이 대기 ${res.participant.waitlistOrder}번으로 등록되었습니다.`,
+        });
+      } else {
+        setFeedback({
+          type: "info",
+          text: `${selectedMember.nickname} 님은 이미 신청 완료 상태입니다.`,
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "신청 처리 중 오류가 발생했습니다.",
+      });
+    }
+  }
+
+  function handleCancelParticipant(participantId: number) {
+    if (!session) return;
+    try {
+      const res = cancelParticipation(slug, session.id, participantId);
+      void cancelSessionLive(session.id);
+      if (res.promoted) {
+        setFeedback({
+          type: "promoted",
+          text: `🎉 ${res.canceled.displayName} 님 취소로 ${res.promoted.displayName} 님이 대기 1순위에서 자동 확정되었습니다!`,
+        });
+      } else {
+        setFeedback({
+          type: "info",
+          text: `${res.canceled.displayName} 님의 신청이 취소되었습니다.`,
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "취소 처리 중 오류가 발생했습니다.",
+      });
+    }
+  }
+
+  function handleGuestSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!session) return;
+    try {
+      const input = {
+        sessionId: session.id,
+        name: guestName,
+        gender: guestGender,
+        ntrp: guestNtrp,
+        careerMonths: guestCareerMonths,
+        phoneLast4: guestPhoneLast4,
+        note: guestNote,
+      };
+      submitGuestRequest(slug, input);
+      void submitGuestRequestLive(club.id, input);
+      setGuestName("");
+      setGuestPhoneLast4("");
+      setGuestNote("");
+      setShowGuestForm(false);
+      setFeedback({
+        type: "info",
+        text: "게스트 신청이 접수되었습니다! 운영진 승인 후 명단에 반영됩니다.",
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "게스트 신청 중 오류가 발생했습니다.",
+      });
+    }
+  }
+
+  function handleGuestReview(requestId: number, decision: "approved" | "rejected") {
+    try {
+      const res = reviewGuestRequest(slug, requestId, decision);
+      if (decision === "rejected") {
+        setFeedback({
+          type: "info",
+          text: `${res.request.name} 님의 게스트 신청을 거절했습니다.`,
+        });
+      } else if (res.addedParticipant?.status === "confirmed") {
+        setFeedback({
+          type: "promoted",
+          text: `✅ ${res.request.name} 님을 게스트 참석 확정으로 승인했습니다.`,
+        });
+      } else {
+        setFeedback({
+          type: "info",
+          text: `⏳ 정원이 차서 ${res.request.name} 님을 게스트 대기 ${res.addedParticipant?.waitlistOrder ?? ""}번으로 승인했습니다.`,
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "게스트 처리 중 오류가 발생했습니다.",
+      });
+    }
+  }
+
+  const guestFormVisible = role === "guest" || showGuestForm;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <Link
+          href={`/c/${slug}/sessions`}
+          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          모임 목록
+        </Link>
+        <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
+          {formatSessionTypeLabel(session.type)}
+        </span>
+      </div>
+
+      {/* Main Info Card */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="text-lg font-bold text-slate-900">{session.title}</h2>
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold",
+              session.status === "open"
+                ? isFull
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-emerald-100 text-emerald-800"
+                : "bg-slate-100 text-slate-700"
+            )}
+          >
+            {session.status === "open"
+              ? isFull
+                ? "대기접수"
+                : "모집중"
+              : session.status === "closed"
+                ? "모집마감"
+                : "종료"}
+          </span>
+        </div>
+
+        <div className="mt-2.5 space-y-1.5 text-xs text-slate-600">
+          <p className="flex items-center gap-1.5">
+            <CalendarDays className="h-4 w-4 text-teal-700" />
+            <span>
+              {formatSessionDate(session.startsAt)}{" "}
+              {formatTimeRange(session.startsAt, session.endsAt)}
+            </span>
+          </p>
+          <p className="flex items-center gap-1.5">
+            <MapPin className="h-4 w-4 text-teal-700" />
+            <span>
+              {session.location} · {session.courtInfo} ({session.courtCount}면)
+            </span>
+          </p>
+          <p className="flex items-center gap-1.5">
+            <Clock className="h-4 w-4 text-teal-700" />
+            <span>
+              NTRP {session.minNtrp != null ? formatNtrp(session.minNtrp) : "무관"} ~{" "}
+              {session.maxNtrp != null ? formatNtrp(session.maxNtrp) : "무관"} · 회원{" "}
+              {formatKRW(session.memberFee)} / 게스트 {formatKRW(session.guestFee)}
+            </span>
+          </p>
+        </div>
+
+        {session.notice && (
+          <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
+            💬 {session.notice}
+          </div>
+        )}
+
+        {/* Admin Status Controls */}
+        {role === "admin" && (
+          <div className="mt-3 flex items-center justify-between rounded-xl bg-slate-100 p-1.5">
+            <span className="pl-2 text-[11px] font-semibold text-slate-600">모집 상태</span>
+            <div className="flex gap-1">
+              {STATUS_BUTTONS.map((btn) => (
+                <button
+                  key={btn.value}
+                  type="button"
+                  onClick={() => updateSessionStatus(slug, session.id, btn.value)}
+                  className={cn(
+                    "rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
+                    session.status === btn.value
+                      ? "bg-white text-teal-800 shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  )}
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Action Row */}
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <CopyButton
+            text={noticeText}
+            label="카톡 공지 복사"
+            variant="primary"
+            size="md"
+          />
+          <button
+            type="button"
+            onClick={() => setShowNoticeText((prev) => !prev)}
+            className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <span>공지 텍스트 보기</span>
+            {showNoticeText ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+
+        {showNoticeText && (
+          <pre className="mt-3 max-h-64 overflow-y-auto rounded-xl bg-slate-900 p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-slate-100">
+            {noticeText}
+          </pre>
+        )}
+      </section>
+
+      {/* Auto-promotion / Action Feedback Banner */}
+      {feedback && (
+        <div
+          className={cn(
+            "rounded-2xl border p-3.5 text-xs",
+            feedback.type === "promoted"
+              ? "border-emerald-300 bg-emerald-50 text-emerald-950"
+              : feedback.type === "error"
+                ? "border-rose-200 bg-rose-50 text-rose-800"
+                : "border-teal-200 bg-teal-50 text-teal-950"
+          )}
+        >
+          <p className="font-bold leading-relaxed">{feedback.text}</p>
+          {feedback.type === "promoted" && (
+            <div className="mt-2">
+              <CopyButton
+                text={noticeText}
+                label="업데이트된 카톡 공지 복사"
+                variant="primary"
+                size="sm"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Interactive Attendance Box for Members & Admins */}
+      {role !== "guest" && selectedMember && (
+        <section className="rounded-2xl border border-teal-200 bg-white p-4 shadow-2xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+              <Sparkles className="h-4 w-4 text-teal-700" />
+              <span>참석 · 대기 신청</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-slate-500">테스트 회원:</span>
+              <select
+                aria-label="테스트 회원 선택"
+                value={selectedMember.id}
+                onChange={(e) => setActiveMemberId(Number(e.target.value))}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600"
+              >
+                {activeMembers.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.nickname} ({formatNtrp(m.ntrp)})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <div className="text-xs text-slate-600">
+              {myParticipation ? (
+                myParticipation.status === "confirmed" ? (
+                  <span className="font-semibold text-emerald-700">
+                    ✅ 현재 <strong>참석 확정</strong> 상태입니다.
+                  </span>
+                ) : (
+                  <span className="font-semibold text-amber-700">
+                    ⏳ 현재 <strong>대기 {myParticipation.waitlistOrder}번</strong>입니다.
+                  </span>
+                )
+              ) : session.status !== "open" ? (
+                <span>모집이 마감되어 신청할 수 없습니다.</span>
+              ) : isFull ? (
+                <span>정원 마감 — 신청 시 대기 {waitlisted.length + 1}번으로 등록됩니다.</span>
+              ) : (
+                <span>잔여 {session.capacity - confirmed.length}자리 — 바로 확정됩니다.</span>
+              )}
+            </div>
+
+            {myParticipation ? (
+              <button
+                type="button"
+                onClick={() => handleCancelParticipant(myParticipation.id)}
+                className="shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+              >
+                {myParticipation.status === "confirmed" ? "참석 취소" : "대기 취소"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={session.status !== "open"}
+                onClick={handleJoin}
+                className={cn(
+                  "shrink-0 rounded-xl px-4 py-2 text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-50",
+                  isFull ? "bg-amber-600 hover:bg-amber-700" : "bg-teal-700 hover:bg-teal-800"
+                )}
+              >
+                {isFull ? "대기 신청" : "참석 신청"}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Guest Request Box */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <UserPlus className="h-4 w-4 text-teal-700" />
+            <h3 className="text-sm font-bold text-slate-900">게스트 신청</h3>
+          </div>
+          {role !== "guest" && (
+            <button
+              type="button"
+              onClick={() => setShowGuestForm((prev) => !prev)}
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              {showGuestForm ? "접기" : "게스트 폼 테스트"}
+            </button>
+          )}
+        </div>
+
+        {!guestFormVisible ? (
+          <p className="mt-1.5 text-xs text-slate-500">
+            비로그인 외부 게스트가 링크로 신청하면 운영진 승인 후 명단에 편입됩니다.
+          </p>
+        ) : session.status !== "open" ? (
+          <p className="mt-2 text-xs text-slate-500">
+            현재 모집 중인 모임이 아니어서 게스트 신청이 마감되었습니다.
+          </p>
+        ) : (
+          <form onSubmit={handleGuestSubmit} className="mt-3 space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">이름 *</label>
+                <input
+                  type="text"
+                  required
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  placeholder="예: 홍길동"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">성별</label>
+                <select
+                  value={guestGender}
+                  onChange={(e) => setGuestGender(e.target.value as Gender)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-teal-600"
+                >
+                  <option value="M">남성</option>
+                  <option value="F">여성</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">NTRP</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min={1.0}
+                  max={6.0}
+                  value={guestNtrp}
+                  onChange={(e) => setGuestNtrp(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">구력(개월)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={guestCareerMonths}
+                  onChange={(e) => setGuestCareerMonths(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">연락처 뒤4자리</label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={guestPhoneLast4}
+                  onChange={(e) => setGuestPhoneLast4(e.target.value)}
+                  placeholder="1234"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600">한 줄 소개</label>
+              <input
+                type="text"
+                value={guestNote}
+                onChange={(e) => setGuestNote(e.target.value)}
+                placeholder="오픈채팅방 닉네임이나 플레이 스타일"
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800"
+            >
+              게스트 참여 신청 제출 ({formatKRW(session.guestFee)})
+            </button>
+          </form>
+        )}
+      </section>
+
+      {/* Confirmed Roster */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900">
+            참석 확정 ({confirmed.length}/{session.capacity}명)
+          </h3>
+          <span className="text-xs font-semibold text-teal-700">
+            {confirmed.length >= session.capacity
+              ? "정원 마감"
+              : `잔여 ${session.capacity - confirmed.length}자리`}
+          </span>
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          {confirmed.map((p, index) => (
+            <div
+              key={p.id}
+              className="flex items-center justify-between gap-1 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-slate-900">
+                  {index + 1}. {p.displayName}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {formatGenderLabel(p.gender)} · NTRP {formatNtrp(p.ntrp)}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                {p.isGuest && (
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                    G
+                  </span>
+                )}
+                {role === "admin" && (
+                  <button
+                    type="button"
+                    title={`${p.displayName} 취소`}
+                    onClick={() => handleCancelParticipant(p.id)}
+                    className="rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <UserMinus className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Waitlist Queue */}
+      {waitlisted.length > 0 && (
+        <section className="rounded-2xl border border-amber-200/80 bg-white p-4">
+          <h3 className="text-sm font-bold text-slate-900">
+            대기열 ({waitlisted.length}명)
+          </h3>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            결원 발생 시 대기 1번부터 자동 확정됩니다.
+          </p>
+          <div className="mt-2.5 space-y-2">
+            {waitlisted.map((p, idx) => (
+              <div
+                key={p.id}
+                className="flex items-center justify-between rounded-xl bg-amber-50/70 px-3 py-2"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="rounded-md bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                    대기 {p.waitlistOrder ?? idx + 1}번
+                  </span>
+                  <span className="text-xs font-bold text-slate-900">{p.displayName}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-600">
+                    {formatGenderLabel(p.gender)} · NTRP {formatNtrp(p.ntrp)}
+                  </span>
+                  {role === "admin" && (
+                    <button
+                      type="button"
+                      onClick={() => handleCancelParticipant(p.id)}
+                      className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-rose-600 ring-1 ring-rose-200 hover:bg-rose-50"
+                    >
+                      취소
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Pending Guest Requests (Admin view with inline Approve / Reject) */}
+      {role === "admin" && pendingGuests.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between">
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+              <CheckCircle2 className="h-4 w-4 text-teal-700" />
+              게스트 신청 승인 ({pendingGuests.length}건)
+            </h3>
+            <Link
+              href={`/c/${slug}/settlements?tab=members`}
+              className="text-xs font-semibold text-teal-700 hover:underline"
+            >
+              관리 탭 →
+            </Link>
+          </div>
+          <div className="mt-2.5 space-y-2.5">
+            {pendingGuests.map((g) => (
+              <div
+                key={g.id}
+                className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900">
+                    {g.name} ({formatGenderLabel(g.gender)} · NTRP {formatNtrp(g.ntrp)} · 구력{" "}
+                    {formatCareer(g.careerMonths)})
+                  </span>
+                </div>
+                {g.note && <p className="mt-1 text-slate-600">{g.note}</p>}
+                <div className="mt-2.5 flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleGuestReview(g.id, "rejected")}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    거절
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleGuestReview(g.id, "approved")}
+                    className="rounded-lg bg-teal-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-teal-800"
+                  >
+                    {isFull ? "대기 승인" : "확정 승인"}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Cross Links */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <Link
+          href={`/c/${slug}/bracket`}
+          className="flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-3 text-xs font-bold text-slate-800"
+        >
+          <Trophy className="h-4 w-4 text-teal-700" />
+          대진표 보기
+        </Link>
+        <Link
+          href={`/c/${slug}/settlements`}
+          className="flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-3 text-xs font-bold text-slate-800"
+        >
+          <Wallet className="h-4 w-4 text-teal-700" />
+          정산 보기
+        </Link>
+      </div>
+    </div>
+  );
+}

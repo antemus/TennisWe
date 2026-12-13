@@ -1,0 +1,229 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { ArrowLeft, HeartHandshake, History, Swords, Trophy } from "lucide-react";
+import { useDemo } from "@/components/providers/demo-provider";
+import { computeMemberProfileStats } from "@/lib/elo";
+import {
+  cn,
+  formatCareer,
+  formatGenderLabel,
+  formatNtrp,
+  formatSessionDate,
+} from "@/lib/utils";
+
+export default function MemberProfilePage() {
+  const params = useParams<{ slug: string; id: string }>();
+  const slug = params.slug;
+  const memberId = Number(params.id);
+  const { resolveSnapshot } = useDemo();
+
+  const snapshot = resolveSnapshot(slug);
+  const profile = snapshot ? computeMemberProfileStats(snapshot, memberId) : null;
+
+  if (!snapshot || !profile) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center">
+        <p className="text-sm font-bold text-slate-900">회원 정보를 찾을 수 없습니다</p>
+        <Link
+          href={`/c/${slug}/ranking`}
+          className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-teal-700"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          랭킹으로 돌아가기
+        </Link>
+      </div>
+    );
+  }
+
+  const { member, bestPartners, rivals, recentMatches } = profile;
+
+  return (
+    <div className="space-y-4">
+      <Link
+        href={`/c/${slug}/ranking`}
+        className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        클럽 랭킹으로 돌아가기
+      </Link>
+
+      {/* Hero Card */}
+      <section className="rounded-2xl bg-gradient-to-br from-teal-900 via-teal-800 to-emerald-800 p-4 text-white shadow-sm">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-xl font-bold">{member.nickname}</h2>
+              {member.role !== "member" && (
+                <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-lime-300">
+                  {member.role === "owner" ? "방장" : "운영진"}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-teal-100">
+              {formatGenderLabel(member.gender)} · NTRP {formatNtrp(member.ntrp)} · 구력{" "}
+              {formatCareer(member.careerMonths)} · {member.hand === "L" ? "왼손" : "오른손"}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white/10 px-3 py-2 text-right backdrop-blur-xs">
+            <p className="text-[10px] text-teal-100">클럽 #{member.rank}</p>
+            <p className="text-lg font-extrabold text-lime-300">{member.eloRating}</p>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-4 gap-2 text-center">
+          <div className="rounded-xl bg-white/10 p-2">
+            <p className="text-[10px] text-teal-100">전적</p>
+            <p className="mt-0.5 text-xs font-bold">
+              {member.wins}-{member.draws}-{member.losses}
+            </p>
+          </div>
+          <div className="rounded-xl bg-white/10 p-2">
+            <p className="text-[10px] text-teal-100">승률</p>
+            <p className="mt-0.5 text-xs font-bold">{member.winRate}%</p>
+          </div>
+          <div className="rounded-xl bg-white/10 p-2">
+            <p className="text-[10px] text-teal-100">승점</p>
+            <p className="mt-0.5 text-xs font-bold">{member.points}점</p>
+          </div>
+          <div className="rounded-xl bg-white/10 p-2">
+            <p className="text-[10px] text-teal-100">출석</p>
+            <p className="mt-0.5 text-xs font-bold">{member.attendanceCount}회</p>
+          </div>
+        </div>
+      </section>
+
+      {/* Best Partners TOP 3 */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex items-center gap-1.5">
+          <HeartHandshake className="h-4 w-4 text-teal-700" />
+          <h3 className="text-sm font-bold text-slate-900">베스트 파트너 TOP 3</h3>
+        </div>
+        {bestPartners.length === 0 ? (
+          <p className="mt-2 text-xs text-slate-500">아직 완료된 복식 경기 기록이 없습니다.</p>
+        ) : (
+          <div className="mt-3 space-y-2.5">
+            {bestPartners.map((partner, idx) => (
+              <div key={partner.key} className="rounded-xl bg-slate-50 p-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-900">
+                    {idx + 1}. {partner.displayName}
+                  </span>
+                  <span className="font-bold text-teal-700">
+                    승률 {partner.winRate}% ({partner.wins}승 {partner.draws}무{" "}
+                    {partner.losses}패)
+                  </span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div
+                    className="h-full rounded-full bg-teal-600"
+                    style={{ width: `${partner.winRate}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Major Opponents */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex items-center gap-1.5">
+          <Swords className="h-4 w-4 text-amber-600" />
+          <h3 className="text-sm font-bold text-slate-900">주요 상대 전적</h3>
+        </div>
+        {rivals.length === 0 ? (
+          <p className="mt-2 text-xs text-slate-500">아직 상대 전적 데이터가 없습니다.</p>
+        ) : (
+          <ul className="mt-2.5 divide-y divide-slate-100">
+            {rivals.map((rival) => (
+              <li
+                key={rival.key}
+                className="flex items-center justify-between py-2 text-xs"
+              >
+                <span className="font-bold text-slate-900">{rival.displayName}</span>
+                <span className="text-slate-600">
+                  {rival.games}전 {rival.wins}승 {rival.draws}무 {rival.losses}패 (승률{" "}
+                  {rival.winRate}%)
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Recent Match History */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <History className="h-4 w-4 text-teal-700" />
+            <h3 className="text-sm font-bold text-slate-900">최근 경기 기록</h3>
+          </div>
+          <Link
+            href={`/c/${slug}/bracket`}
+            className="text-xs font-semibold text-teal-700 hover:underline"
+          >
+            대진표 →
+          </Link>
+        </div>
+
+        {recentMatches.length === 0 ? (
+          <div className="mt-3 rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
+            <Trophy className="mx-auto h-5 w-5 text-slate-400" />
+            <p className="mt-1">완료된 경기 점수가 입력되면 전적이 자동으로 쌓입니다.</p>
+          </div>
+        ) : (
+          <div className="mt-3 space-y-2.5">
+            {recentMatches.map((m) => (
+              <div
+                key={m.matchId}
+                className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-500">
+                    {m.sessionTitle}
+                    {m.startsAt ? ` (${formatSessionDate(m.startsAt)})` : ""} · R{m.roundNo}{" "}
+                    {m.courtNo}코트
+                  </span>
+                  <span
+                    className={cn(
+                      "rounded-md px-2 py-0.5 text-[10px] font-bold",
+                      m.result === "W"
+                        ? "bg-emerald-100 text-emerald-800"
+                        : m.result === "D"
+                          ? "bg-slate-200 text-slate-700"
+                          : "bg-rose-100 text-rose-700"
+                    )}
+                  >
+                    {m.result === "W" ? "승" : m.result === "D" ? "무" : "패"} {m.myScore}:
+                    {m.oppScore}
+                  </span>
+                </div>
+                <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-700">
+                  <span>
+                    파트너:{" "}
+                    <strong>
+                      {m.partners.length > 0 ? m.partners.join(", ") : "단식"}
+                    </strong>{" "}
+                    · 상대: {m.opponents.join(", ")}
+                  </span>
+                  {m.eloDelta != null && (
+                    <span
+                      className={cn(
+                        "font-bold",
+                        m.eloDelta >= 0 ? "text-teal-700" : "text-rose-600"
+                      )}
+                    >
+                      ELO {m.eloDelta >= 0 ? `+${m.eloDelta}` : m.eloDelta}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

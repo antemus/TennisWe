@@ -1,0 +1,159 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { ChevronRight, Medal } from "lucide-react";
+import { useState } from "react";
+import { useDemo } from "@/components/providers/demo-provider";
+import { computeMemberRankings } from "@/lib/demo-data";
+import { cn, formatGenderLabel, formatNtrp } from "@/lib/utils";
+
+type SortKey = "elo" | "points" | "winRate" | "attendance";
+
+const SORT_OPTIONS: { key: SortKey; label: string }[] = [
+  { key: "elo", label: "ELO 레이팅" },
+  { key: "points", label: "승점" },
+  { key: "winRate", label: "승률" },
+  { key: "attendance", label: "출석" },
+];
+
+export default function RankingPage() {
+  const params = useParams<{ slug: string }>();
+  const slug = params.slug;
+  const { resolveSnapshot } = useDemo();
+  const [sortBy, setSortBy] = useState<SortKey>("elo");
+
+  const snapshot = resolveSnapshot(slug);
+  if (!snapshot) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-600">
+        클럽 정보를 찾을 수 없습니다.
+      </div>
+    );
+  }
+
+  const rankings = computeMemberRankings(
+    snapshot.members,
+    snapshot.club.scoringRules,
+    sortBy
+  );
+  const topThree = rankings.slice(0, 3);
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-base font-bold text-slate-900">클럽 랭킹 & 통계</h2>
+        <p className="text-xs text-slate-500">
+          승 {snapshot.club.scoringRules.win}점 · 무 {snapshot.club.scoringRules.draw}점 · 패{" "}
+          {snapshot.club.scoringRules.loss}점 · NTRP 시딩 ELO
+        </p>
+      </div>
+
+      {/* Sort Tabs */}
+      <div className="grid grid-cols-4 gap-1 rounded-2xl bg-slate-200/70 p-1">
+        {SORT_OPTIONS.map((opt) => (
+          <button
+            key={opt.key}
+            type="button"
+            onClick={() => setSortBy(opt.key)}
+            className={cn(
+              "rounded-xl py-1.5 text-xs font-semibold transition",
+              sortBy === opt.key
+                ? "bg-white text-teal-800 shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            )}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Top 3 Podium */}
+      {topThree.length > 0 && (
+        <section className="grid grid-cols-3 gap-2">
+          {topThree.map((member) => (
+            <Link
+              key={member.id}
+              href={`/c/${slug}/members/${member.id}`}
+              className={cn(
+                "block rounded-2xl border p-3 text-center transition hover:border-teal-300",
+                member.rank === 1
+                  ? "border-amber-300 bg-gradient-to-b from-amber-50 to-white"
+                  : "border-slate-200 bg-white"
+              )}
+            >
+              <div className="mx-auto flex h-7 w-7 items-center justify-center rounded-full bg-teal-700 text-xs font-extrabold text-white">
+                {member.rank}
+              </div>
+              <p className="mt-1.5 truncate text-xs font-bold text-slate-900">
+                {member.nickname}
+              </p>
+              <p className="text-[11px] text-slate-500">NTRP {formatNtrp(member.ntrp)}</p>
+              <p className="mt-1 text-sm font-extrabold text-teal-800">
+                {sortBy === "elo" && member.eloRating}
+                {sortBy === "points" && `${member.points}점`}
+                {sortBy === "winRate" && `${member.winRate}%`}
+                {sortBy === "attendance" && `${member.attendanceCount}회`}
+              </p>
+            </Link>
+          ))}
+        </section>
+      )}
+
+      {/* Full Leaderboard */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+            <Medal className="h-4 w-4 text-teal-700" />
+            전체 순위 ({rankings.length}명)
+          </span>
+          <span className="text-[11px] text-slate-400">전적 · 승률 · ELO</span>
+        </div>
+
+        <ul className="divide-y divide-slate-100">
+          {rankings.map((member) => (
+            <li key={member.id}>
+              <Link
+                href={`/c/${slug}/members/${member.id}`}
+                className="flex items-center justify-between px-4 py-3 transition hover:bg-slate-50"
+              >
+                <div className="flex items-center gap-3">
+                  <span
+                    className={cn(
+                      "w-5 text-center text-xs font-extrabold",
+                      member.rank <= 3 ? "text-teal-700" : "text-slate-400"
+                    )}
+                  >
+                    {member.rank}
+                  </span>
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm font-bold text-slate-900">{member.nickname}</span>
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                        {formatGenderLabel(member.gender)} · {formatNtrp(member.ntrp)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      {member.wins}승 {member.draws}무 {member.losses}패 · 출석{" "}
+                      {member.attendanceCount}회
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-right">
+                  <div>
+                    <p className="text-sm font-bold text-teal-800">{member.eloRating}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {member.points}점 · {member.winRate}%
+                    </p>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-slate-300" />
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import { getDemoClubSnapshot } from "@/lib/demo-data";
+import {
+  cancelParticipationInSnapshot,
+  createSessionInSnapshot,
+  joinSessionInSnapshot,
+  reviewGuestRequestInSnapshot,
+  submitGuestRequestInSnapshot,
+  updateSessionStatusInSnapshot,
+} from "@/lib/session-engine";
+
+function loadFixture() {
+  const snapshot = getDemoClubSnapshot("gangnam-rally");
+  if (!snapshot) throw new Error("Missing demo fixture");
+  return structuredClone(snapshot);
+}
+
+describe("session-engine", () => {
+  it("creates a new open session and updates its status", () => {
+    const initial = loadFixture();
+    const { snapshot, session } = createSessionInSnapshot(initial, {
+      type: "flash",
+      title: "토요 아침 번개 · 반포종합",
+      startsAt: "2026-12-19T08:00:00+09:00",
+      endsAt: "2026-12-19T10:00:00+09:00",
+      location: "반포종합운동장 테니스장",
+      courtInfo: "5·6번 코트",
+      courtCount: 2,
+      capacity: 8,
+      minNtrp: 2.5,
+      maxNtrp: 4.0,
+      memberFee: 10000,
+      guestFee: 14000,
+      notice: "KDK 진행",
+    });
+
+    expect(session.id).toBe(4);
+    expect(session.status).toBe("open");
+    expect(snapshot.sessions[0].title).toBe("토요 아침 번개 · 반포종합");
+
+    const closed = updateSessionStatusInSnapshot(snapshot, session.id, "closed");
+    expect(closed.sessions.find((s) => s.id === session.id)?.status).toBe("closed");
+  });
+
+  it("confirms join when capacity remains and prevents joining closed sessions or duplicating", () => {
+    const initial = loadFixture();
+    // Session 2 has 9 confirmed / 12 capacity; member 10 (오수빈) is not joined yet
+    const first = joinSessionInSnapshot(initial, 2, 10);
+    expect(first.outcome).toBe("confirmed");
+    expect(first.participant.status).toBe("confirmed");
+
+    const dup = joinSessionInSnapshot(first.snapshot, 2, 10);
+    expect(dup.outcome).toBe("already_joined");
+
+    const closed = updateSessionStatusInSnapshot(first.snapshot, 2, "closed");
+    expect(() => joinSessionInSnapshot(closed, 2, 1)).toThrow("모집 중인 모임만");
+  });
+
+  it("places joiners onto waitlist when full and auto-promotes #1 when confirmed cancels", () => {
+    const initial = loadFixture();
+    // Session 1 has 8 confirmed / 8 capacity and 2 waitlisted (109: 한승호 #1, 110: 오수빈 #2)
+    // Cancel confirmed participant 101 (박준영)
+    const { snapshot: afterCancel, canceled, promoted } = cancelParticipationInSnapshot(
+      initial,
+      1,
+      101
+    );
+
+    expect(canceled.status).toBe("canceled");
+    expect(promoted?.id).toBe(109);
+    expect(promoted?.displayName).toBe("한승호");
+    expect(promoted?.status).toBe("confirmed");
+
+    const remainingWaitlist = afterCancel.participants.filter(
+      (p) => p.sessionId === 1 && p.status === "waitlisted"
+    );
+    expect(remainingWaitlist).toHaveLength(1);
+    expect(remainingWaitlist[0].displayName).toBe("오수빈");
+    expect(remainingWaitlist[0].waitlistOrder).toBe(1);
+
+    // Re-joining Session 1 now that it is full again (8 confirmed) puts 박준영 at waitlist #2
+    const rejoin = joinSessionInSnapshot(afterCancel, 1, 1);
+    expect(rejoin.outcome).toBe("waitlisted");
+    expect(rejoin.participant.waitlistOrder).toBe(2);
+  });
+
+  it("renumbers remaining waitlisters when a waitlisted participant cancels", () => {
+    const initial = loadFixture();
+    const { snapshot, promoted } = cancelParticipationInSnapshot(initial, 1, 109);
+    expect(promoted).toBeNull();
+
+    const remaining = snapshot.participants.filter(
+      (p) => p.sessionId === 1 && p.status === "waitlisted"
+    );
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].displayName).toBe("오수빈");
+    expect(remaining[0].waitlistOrder).toBe(1);
+  });
+
+  it("submits guest requests and handles approval into confirmed vs waitlist and rejection", () => {
+    const initial = loadFixture();
+    const { snapshot: withReq, request } = submitGuestRequestInSnapshot(initial, {
+      sessionId: 2,
+      name: "김테니",
+      gender: "F",
+      ntrp: 3.0,
+      careerMonths: 24,
+      phoneLast4: "9012",
+      note: "오픈채팅 보고 신청합니다",
+    });
+    expect(request.status).toBe("pending");
+
+    // Approve into Session 2 (9/12 confirmed -> confirmed)
+    const approved = reviewGuestRequestInSnapshot(withReq, request.id, "approved");
+    expect(approved.request.status).toBe("approved");
+    expect(approved.addedParticipant?.status).toBe("confirmed");
+    expect(approved.addedParticipant?.displayName).toBe("김테니(게스트)");
+
+    // Approve existing pending guest #1 into full Session 1 -> waitlisted #3
+    const approvedWait = reviewGuestRequestInSnapshot(approved.snapshot, 1, "approved");
+    expect(approvedWait.addedParticipant?.status).toBe("waitlisted");
+    expect(approvedWait.addedParticipant?.waitlistOrder).toBe(3);
+
+    // Reject existing pending guest #2 -> no participant added
+    const rejected = reviewGuestRequestInSnapshot(approvedWait.snapshot, 2, "rejected");
+    expect(rejected.request.status).toBe("rejected");
+    expect(rejected.addedParticipant).toBeNull();
+  });
+});

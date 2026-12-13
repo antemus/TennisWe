@@ -1,0 +1,543 @@
+import type {
+  Club,
+  ClubMember,
+  ClubSnapshot,
+  GuestRequest,
+  Match,
+  MemberStats,
+  MembershipDue,
+  SessionParticipant,
+  Settlement,
+  SettlementItem,
+  TennisSession,
+} from "@/types/domain";
+
+const demoClub: Club = {
+  id: 1,
+  slug: "gangnam-rally",
+  name: "강남 랠리방",
+  description: "강남·서초 평일 야간 번개 & 주말 정기 복식 오픈채팅방 클럽",
+  inviteCode: "GN-RALLY",
+  isPublic: true,
+  bankName: "카카오뱅크",
+  bankAccount: "3333-01-9284712",
+  bankHolder: "김민수(총무)",
+  scoringRules: { win: 3, draw: 1, loss: 0 },
+};
+
+const demoMembers: ClubMember[] = [
+  {
+    id: 1,
+    clubId: 1,
+    nickname: "박준영",
+    role: "owner",
+    gender: "M",
+    ntrp: 4.0,
+    careerMonths: 62,
+    hand: "R",
+    eloRating: 1340,
+    status: "active",
+    wins: 19,
+    draws: 2,
+    losses: 5,
+    attendanceCount: 16,
+  },
+  {
+    id: 2,
+    clubId: 1,
+    nickname: "김민수",
+    role: "admin",
+    gender: "M",
+    ntrp: 3.5,
+    careerMonths: 44,
+    hand: "R",
+    eloRating: 1295,
+    status: "active",
+    wins: 16,
+    draws: 3,
+    losses: 7,
+    attendanceCount: 15,
+  },
+  {
+    id: 3,
+    clubId: 1,
+    nickname: "이서연",
+    role: "admin",
+    gender: "F",
+    ntrp: 3.0,
+    careerMonths: 36,
+    hand: "R",
+    eloRating: 1265,
+    status: "active",
+    wins: 14,
+    draws: 4,
+    losses: 6,
+    attendanceCount: 14,
+  },
+  {
+    id: 4,
+    clubId: 1,
+    nickname: "송태양",
+    role: "member",
+    gender: "M",
+    ntrp: 3.5,
+    careerMonths: 48,
+    hand: "R",
+    eloRating: 1310,
+    status: "active",
+    wins: 17,
+    draws: 1,
+    losses: 6,
+    attendanceCount: 13,
+  },
+  {
+    id: 5,
+    clubId: 1,
+    nickname: "최우진",
+    role: "member",
+    gender: "M",
+    ntrp: 3.5,
+    careerMonths: 40,
+    hand: "L",
+    eloRating: 1280,
+    status: "active",
+    wins: 13,
+    draws: 2,
+    losses: 8,
+    attendanceCount: 12,
+  },
+  {
+    id: 6,
+    clubId: 1,
+    nickname: "강도현",
+    role: "member",
+    gender: "M",
+    ntrp: 3.0,
+    careerMonths: 28,
+    hand: "R",
+    eloRating: 1245,
+    status: "active",
+    wins: 11,
+    draws: 3,
+    losses: 9,
+    attendanceCount: 11,
+  },
+  {
+    id: 7,
+    clubId: 1,
+    nickname: "윤지혜",
+    role: "member",
+    gender: "F",
+    ntrp: 3.0,
+    careerMonths: 30,
+    hand: "R",
+    eloRating: 1230,
+    status: "active",
+    wins: 10,
+    draws: 2,
+    losses: 9,
+    attendanceCount: 11,
+  },
+  {
+    id: 8,
+    clubId: 1,
+    nickname: "정하은",
+    role: "member",
+    gender: "F",
+    ntrp: 2.5,
+    careerMonths: 22,
+    hand: "R",
+    eloRating: 1210,
+    status: "active",
+    wins: 9,
+    draws: 3,
+    losses: 10,
+    attendanceCount: 10,
+  },
+  {
+    id: 9,
+    clubId: 1,
+    nickname: "한승호",
+    role: "member",
+    gender: "M",
+    ntrp: 2.5,
+    careerMonths: 18,
+    hand: "R",
+    eloRating: 1175,
+    status: "active",
+    wins: 6,
+    draws: 2,
+    losses: 11,
+    attendanceCount: 9,
+  },
+  {
+    id: 10,
+    clubId: 1,
+    nickname: "오수빈",
+    role: "member",
+    gender: "F",
+    ntrp: 2.0,
+    careerMonths: 10,
+    hand: "R",
+    eloRating: 1140,
+    status: "active",
+    wins: 4,
+    draws: 1,
+    losses: 10,
+    attendanceCount: 7,
+  },
+];
+
+const demoSessions: TennisSession[] = [
+  {
+    id: 1,
+    clubId: 1,
+    type: "flash",
+    title: "금요 야간 번개 · 잠원한강",
+    startsAt: "2026-12-18T19:30:00+09:00",
+    endsAt: "2026-12-18T22:00:00+09:00",
+    location: "잠원한강공원 테니스장",
+    courtInfo: "1·2번 코트 (하드)",
+    courtCount: 2,
+    capacity: 8,
+    maleLimit: 4,
+    femaleLimit: 4,
+    minNtrp: 2.5,
+    maxNtrp: 4.0,
+    memberFee: 12000,
+    guestFee: 16000,
+    notice: "KDK 4게임 노애드 로테이션 진행합니다. 시작 10분 전 도착 부탁드려요!",
+    status: "open",
+  },
+  {
+    id: 2,
+    clubId: 1,
+    type: "regular",
+    title: "일요 정기모임 · 올림픽공원",
+    startsAt: "2026-12-20T09:00:00+09:00",
+    endsAt: "2026-12-20T12:00:00+09:00",
+    location: "올림픽공원 테니스장",
+    courtInfo: "3·4·5번 코트 (하드)",
+    courtCount: 3,
+    capacity: 12,
+    maleLimit: null,
+    femaleLimit: null,
+    minNtrp: 2.0,
+    maxNtrp: 4.5,
+    memberFee: 15000,
+    guestFee: 20000,
+    notice: "혼복·남복·여복 한울 로테이션으로 진행합니다. 새 볼 3캔 준비 완료.",
+    status: "open",
+  },
+  {
+    id: 3,
+    clubId: 1,
+    type: "flash",
+    title: "수요 퇴근 랠리 · 양재시민의숲",
+    startsAt: "2026-12-09T20:00:00+09:00",
+    endsAt: "2026-12-09T22:00:00+09:00",
+    location: "양재시민의숲 테니스장",
+    courtInfo: "2·3번 코트",
+    courtCount: 2,
+    capacity: 8,
+    maleLimit: null,
+    femaleLimit: null,
+    minNtrp: 2.5,
+    maxNtrp: 4.0,
+    memberFee: 11000,
+    guestFee: 15000,
+    notice: "6게임 1세트 노애드 진행 후 정산 완료했습니다.",
+    status: "completed",
+  },
+];
+
+const demoParticipants: SessionParticipant[] = [
+  // Session 1: 8 confirmed + 2 waitlisted
+  { id: 101, sessionId: 1, memberId: 1, displayName: "박준영", gender: "M", ntrp: 4.0, status: "confirmed", isGuest: false },
+  { id: 102, sessionId: 1, memberId: 2, displayName: "김민수", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 103, sessionId: 1, memberId: 3, displayName: "이서연", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 104, sessionId: 1, memberId: 4, displayName: "송태양", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 105, sessionId: 1, memberId: 5, displayName: "최우진", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 106, sessionId: 1, memberId: 7, displayName: "윤지혜", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 107, sessionId: 1, memberId: 8, displayName: "정하은", gender: "F", ntrp: 2.5, status: "confirmed", isGuest: false },
+  { id: 108, sessionId: 1, memberId: 6, displayName: "강도현", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 109, sessionId: 1, memberId: 9, displayName: "한승호", gender: "M", ntrp: 2.5, status: "waitlisted", waitlistOrder: 1, isGuest: false },
+  { id: 110, sessionId: 1, memberId: 10, displayName: "오수빈", gender: "F", ntrp: 2.0, status: "waitlisted", waitlistOrder: 2, isGuest: false },
+
+  // Session 2: 9 confirmed / 12 capacity
+  { id: 201, sessionId: 2, memberId: 1, displayName: "박준영", gender: "M", ntrp: 4.0, status: "confirmed", isGuest: false },
+  { id: 202, sessionId: 2, memberId: 2, displayName: "김민수", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 203, sessionId: 2, memberId: 3, displayName: "이서연", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 204, sessionId: 2, memberId: 4, displayName: "송태양", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 205, sessionId: 2, memberId: 5, displayName: "최우진", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 206, sessionId: 2, memberId: 6, displayName: "강도현", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 207, sessionId: 2, memberId: 7, displayName: "윤지혜", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 208, sessionId: 2, memberId: 8, displayName: "정하은", gender: "F", ntrp: 2.5, status: "confirmed", isGuest: false },
+  { id: 209, sessionId: 2, memberId: 9, displayName: "한승호", gender: "M", ntrp: 2.5, status: "confirmed", isGuest: false },
+
+  // Session 3 (Completed): 8 confirmed (7 members + 1 approved guest)
+  { id: 301, sessionId: 3, memberId: 1, displayName: "박준영", gender: "M", ntrp: 4.0, status: "confirmed", isGuest: false },
+  { id: 302, sessionId: 3, memberId: 2, displayName: "김민수", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 303, sessionId: 3, memberId: 3, displayName: "이서연", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 304, sessionId: 3, memberId: 4, displayName: "송태양", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 305, sessionId: 3, memberId: 5, displayName: "최우진", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 306, sessionId: 3, memberId: 6, displayName: "강도현", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 307, sessionId: 3, memberId: 7, displayName: "윤지혜", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 308, sessionId: 3, guestRequestId: 901, displayName: "이준호(게스트)", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: true },
+];
+
+const demoGuestRequests: GuestRequest[] = [
+  {
+    id: 1,
+    clubId: 1,
+    sessionId: 1,
+    name: "조현우",
+    gender: "M",
+    ntrp: 3.0,
+    careerMonths: 30,
+    phoneLast4: "4821",
+    note: "오픈채팅방 보고 신청합니다! 즐겁게 복식 치고 싶습니다.",
+    status: "pending",
+    createdAt: "2026-12-13T06:40:00+09:00",
+  },
+  {
+    id: 2,
+    clubId: 1,
+    sessionId: 1,
+    name: "서지민",
+    gender: "F",
+    ntrp: 2.5,
+    careerMonths: 18,
+    phoneLast4: "7304",
+    note: "금요일 야간 게스트 자리 나면 참여 희망합니다.",
+    status: "pending",
+    createdAt: "2026-12-13T07:10:00+09:00",
+  },
+];
+
+const demoMatches: Match[] = [
+  // Session 3 (Completed KDK 3 Rounds, 2 Courts)
+  {
+    id: 1,
+    sessionId: 3,
+    roundNo: 1,
+    courtNo: 1,
+    format: "kdk",
+    teamAScore: 6,
+    teamBScore: 4,
+    status: "completed",
+    players: [
+      { participantId: 301, displayName: "박준영", ntrp: 4.0, team: "A", slot: 1 },
+      { participantId: 303, displayName: "이서연", ntrp: 3.0, team: "A", slot: 2 },
+      { participantId: 302, displayName: "김민수", ntrp: 3.5, team: "B", slot: 1 },
+      { participantId: 307, displayName: "윤지혜", ntrp: 3.0, team: "B", slot: 2 },
+    ],
+  },
+  {
+    id: 2,
+    sessionId: 3,
+    roundNo: 1,
+    courtNo: 2,
+    format: "kdk",
+    teamAScore: 5,
+    teamBScore: 5,
+    status: "completed",
+    players: [
+      { participantId: 304, displayName: "송태양", ntrp: 3.5, team: "A", slot: 1 },
+      { participantId: 306, displayName: "강도현", ntrp: 3.0, team: "A", slot: 2 },
+      { participantId: 305, displayName: "최우진", ntrp: 3.5, team: "B", slot: 1 },
+      { participantId: 308, displayName: "이준호(게스트)", ntrp: 3.0, team: "B", slot: 2 },
+    ],
+  },
+  {
+    id: 3,
+    sessionId: 3,
+    roundNo: 2,
+    courtNo: 1,
+    format: "kdk",
+    teamAScore: 6,
+    teamBScore: 3,
+    status: "completed",
+    players: [
+      { participantId: 301, displayName: "박준영", ntrp: 4.0, team: "A", slot: 1 },
+      { participantId: 308, displayName: "이준호(게스트)", ntrp: 3.0, team: "A", slot: 2 },
+      { participantId: 304, displayName: "송태양", ntrp: 3.5, team: "B", slot: 1 },
+      { participantId: 307, displayName: "윤지혜", ntrp: 3.0, team: "B", slot: 2 },
+    ],
+  },
+  {
+    id: 4,
+    sessionId: 3,
+    roundNo: 2,
+    courtNo: 2,
+    format: "kdk",
+    teamAScore: 4,
+    teamBScore: 6,
+    status: "completed",
+    players: [
+      { participantId: 302, displayName: "김민수", ntrp: 3.5, team: "A", slot: 1 },
+      { participantId: 306, displayName: "강도현", ntrp: 3.0, team: "A", slot: 2 },
+      { participantId: 305, displayName: "최우진", ntrp: 3.5, team: "B", slot: 1 },
+      { participantId: 303, displayName: "이서연", ntrp: 3.0, team: "B", slot: 2 },
+    ],
+  },
+  // Session 1 (Pre-generated KDK Preview)
+  {
+    id: 5,
+    sessionId: 1,
+    roundNo: 1,
+    courtNo: 1,
+    format: "kdk",
+    teamAScore: null,
+    teamBScore: null,
+    status: "scheduled",
+    players: [
+      { participantId: 101, displayName: "박준영", ntrp: 4.0, team: "A", slot: 1 },
+      { participantId: 107, displayName: "정하은", ntrp: 2.5, team: "A", slot: 2 },
+      { participantId: 102, displayName: "김민수", ntrp: 3.5, team: "B", slot: 1 },
+      { participantId: 103, displayName: "이서연", ntrp: 3.0, team: "B", slot: 2 },
+    ],
+  },
+  {
+    id: 6,
+    sessionId: 1,
+    roundNo: 1,
+    courtNo: 2,
+    format: "kdk",
+    teamAScore: null,
+    teamBScore: null,
+    status: "scheduled",
+    players: [
+      { participantId: 104, displayName: "송태양", ntrp: 3.5, team: "A", slot: 1 },
+      { participantId: 108, displayName: "강도현", ntrp: 3.0, team: "A", slot: 2 },
+      { participantId: 105, displayName: "최우진", ntrp: 3.5, team: "B", slot: 1 },
+      { participantId: 106, displayName: "윤지혜", ntrp: 3.0, team: "B", slot: 2 },
+    ],
+  },
+];
+
+const demoSettlements: Settlement[] = [
+  {
+    id: 1,
+    sessionId: 3,
+    clubId: 1,
+    totalAmount: 92000,
+    breakdown: [
+      { label: "코트 대관비 (2면 × 2시간)", amount: 64000 },
+      { label: "새 테니스볼 (2캔)", amount: 16000 },
+      { label: "야간 조명료", amount: 12000 },
+    ],
+    roundingUnit: 100,
+    bankInfo: "카카오뱅크 3333-01-9284712 김민수(총무)",
+    status: "open",
+  },
+];
+
+const demoSettlementItems: SettlementItem[] = [
+  { id: 1, settlementId: 1, participantId: 301, displayName: "박준영", weight: 1, amount: 11000, isPaid: true },
+  { id: 2, settlementId: 1, participantId: 302, displayName: "김민수", weight: 1, amount: 11000, isPaid: true },
+  { id: 3, settlementId: 1, participantId: 303, displayName: "이서연", weight: 1, amount: 11000, isPaid: true },
+  { id: 4, settlementId: 1, participantId: 304, displayName: "송태양", weight: 1, amount: 11000, isPaid: true },
+  { id: 5, settlementId: 1, participantId: 305, displayName: "최우진", weight: 1, amount: 11000, isPaid: false },
+  { id: 6, settlementId: 1, participantId: 306, displayName: "강도현", weight: 1, amount: 11000, isPaid: true },
+  { id: 7, settlementId: 1, participantId: 307, displayName: "윤지혜", weight: 1, amount: 11000, isPaid: true },
+  { id: 8, settlementId: 1, participantId: 308, displayName: "이준호(게스트)", weight: 1, amount: 15000, isPaid: false },
+];
+
+const demoMembershipDues: MembershipDue[] = demoMembers.map((member, index) => ({
+  id: index + 1,
+  clubId: 1,
+  periodKey: "2026-12",
+  memberId: member.id,
+  memberName: member.nickname,
+  amount: 30000,
+  isPaid: index < 7,
+}));
+
+export function getDemoClubSnapshot(slug: string): ClubSnapshot | null {
+  if (slug !== demoClub.slug) {
+    return null;
+  }
+  return {
+    club: demoClub,
+    members: demoMembers,
+    sessions: demoSessions,
+    participants: demoParticipants,
+    guestRequests: demoGuestRequests,
+    matches: demoMatches,
+    settlements: demoSettlements,
+    settlementItems: demoSettlementItems,
+    membershipDues: demoMembershipDues,
+  };
+}
+
+export function buildEmptyClubSnapshot(club: Club): ClubSnapshot {
+  return {
+    club,
+    members: [
+      {
+        id: 1,
+        clubId: club.id,
+        nickname: "방장",
+        role: "owner",
+        gender: "M",
+        ntrp: 3.5,
+        careerMonths: 36,
+        hand: "R",
+        eloRating: 1250,
+        status: "active",
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        attendanceCount: 0,
+      },
+    ],
+    sessions: [],
+    participants: [],
+    guestRequests: [],
+    matches: [],
+    settlements: [],
+    settlementItems: [],
+    membershipDues: [],
+  };
+}
+
+export function computeMemberRankings(
+  members: ClubMember[],
+  scoringRules: { win: number; draw: number; loss: number },
+  sortBy: "elo" | "points" | "winRate" | "attendance" = "elo"
+): MemberStats[] {
+  const enriched = members.map((member) => {
+    const matchesPlayed = member.wins + member.draws + member.losses;
+    const points =
+      member.wins * scoringRules.win +
+      member.draws * scoringRules.draw +
+      member.losses * scoringRules.loss;
+    const winRate = matchesPlayed > 0 ? Math.round((member.wins / matchesPlayed) * 100) : 0;
+    return {
+      ...member,
+      matchesPlayed,
+      points,
+      winRate,
+      rank: 0,
+    };
+  });
+
+  enriched.sort((a, b) => {
+    if (sortBy === "points") {
+      return b.points - a.points || b.eloRating - a.eloRating;
+    }
+    if (sortBy === "winRate") {
+      return b.winRate - a.winRate || b.wins - a.wins;
+    }
+    if (sortBy === "attendance") {
+      return b.attendanceCount - a.attendanceCount || b.eloRating - a.eloRating;
+    }
+    return b.eloRating - a.eloRating || b.points - a.points;
+  });
+
+  return enriched.map((item, idx) => ({
+    ...item,
+    rank: idx + 1,
+  }));
+}
