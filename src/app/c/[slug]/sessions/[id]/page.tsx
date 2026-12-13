@@ -20,6 +20,7 @@ import {
 import { useState, type FormEvent } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
+import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
 import { CopyButton } from "@/components/ui/copy-button";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
@@ -1050,6 +1051,17 @@ export default function SessionDetailPage() {
         </section>
       )}
 
+      {/* Session Settlement Section */}
+      <div id="settlement">
+        <SessionSettlementPanel
+          slug={slug}
+          session={session}
+          snapshot={snapshot}
+          role={role}
+          embedded
+        />
+      </div>
+
       {/* Cross Links */}
       <div className="grid grid-cols-2 gap-2.5">
         <Link
@@ -1064,7 +1076,7 @@ export default function SessionDetailPage() {
           className="flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-3 text-xs font-bold text-slate-800"
         >
           <Wallet className="h-4 w-4 text-teal-700" />
-          정산 보기
+          회비 · 관리
         </Link>
       </div>
     </div>
