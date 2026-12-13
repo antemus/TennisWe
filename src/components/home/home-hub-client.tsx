@@ -912,7 +912,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
 
         {/* Core Features Grid */}
         <section className="space-y-2.5">
-          <h2 className="px-1 text-sm font-bold text-slate-900">오픈채팅방 맞춤 4대 기능</h2>
+          <h2 className="px-1 text-sm font-bold text-slate-900">클럽·오픈채팅방 맞춤 4대 기능</h2>
           <div className="grid grid-cols-1 gap-2.5">
             {FEATURES.map((item) => {
               const Icon = item.icon;

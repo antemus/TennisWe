@@ -198,8 +198,18 @@ export async function addClubLedgerEntryDb(
   userId: string | null | undefined,
   input: CreateLedgerEntryInput
 ): Promise<void> {
+  await addClubLedgerEntriesBulkDb(clubId, userId, [input]);
+}
+
+export async function addClubLedgerEntriesBulkDb(
+  clubId: number,
+  userId: string | null | undefined,
+  inputs: CreateLedgerEntryInput[]
+): Promise<void> {
+  if (inputs.length === 0) return;
+
   const supabase = getSupabaseClientOrThrow();
-  const { error } = await supabase.from("club_ledger_entries").insert({
+  const rows = inputs.map((input) => ({
     club_id: clubId,
     entry_type: input.entryType,
     category: input.category.trim() || "기타",
@@ -208,7 +218,9 @@ export async function addClubLedgerEntryDb(
     occurred_on: input.occurredOn,
     note: input.note?.trim() || "",
     created_by: userId ?? null,
-  });
+  }));
+
+  const { error } = await supabase.from("club_ledger_entries").insert(rows);
   if (error) {
     if (isMissingSchemaError(error, "club_ledger_entries")) {
       throw new Error(`회비 장부를 사용하려면 ${DUES_MIGRATION_HINT}`);

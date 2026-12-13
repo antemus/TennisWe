@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getDemoClubSnapshot } from "@/lib/demo-data";
 import {
+  addClubLedgerEntriesBulkInSnapshot,
   addClubLedgerEntryInSnapshot,
   addMemberToDuesPeriodInSnapshot,
   applyDepositMatchesInSnapshot,
@@ -10,12 +11,16 @@ import {
   computeClubLedgerSummary,
   createMembershipDuesPeriodInSnapshot,
   deleteClubLedgerEntryInSnapshot,
+  filterDuesByLedgerRange,
+  filterLedgerEntriesByPeriod,
   getMemberUnpaidDuesSummary,
   matchBankDepositsFromText,
   matchDuesDepositsFromText,
+  parseLedgerEntriesFromText,
   removeMembershipDueInSnapshot,
   requestMembershipDuePaymentInSnapshot,
   requestSettlementPaymentInSnapshot,
+  resolveLedgerPeriodRange,
   summarizeAllUnpaidDues,
   toggleMembershipDueInSnapshot,
   toggleSettlementItemPaidInSnapshot,
@@ -379,5 +384,154 @@ describe("settlement engine", () => {
         afterDelete.ledgerEntries ?? []
       ).balance
     ).toBe(324000);
+  });
+
+  it("parses pasted Excel rows, pipe tables, and bank SMS lines for ledger import", () => {
+    const raw = [
+      "날짜\t구분\t분류\t내용\t금액\t비고",
+      "2026-12-05\t지출\t볼/용품\t윌슨 시합구 1박스\t144,000\t12월 공동구매",
+      "12/08 | 수입 | 전월 이월 찬조금 | 50,000원 | 김총무",
+      "|---|---|---|",
+      "[카카오뱅크] 12/10 19:20 출금 64,000원 잠원코트 예약 잔액 286,000원",
+      "12.11 생수 이온음료 24캔 구매 28,000원",
+      "연말 회비 +100,000원 찬조 입금",
+      "메모만 있는 줄",
+    ].join("\n");
+
+    const parsed = parseLedgerEntriesFromText(raw, {
+      defaultEntryType: "expense",
+      defaultDate: "2026-12-14",
+    });
+
+    expect(parsed.items).toHaveLength(5);
+    expect(parsed.items[0]).toMatchObject({
+      entryType: "expense",
+      category: "볼/용품",
+      title: "윌슨 시합구 1박스",
+      amount: 144000,
+      occurredOn: "2026-12-05",
+      note: "12월 공동구매",
+    });
+    expect(parsed.items[1]).toMatchObject({
+      entryType: "income",
+      category: "이월/찬조",
+      title: "전월 이월 찬조금",
+      amount: 50000,
+      occurredOn: "2026-12-08",
+      note: "김총무",
+    });
+    expect(parsed.items[2]).toMatchObject({
+      entryType: "expense",
+      category: "코트비",
+      amount: 64000,
+      occurredOn: "2026-12-10",
+    });
+    expect(parsed.items[2].title).toContain("잠원코트 예약");
+    expect(parsed.items[3]).toMatchObject({
+      entryType: "expense",
+      category: "음료/간식",
+      amount: 28000,
+      occurredOn: "2026-12-11",
+    });
+    expect(parsed.items[4]).toMatchObject({
+      entryType: "income",
+      category: "이월/찬조",
+      amount: 100000,
+      occurredOn: "2026-12-14",
+    });
+
+    expect(parsed.skippedLines).toHaveLength(2);
+    expect(parsed.skippedLines[0].reason).toBe("헤더 행");
+    expect(parsed.skippedLines[1].reason).toBe("금액을 인식할 수 없음");
+  });
+
+  it("bulk inserts club ledger entries with sequential IDs and updates balance", () => {
+    const initial = loadFixture();
+    const { snapshot, created } = addClubLedgerEntriesBulkInSnapshot(initial, [
+      {
+        entryType: "income",
+        category: "이월/찬조",
+        title: "송년회 찬조",
+        amount: 100000,
+        occurredOn: "2026-12-12",
+      },
+      {
+        entryType: "expense",
+        category: "코트비",
+        title: "실내 코트 추가 대관",
+        amount: 60000,
+        occurredOn: "2026-12-13",
+      },
+    ]);
+
+    expect(created).toHaveLength(2);
+    expect(created[1].id).toBe(created[0].id + 1);
+    const summary = computeClubLedgerSummary(
+      snapshot.membershipDues,
+      snapshot.ledgerEntries ?? []
+    );
+    // Initial ledger balance on demo fixture: 210,000 + 350,000 - 236,000 = 324,000; +100k - 60k = 364,000
+    expect(summary.balance).toBe(364000);
+  });
+
+  it("resolves ledger period ranges (including year boundary) and filters entries and dues", () => {
+    expect(resolveLedgerPeriodRange("all")).toEqual({ from: null, to: null });
+    expect(
+      resolveLedgerPeriodRange("this_month", { todayIso: "2026-12-14" })
+    ).toEqual({ from: "2026-12-01", to: "2026-12-31" });
+    expect(
+      resolveLedgerPeriodRange("recent_3m", { todayIso: "2026-01-15" })
+    ).toEqual({ from: "2025-11-01", to: "2026-01-31" });
+    expect(
+      resolveLedgerPeriodRange("this_year", { todayIso: "2026-12-14" })
+    ).toEqual({ from: "2026-01-01", to: "2026-12-31" });
+    expect(
+      resolveLedgerPeriodRange("custom", {
+        customFrom: "2026-12-10",
+        customTo: "2026-12-01",
+      })
+    ).toEqual({ from: "2026-12-01", to: "2026-12-10" });
+
+    const initial = loadFixture();
+    const { snapshot } = addClubLedgerEntriesBulkInSnapshot(initial, [
+      {
+        entryType: "expense",
+        category: "코트비",
+        title: "10월 대관",
+        amount: 30000,
+        occurredOn: "2026-10-15",
+      },
+      {
+        entryType: "expense",
+        category: "음료/간식",
+        title: "12월 말 송년회",
+        amount: 50000,
+        occurredOn: "2026-12-20",
+      },
+    ]);
+
+    const decOnly = filterLedgerEntriesByPeriod(
+      snapshot.ledgerEntries ?? [],
+      { from: "2026-12-01", to: "2026-12-10" }
+    );
+    expect(decOnly.every((e) => e.occurredOn >= "2026-12-01" && e.occurredOn <= "2026-12-10")).toBe(true);
+    expect(decOnly.map((e) => e.occurredOn)).toEqual([
+      "2026-12-09",
+      "2026-12-08",
+      "2026-12-05",
+      "2026-12-01",
+    ]);
+
+    const duesJan = filterDuesByLedgerRange(snapshot.membershipDues, {
+      from: "2027-01-01",
+      to: "2027-01-31",
+    });
+    expect(duesJan).toHaveLength(0);
+    const duesDec = filterDuesByLedgerRange(snapshot.membershipDues, {
+      from: "2026-12-01",
+      to: "2026-12-31",
+    });
+    expect(duesDec.length).toBeGreaterThan(0);
+    expect(duesDec.every((d) => d.periodKey === "2026-12")).toBe(true);
   });
 });

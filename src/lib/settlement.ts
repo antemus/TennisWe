@@ -91,6 +91,45 @@ export interface CreateLedgerEntryInput {
   note?: string;
 }
 
+export const LEDGER_CATEGORIES: Record<LedgerEntryType, string[]> = {
+  expense: ["코트비", "볼/용품", "음료/간식", "대회/교류전", "기타 지출"],
+  income: ["이월/찬조", "게스트비 잔여", "지원금", "기타 수입"],
+};
+
+export interface ParsedLedgerLineItem {
+  lineNumber: number;
+  rawLine: string;
+  entryType: LedgerEntryType;
+  category: string;
+  title: string;
+  amount: number;
+  occurredOn: string;
+  note: string;
+}
+
+export interface LedgerPasteSkippedLine {
+  lineNumber: number;
+  rawLine: string;
+  reason: string;
+}
+
+export interface LedgerPasteParseResult {
+  items: ParsedLedgerLineItem[];
+  skippedLines: LedgerPasteSkippedLine[];
+}
+
+export type LedgerPeriodPreset =
+  | "all"
+  | "this_month"
+  | "recent_3m"
+  | "this_year"
+  | "custom";
+
+export interface LedgerDateRange {
+  from: string | null;
+  to: string | null;
+}
+
 function nextId(items: { id: number }[]): number {
   return items.reduce((max, item) => Math.max(max, item.id), 0) + 1;
 }
@@ -863,4 +902,531 @@ export function deleteClubLedgerEntryInSnapshot(
     ...snapshot,
     ledgerEntries: currentEntries.filter((e) => e.id !== entryId),
   };
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+export function getKstTodayDateString(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(
+    now
+  );
+}
+
+export function inferLedgerCategory(
+  entryType: LedgerEntryType,
+  text: string
+): string {
+  const normalized = text.trim();
+  if (entryType === "expense") {
+    if (/코트|예약|대관|테니스장|실내|조명/.test(normalized)) return "코트비";
+    if (/볼|공|윌슨|헤드|던롭|테크니|시합구|용품|그립|네트|스트링/.test(normalized)) {
+      return "볼/용품";
+    }
+    if (/음료|생수|물|간식|커피|이온|포카리|게토레이|식사|회식|치킨|피자/.test(normalized)) {
+      return "음료/간식";
+    }
+    if (/대회|교류전|참가비|시상|상품|트로피/.test(normalized)) {
+      return "대회/교류전";
+    }
+    return "기타 지출";
+  }
+
+  if (/이월|찬조|후원|기부|인수인계/.test(normalized)) return "이월/찬조";
+  if (/게스트|참가비/.test(normalized)) return "게스트비 잔여";
+  if (/지원금|보조금|협회/.test(normalized)) return "지원금";
+  return "기타 수입";
+}
+
+function isValidMonthDay(month: number, day: number): boolean {
+  return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+}
+
+function extractDateToken(
+  text: string,
+  fallbackYear: string
+): { date: string; matchedText: string } | null {
+  const fullIso = text.match(/((?:19|20)\d{2})[-./](\d{1,2})[-./](\d{1,2})(?!\d)/);
+  if (fullIso) {
+    const m = Number(fullIso[2]);
+    const d = Number(fullIso[3]);
+    if (isValidMonthDay(m, d)) {
+      return {
+        date: `${fullIso[1]}-${pad2(m)}-${pad2(d)}`,
+        matchedText: fullIso[0],
+      };
+    }
+  }
+
+  const fullKor = text.match(/((?:19|20)\d{2})년\s*(\d{1,2})월\s*(\d{1,2})일/);
+  if (fullKor) {
+    const m = Number(fullKor[2]);
+    const d = Number(fullKor[3]);
+    if (isValidMonthDay(m, d)) {
+      return {
+        date: `${fullKor[1]}-${pad2(m)}-${pad2(d)}`,
+        matchedText: fullKor[0],
+      };
+    }
+  }
+
+  const shortMatch = text.match(/(?:^|[^\d.])(\d{1,2})([-/])(\d{1,2})(?!\d)/);
+  if (shortMatch) {
+    const m = Number(shortMatch[1]);
+    const d = Number(shortMatch[3]);
+    if (isValidMonthDay(m, d)) {
+      const token = `${shortMatch[1]}${shortMatch[2]}${shortMatch[3]}`;
+      return {
+        date: `${fallbackYear}-${pad2(m)}-${pad2(d)}`,
+        matchedText: token,
+      };
+    }
+  }
+
+  const shortDotMatch = text.match(/(?:^|[^\d.])(\d{1,2})\.(\d{2})(?!\d)/);
+  if (shortDotMatch) {
+    const m = Number(shortDotMatch[1]);
+    const d = Number(shortDotMatch[2]);
+    if (isValidMonthDay(m, d)) {
+      const token = `${shortDotMatch[1]}.${shortDotMatch[2]}`;
+      return {
+        date: `${fallbackYear}-${pad2(m)}-${pad2(d)}`,
+        matchedText: token,
+      };
+    }
+  }
+
+  return null;
+}
+
+function parseExactLedgerAmountCell(
+  cell: string
+): { amount: number; sign: "+" | "-" | null } | null {
+  const trimmed = cell.trim();
+  if (!trimmed || /^잔액/i.test(trimmed)) return null;
+  const m = trimmed.match(
+    /^([+-])?\s*(?:₩|￦)?\s*(\d{1,3}(?:,\d{3})+|\d+)\s*원?$/
+  );
+  if (!m) return null;
+  const amount = Number(m[2].replace(/,/g, ""));
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  const sign = m[1] === "+" || m[1] === "-" ? m[1] : null;
+  return { amount, sign };
+}
+
+function detectLedgerEntryTypeFromText(
+  text: string,
+  sign: "+" | "-" | null
+): LedgerEntryType | null {
+  if (sign === "+") return "income";
+  if (sign === "-") return "expense";
+
+  const hasExpense = /(?:출금|지출|결제|구매|구입|사용|이체출금)/.test(text);
+  const hasIncome = /(?:입금|수입|이월|찬조|지원금|환불)/.test(text);
+
+  if (hasExpense && !hasIncome) return "expense";
+  if (hasIncome && !hasExpense) return "income";
+  return null;
+}
+
+function matchExplicitCategory(text: string): {
+  category: string;
+  inferredType: LedgerEntryType;
+} | null {
+  const trimmed = text.trim();
+  for (const cat of LEDGER_CATEGORIES.expense) {
+    if (cat === trimmed) return { category: cat, inferredType: "expense" };
+  }
+  for (const cat of LEDGER_CATEGORIES.income) {
+    if (cat === trimmed) return { category: cat, inferredType: "income" };
+  }
+  return null;
+}
+
+function extractAmountFromFreeText(line: string): {
+  amount: number;
+  sign: "+" | "-" | null;
+  matchedText: string;
+} | null {
+  // Strip trailing balance notices first so "출금 64,000원 잔액 286,000원" captures 64,000
+  const withoutBalance = line.replace(
+    /잔액\s*[:：]?\s*[+-]?\s*(?:₩|￦)?\s*\d[\d,]*(?:\s*원)?/g,
+    " "
+  );
+  const regex = /([+-])?\s*(?:₩|￦)?\s*(\d{1,3}(?:,\d{3})+|\d+)(\s*원)?/g;
+
+  const strongCandidates: {
+    amount: number;
+    sign: "+" | "-" | null;
+    matchedText: string;
+  }[] = [];
+  const plainCandidates: {
+    amount: number;
+    sign: "+" | "-" | null;
+    matchedText: string;
+  }[] = [];
+
+  for (const m of withoutBalance.matchAll(regex)) {
+    const idx = m.index ?? 0;
+    const full = m[0];
+    const prevTwo = idx >= 2 ? withoutBalance.slice(idx - 2, idx) : "";
+    // Skip middle segments of hyphenated phone/account numbers (e.g., 3333-01-9284)
+    if (/\d-$/.test(prevTwo)) continue;
+
+    const after = withoutBalance.slice(idx + full.length);
+    if (/^\s*(?:캔|박스|개|명|면|번|시|분|월|일|코트|통|병|잔|세트|년)/.test(after)) {
+      continue;
+    }
+
+    const sign = m[1] === "+" || m[1] === "-" ? m[1] : null;
+    const rawNum = m[2];
+    const hasCurrencyFormat = Boolean(
+      m[3] || sign || rawNum.includes(",") || /[₩￦]/.test(full)
+    );
+    const amount = Number(rawNum.replace(/,/g, ""));
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+
+    if (hasCurrencyFormat) {
+      strongCandidates.push({ amount, sign, matchedText: full.trim() });
+    } else if (amount >= 10) {
+      plainCandidates.push({ amount, sign, matchedText: full.trim() });
+    }
+  }
+
+  if (strongCandidates.length > 0) return strongCandidates[0];
+  if (plainCandidates.length > 0) {
+    return plainCandidates[plainCandidates.length - 1];
+  }
+  return null;
+}
+
+function cleanFreeTextTitle(raw: string): string {
+  return raw
+    .replace(/^\[[^\]]+\]\s*/g, "")
+    .replace(/잔액\s*[:：]?\s*[+-]?\s*(?:₩|￦)?\s*\d[\d,]*(?:\s*원)?/g, " ")
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, " ")
+    .replace(/(?:^|\s)(?:입금|출금|지출|수입|결제)(?=\s|$)/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[·\-:|/,\s]+|[·\-:|/,\s]+$/g, "")
+    .trim();
+}
+
+function isDelimitedHeaderCells(cells: string[]): boolean {
+  const joined = cells.join(" ");
+  const hasDateCol = /(?:날짜|일자|일시|거래일)/.test(joined);
+  const hasDetailCol = /(?:내용|적요|항목|금액|입금|출금|구분)/.test(joined);
+  const hasAmount = cells.some((c) => {
+    const parsed = parseExactLedgerAmountCell(c);
+    return parsed !== null && parsed.amount > 0;
+  });
+  return hasDateCol && hasDetailCol && !hasAmount;
+}
+
+/**
+ * Parses pasted Excel/sheet rows or bank/SMS ledger lines into structured ledger items.
+ */
+export function parseLedgerEntriesFromText(
+  rawText: string,
+  options?: {
+    defaultEntryType?: LedgerEntryType;
+    defaultDate?: string;
+  }
+): LedgerPasteParseResult {
+  const defaultEntryType: LedgerEntryType = options?.defaultEntryType ?? "expense";
+  const defaultDate =
+    options?.defaultDate && /^\d{4}-\d{2}-\d{2}$/.test(options.defaultDate)
+      ? options.defaultDate
+      : getKstTodayDateString();
+  const fallbackYear = defaultDate.slice(0, 4);
+
+  const rawLines = rawText.split(/\r?\n/);
+  const items: ParsedLedgerLineItem[] = [];
+  const skippedLines: LedgerPasteSkippedLine[] = [];
+  let balanceColumnIndex: number | null = null;
+
+  rawLines.forEach((origLine, idx) => {
+    const lineNumber = idx + 1;
+    const line = origLine.trim();
+    if (!line) return;
+
+    const delimiter = line.includes("\t") ? "\t" : line.includes("|") ? "|" : null;
+
+    if (delimiter) {
+      let cells = line.split(delimiter).map((c) => c.trim());
+      if (delimiter === "|") {
+        if (cells.length > 0 && cells[0] === "") cells = cells.slice(1);
+        if (cells.length > 0 && cells[cells.length - 1] === "") {
+          cells = cells.slice(0, -1);
+        }
+      }
+      if (cells.every((c) => /^[-:\s]*$/.test(c))) {
+        return;
+      }
+      if (isDelimitedHeaderCells(cells)) {
+        const balIdx = cells.findIndex((c) => /잔액/.test(c));
+        balanceColumnIndex = balIdx >= 0 ? balIdx : null;
+        skippedLines.push({ lineNumber, rawLine: line, reason: "헤더 행" });
+        return;
+      }
+
+      let occurredOn = defaultDate;
+      let explicitType: LedgerEntryType | null = null;
+      let explicitCategory: string | null = null;
+      let parsedAmount: { amount: number; sign: "+" | "-" | null } | null = null;
+      const leftoverCells: string[] = [];
+
+      cells.forEach((cell, cellIdx) => {
+        if (!cell) return;
+        if (balanceColumnIndex !== null && cellIdx === balanceColumnIndex) {
+          return;
+        }
+
+        const dateHit = extractDateToken(cell, fallbackYear);
+        if (
+          dateHit &&
+          cell.replace(dateHit.matchedText, "").replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, "").trim() === ""
+        ) {
+          occurredOn = dateHit.date;
+          return;
+        }
+
+        if (/^(?:지출|출금|비용)$/i.test(cell)) {
+          explicitType = "expense";
+          return;
+        }
+        if (/^(?:수입|입금)$/i.test(cell)) {
+          explicitType = "income";
+          return;
+        }
+
+        const catHit = matchExplicitCategory(cell);
+        if (catHit && !explicitCategory) {
+          explicitCategory = catHit.category;
+          if (!explicitType) explicitType = catHit.inferredType;
+          return;
+        }
+
+        const amtHit = parseExactLedgerAmountCell(cell);
+        if (amtHit) {
+          if (!parsedAmount && amtHit.amount > 0) {
+            parsedAmount = amtHit;
+          }
+          return;
+        }
+
+        leftoverCells.push(cell);
+      });
+
+      if (!parsedAmount) {
+        skippedLines.push({
+          lineNumber,
+          rawLine: line,
+          reason: "금액을 인식할 수 없음",
+        });
+        return;
+      }
+
+      const resolvedAmount: { amount: number; sign: "+" | "-" | null } =
+        parsedAmount;
+      const joinedText = leftoverCells.join(" ");
+      const entryType =
+        explicitType ??
+        detectLedgerEntryTypeFromText(joinedText, resolvedAmount.sign) ??
+        defaultEntryType;
+      const title =
+        leftoverCells[0] ||
+        explicitCategory ||
+        inferLedgerCategory(entryType, joinedText);
+      const note = leftoverCells.slice(1).join(" · ");
+      const category =
+        explicitCategory ?? inferLedgerCategory(entryType, `${title} ${note}`);
+
+      items.push({
+        lineNumber,
+        rawLine: line,
+        entryType,
+        category,
+        title,
+        amount: resolvedAmount.amount,
+        occurredOn,
+        note,
+      });
+      return;
+    }
+
+    // Free-text line (bank SMS, Kakao memo, etc.)
+    let working = line;
+    const dateHit = extractDateToken(working, fallbackYear);
+    const occurredOn = dateHit ? dateHit.date : defaultDate;
+    if (dateHit) {
+      working = working.replace(dateHit.matchedText, " ");
+    }
+    working = working.replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, " ");
+
+    const amountHit = extractAmountFromFreeText(working);
+    if (!amountHit) {
+      skippedLines.push({
+        lineNumber,
+        rawLine: line,
+        reason: "금액을 인식할 수 없음",
+      });
+      return;
+    }
+
+    const entryType =
+      detectLedgerEntryTypeFromText(line, amountHit.sign) ?? defaultEntryType;
+    const withoutAmount = working.replace(amountHit.matchedText, " ");
+    const cleanedTitle = cleanFreeTextTitle(withoutAmount);
+    const category = inferLedgerCategory(entryType, `${cleanedTitle} ${line}`);
+    const title = cleanedTitle || category;
+
+    items.push({
+      lineNumber,
+      rawLine: line,
+      entryType,
+      category,
+      title,
+      amount: amountHit.amount,
+      occurredOn,
+      note: "",
+    });
+  });
+
+  return { items, skippedLines };
+}
+
+export function addClubLedgerEntriesBulkInSnapshot(
+  snapshot: ClubSnapshot,
+  inputs: CreateLedgerEntryInput[]
+): { snapshot: ClubSnapshot; created: ClubLedgerEntry[] } {
+  if (inputs.length === 0) {
+    throw new Error("등록할 장부 내역이 없습니다.");
+  }
+
+  const currentEntries = snapshot.ledgerEntries ?? [];
+  let runningId = nextId(currentEntries);
+  const nowIso = new Date().toISOString();
+  const fallbackDate = getKstTodayDateString();
+
+  const created: ClubLedgerEntry[] = inputs.map((input, idx) => {
+    const cleanTitle = input.title.trim();
+    if (!cleanTitle) {
+      throw new Error(`${idx + 1}번째 항목의 내용을 입력해 주세요.`);
+    }
+    const cleanAmount = Math.floor(input.amount);
+    if (!Number.isFinite(cleanAmount) || cleanAmount < 0) {
+      throw new Error(`${idx + 1}번째 항목의 금액은 0원 이상이어야 합니다.`);
+    }
+    return {
+      id: runningId++,
+      clubId: snapshot.club.id,
+      entryType: input.entryType,
+      category: input.category.trim() || "기타",
+      title: cleanTitle,
+      amount: cleanAmount,
+      occurredOn: input.occurredOn || fallbackDate,
+      note: input.note?.trim() || "",
+      createdAt: nowIso,
+    };
+  });
+
+  return {
+    snapshot: {
+      ...snapshot,
+      ledgerEntries: [...created, ...currentEntries],
+    },
+    created,
+  };
+}
+
+export function resolveLedgerPeriodRange(
+  preset: LedgerPeriodPreset,
+  options?: {
+    todayIso?: string;
+    customFrom?: string;
+    customTo?: string;
+  }
+): LedgerDateRange {
+  if (preset === "all") {
+    return { from: null, to: null };
+  }
+
+  const todayIso =
+    options?.todayIso && /^\d{4}-\d{2}-\d{2}$/.test(options.todayIso)
+      ? options.todayIso
+      : getKstTodayDateString();
+
+  if (preset === "custom") {
+    const rawFrom =
+      options?.customFrom && /^\d{4}-\d{2}-\d{2}$/.test(options.customFrom)
+        ? options.customFrom
+        : null;
+    const rawTo =
+      options?.customTo && /^\d{4}-\d{2}-\d{2}$/.test(options.customTo)
+        ? options.customTo
+        : null;
+    if (rawFrom && rawTo && rawFrom > rawTo) {
+      return { from: rawTo, to: rawFrom };
+    }
+    return { from: rawFrom, to: rawTo };
+  }
+
+  const year = Number(todayIso.slice(0, 4));
+  const month = Number(todayIso.slice(5, 7));
+  const lastDayOfCurrentMonth = new Date(
+    Date.UTC(year, month, 0)
+  ).getUTCDate();
+  const currentMonthEnd = `${year}-${pad2(month)}-${pad2(lastDayOfCurrentMonth)}`;
+
+  if (preset === "this_month") {
+    return {
+      from: `${year}-${pad2(month)}-01`,
+      to: currentMonthEnd,
+    };
+  }
+
+  if (preset === "recent_3m") {
+    const startTotalMonths = year * 12 + (month - 1) - 2;
+    const startYear = Math.floor(startTotalMonths / 12);
+    const startMonth = (startTotalMonths % 12) + 1;
+    return {
+      from: `${startYear}-${pad2(startMonth)}-01`,
+      to: currentMonthEnd,
+    };
+  }
+
+  // this_year
+  return {
+    from: `${year}-01-01`,
+    to: `${year}-12-31`,
+  };
+}
+
+export function filterLedgerEntriesByPeriod(
+  entries: ClubLedgerEntry[],
+  range: LedgerDateRange
+): ClubLedgerEntry[] {
+  const filtered = entries.filter((entry) => {
+    if (range.from && entry.occurredOn < range.from) return false;
+    if (range.to && entry.occurredOn > range.to) return false;
+    return true;
+  });
+
+  return [...filtered].sort(
+    (a, b) => b.occurredOn.localeCompare(a.occurredOn) || b.id - a.id
+  );
+}
+
+export function filterDuesByLedgerRange(
+  dues: MembershipDue[],
+  range: LedgerDateRange
+): MembershipDue[] {
+  const fromMonth = range.from ? range.from.slice(0, 7) : null;
+  const toMonth = range.to ? range.to.slice(0, 7) : null;
+  return dues.filter((due) => {
+    if (fromMonth && due.periodKey < fromMonth) return false;
+    if (toMonth && due.periodKey > toMonth) return false;
+    return true;
+  });
 }

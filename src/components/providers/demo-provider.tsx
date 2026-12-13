@@ -41,6 +41,7 @@ import {
   type UpdateSessionInput,
 } from "@/lib/session-engine";
 import {
+  addClubLedgerEntriesBulkInSnapshot,
   addClubLedgerEntryInSnapshot,
   addMemberToDuesPeriodInSnapshot,
   applyDepositMatchesInSnapshot,
@@ -59,6 +60,7 @@ import {
   type UpsertSettlementInput,
 } from "@/lib/settlement";
 import {
+  addClubLedgerEntriesBulkDb,
   addClubLedgerEntryDb,
   addMemberToDuesPeriodDb,
   adminCancelParticipantDb,
@@ -307,6 +309,10 @@ interface DemoContextValue {
     amount: number
   ) => Promise<number>;
   addClubLedgerEntry: (slug: string, input: CreateLedgerEntryInput) => Promise<void>;
+  addClubLedgerEntriesBulk: (
+    slug: string,
+    inputs: CreateLedgerEntryInput[]
+  ) => Promise<number>;
   deleteClubLedgerEntry: (slug: string, entryId: number) => Promise<void>;
   resetClubSnapshot: (slug: string) => void;
 }
@@ -1575,6 +1581,26 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [requireSnapshot, getClubMode, user?.id, refreshClub, snapshots, persistSnapshots]
   );
 
+  const addClubLedgerEntriesBulk = useCallback(
+    async (slug: string, inputs: CreateLedgerEntryInput[]): Promise<number> => {
+      const current = requireSnapshot(slug);
+      const { snapshot: updated, created } = addClubLedgerEntriesBulkInSnapshot(
+        current,
+        inputs
+      );
+
+      if (getClubMode(slug) === "live") {
+        await addClubLedgerEntriesBulkDb(current.club.id, user?.id ?? null, inputs);
+        await refreshClub(slug);
+        return created.length;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+      return created.length;
+    },
+    [requireSnapshot, getClubMode, user?.id, refreshClub, snapshots, persistSnapshots]
+  );
+
   const deleteClubLedgerEntry = useCallback(
     async (slug: string, entryId: number) => {
       const current = requireSnapshot(slug);
@@ -1670,6 +1696,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       applyDuesDepositMatches,
       createMembershipDuesPeriod,
       addClubLedgerEntry,
+      addClubLedgerEntriesBulk,
       deleteClubLedgerEntry,
       resetClubSnapshot,
     }),
@@ -1720,6 +1747,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       applyDuesDepositMatches,
       createMembershipDuesPeriod,
       addClubLedgerEntry,
+      addClubLedgerEntriesBulk,
       deleteClubLedgerEntry,
       resetClubSnapshot,
     ]

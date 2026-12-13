@@ -45,6 +45,7 @@ import type {
 } from "@/types/domain";
 
 export {
+  addClubLedgerEntriesBulkDb,
   addClubLedgerEntryDb,
   addMemberToDuesPeriodDb,
   applyDuesDepositMatchesDb,
