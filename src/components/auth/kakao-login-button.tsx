@@ -118,12 +118,12 @@ export function KakaoLoginButton({
         onClick={handleKakaoLogin}
         disabled={submitting || authLoading}
         className={cn(
-          "inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#FEE500] px-2.5 py-1.5 text-[11px] font-bold text-[#191919] shadow-2xs transition hover:brightness-95 disabled:opacity-60",
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[#FEE500] px-2.5 py-1.5 text-[11px] font-bold text-[#191919] shadow-2xs transition hover:brightness-95 disabled:opacity-60",
           className
         )}
       >
         <MessageCircle className="h-3 w-3 fill-[#191919]" />
-        <span>{submitting ? "연결중" : "카카오"}</span>
+        <span>{submitting ? "연결중" : "카카오 로그인"}</span>
       </button>
     );
   }
