@@ -397,6 +397,55 @@ export async function reviewMemberJoinDb(
   return mapDbMemberRow(data as DbClubMemberRow);
 }
 
+async function callMemberLifecycleRpc(
+  rpcName: "set_club_member_role" | "transfer_club_owner" | "set_club_member_status",
+  params: Record<string, unknown>,
+  fallbackError: string
+): Promise<ClubMember> {
+  const supabase = getClientOrThrow();
+  const { data, error } = await supabase.rpc(rpcName, params);
+  if (error || !data) {
+    const msg = error?.message ?? fallbackError;
+    if (msg.includes(rpcName)) {
+      throw new Error(
+        `운영진 관리 RPC 오류(${msg}). Supabase SQL Editor에서 202612130005_staff_management_rpcs.sql을 실행해 주세요.`
+      );
+    }
+    throw new Error(msg);
+  }
+  return mapDbMemberRow(data as DbClubMemberRow);
+}
+
+export function setMemberRoleDb(
+  memberId: number,
+  role: "admin" | "member"
+): Promise<ClubMember> {
+  return callMemberLifecycleRpc(
+    "set_club_member_role",
+    { p_member_id: memberId, p_role: role },
+    "운영진 권한 변경에 실패했습니다."
+  );
+}
+
+export function transferClubOwnerDb(targetMemberId: number): Promise<ClubMember> {
+  return callMemberLifecycleRpc(
+    "transfer_club_owner",
+    { p_target_member_id: targetMemberId },
+    "방장 위임에 실패했습니다."
+  );
+}
+
+export function setMemberStatusDb(
+  memberId: number,
+  status: "active" | "inactive"
+): Promise<ClubMember> {
+  return callMemberLifecycleRpc(
+    "set_club_member_status",
+    { p_member_id: memberId, p_status: status },
+    "회원 상태 변경에 실패했습니다."
+  );
+}
+
 export async function createSessionDb(
   clubId: number,
   input: CreateSessionInput,

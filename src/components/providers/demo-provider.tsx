@@ -58,9 +58,12 @@ import {
   requestSettlementPaymentDb,
   reviewGuestRequestDb,
   reviewMemberJoinDb,
+  setMemberRoleDb,
+  setMemberStatusDb,
   submitGuestRequestDb,
   toggleMembershipDueDb,
   toggleSettlementItemPaidDb,
+  transferClubOwnerDb,
   updateClubSettingsDb,
   updateMemberProfileDb,
   updateSessionStatusDb,
@@ -151,6 +154,17 @@ interface DemoContextValue {
     slug: string,
     memberId: number,
     decision: "approved" | "rejected"
+  ) => Promise<void>;
+  setMemberRole: (
+    slug: string,
+    memberId: number,
+    role: "admin" | "member"
+  ) => Promise<void>;
+  transferClubOwner: (slug: string, targetMemberId: number) => Promise<void>;
+  setMemberStatus: (
+    slug: string,
+    memberId: number,
+    status: "active" | "inactive"
   ) => Promise<void>;
   resolveSnapshot: (slug: string) => ClubSnapshot | null;
   createSession: (slug: string, input: CreateSessionInput) => Promise<TennisSession>;
@@ -627,6 +641,87 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
+  const setMemberRole = useCallback(
+    async (
+      slug: string,
+      memberId: number,
+      nextRole: "admin" | "member"
+    ): Promise<void> => {
+      const current = requireSnapshot(slug);
+      if (getClubMode(slug) === "live") {
+        await setMemberRoleDb(memberId, nextRole);
+        await refreshClub(slug);
+        return;
+      }
+      const target = current.members.find((m) => m.id === memberId);
+      if (!target || target.role === "owner") {
+        throw new Error("방장 역할은 직접 해제할 수 없습니다.");
+      }
+      const updated: ClubSnapshot = {
+        ...current,
+        members: current.members.map((m) =>
+          m.id === memberId ? { ...m, role: nextRole } : m
+        ),
+      };
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
+  const transferClubOwner = useCallback(
+    async (slug: string, targetMemberId: number): Promise<void> => {
+      const current = requireSnapshot(slug);
+      if (getClubMode(slug) === "live") {
+        await transferClubOwnerDb(targetMemberId);
+        await refreshClub(slug);
+        return;
+      }
+      const target = current.members.find(
+        (m) => m.id === targetMemberId && m.status === "active"
+      );
+      if (!target) throw new Error("위임 대상 회원을 찾을 수 없습니다.");
+      const updated: ClubSnapshot = {
+        ...current,
+        members: current.members.map((m) => {
+          if (m.id === targetMemberId) return { ...m, role: "owner" };
+          if (m.role === "owner") return { ...m, role: "admin" };
+          return m;
+        }),
+      };
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
+  const setMemberStatus = useCallback(
+    async (
+      slug: string,
+      memberId: number,
+      status: "active" | "inactive"
+    ): Promise<void> => {
+      const current = requireSnapshot(slug);
+      if (getClubMode(slug) === "live") {
+        await setMemberStatusDb(memberId, status);
+        await refreshClub(slug);
+        return;
+      }
+      const target = current.members.find((m) => m.id === memberId);
+      if (!target || target.role === "owner") {
+        throw new Error("방장 상태는 변경할 수 없습니다.");
+      }
+      const updated: ClubSnapshot = {
+        ...current,
+        members: current.members.map((m) =>
+          m.id === memberId
+            ? { ...m, status, role: status === "inactive" ? "member" : m.role }
+            : m
+        ),
+      };
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
   const createSession = useCallback(
     async (slug: string, input: CreateSessionInput): Promise<TennisSession> => {
       const current = requireSnapshot(slug);
@@ -1000,6 +1095,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       updateClubSettings,
       updateMemberProfile,
       reviewMemberJoin,
+      setMemberRole,
+      transferClubOwner,
+      setMemberStatus,
       resolveSnapshot,
       createSession,
       updateSessionStatus,
@@ -1037,6 +1135,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       updateClubSettings,
       updateMemberProfile,
       reviewMemberJoin,
+      setMemberRole,
+      transferClubOwner,
+      setMemberStatus,
       resolveSnapshot,
       createSession,
       updateSessionStatus,

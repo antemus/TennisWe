@@ -37,6 +37,8 @@ function SettlementsContent() {
   const searchParams = useSearchParams();
   const slug = params.slug;
   const {
+    getClubMode,
+    getMyMember,
     getEffectiveRole,
     resolveSnapshot,
     reviewGuestRequest,
@@ -49,8 +51,17 @@ function SettlementsContent() {
     updateClubSettings,
     updateMemberProfile,
     reviewMemberJoin,
+    setMemberRole,
+    transferClubOwner,
+    setMemberStatus,
   } = useDemo();
   const role = getEffectiveRole(slug);
+  const mode = getClubMode(slug);
+  const myMember = getMyMember(slug);
+  const isOwner =
+    mode === "live"
+      ? myMember?.status === "active" && myMember.role === "owner"
+      : role === "admin";
 
   const initialTab = searchParams.get("tab") === "members" ? "members" : "settlements";
   const [activeTab, setActiveTab] = useState<"settlements" | "members">(initialTab);
@@ -174,6 +185,7 @@ function SettlementsContent() {
 
   const activeMembers = members.filter((m) => m.status === "active");
   const pendingMembers = members.filter((m) => m.status === "pending");
+  const inactiveMembers = members.filter((m) => m.status === "inactive");
 
   const memberById = new Map(members.map((m) => [m.id, m]));
   const depositorNameByParticipantId: Record<number, string> = {};
@@ -405,6 +417,80 @@ function SettlementsContent() {
       );
     } finally {
       setSavingMemberEdit(false);
+    }
+  }
+
+  async function handleToggleAdminRole(
+    memberId: number,
+    nickname: string,
+    currentRole: "admin" | "member"
+  ) {
+    const nextRole = currentRole === "admin" ? "member" : "admin";
+    setMemberFeedback(null);
+    try {
+      await setMemberRole(slug, memberId, nextRole);
+      setMemberFeedback(
+        nextRole === "admin"
+          ? `✅ ${nickname} 님을 운영진으로 임명했습니다.`
+          : `${nickname} 님의 운영진 권한을 해제했습니다.`
+      );
+    } catch (err) {
+      setMemberFeedback(
+        err instanceof Error ? err.message : "운영진 권한 변경 중 오류가 발생했습니다."
+      );
+    }
+  }
+
+  async function handleTransferOwner(memberId: number, nickname: string) {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(
+        `${nickname} 님에게 방장을 위임하시겠습니까? 위임 후 회원님은 운영진으로 전환됩니다.`
+      )
+    ) {
+      return;
+    }
+    setMemberFeedback(null);
+    try {
+      await transferClubOwner(slug, memberId);
+      setEditingMemberId(null);
+      setMemberFeedback(
+        `👑 ${nickname} 님에게 방장을 위임했습니다. 회원님은 운영진으로 전환되었습니다.`
+      );
+    } catch (err) {
+      setMemberFeedback(
+        err instanceof Error ? err.message : "방장 위임 중 오류가 발생했습니다."
+      );
+    }
+  }
+
+  async function handleToggleMemberStatus(
+    memberId: number,
+    nickname: string,
+    nextStatus: "active" | "inactive"
+  ) {
+    if (
+      nextStatus === "inactive" &&
+      typeof window !== "undefined" &&
+      !window.confirm(
+        `${nickname} 님을 비활성(내보내기) 처리하시겠습니까? 과거 경기·정산 기록은 유지됩니다.`
+      )
+    ) {
+      return;
+    }
+    setMemberFeedback(null);
+    try {
+      await setMemberStatus(slug, memberId, nextStatus);
+      setEditingMemberId(null);
+      setMemberFeedback(
+        nextStatus === "inactive"
+          ? `${nickname} 님을 비활성 처리했습니다. (기록 보존)`
+          : `✅ ${nickname} 님을 정회원으로 재활성화했습니다.`
+      );
+    } catch (err) {
+      setMemberFeedback(
+        err instanceof Error ? err.message : "회원 상태 변경 중 오류가 발생했습니다."
+      );
     }
   }
 
@@ -1449,94 +1535,183 @@ function SettlementsContent() {
                             className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
                           >
                             <Pencil className="h-3 w-3" />
-                            <span>수정</span>
+                            <span>관리</span>
                           </button>
                         )}
                       </div>
                     </div>
 
                     {role === "admin" && isEditing && (
-                      <form
-                        onSubmit={(e) => void handleSaveMemberEdit(e, member.id)}
-                        className="mt-2.5 space-y-2 rounded-xl border border-teal-200 bg-teal-50/40 p-2.5 text-xs"
-                      >
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label className="block text-[10px] font-semibold text-slate-600">
-                              오픈채팅 닉네임 *
-                            </label>
-                            <input
-                              type="text"
-                              required
-                              value={editMemberNickname}
-                              onChange={(e) => setEditMemberNickname(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs outline-none focus:border-teal-600"
-                            />
+                      <div className="mt-2.5 space-y-2.5 rounded-xl border border-teal-200 bg-teal-50/40 p-2.5 text-xs">
+                        <form
+                          onSubmit={(e) => void handleSaveMemberEdit(e, member.id)}
+                          className="space-y-2"
+                        >
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-600">
+                                오픈채팅 닉네임 *
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={editMemberNickname}
+                                onChange={(e) => setEditMemberNickname(e.target.value)}
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs outline-none focus:border-teal-600"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-600">
+                                입금자명 (정산 확인용)
+                              </label>
+                              <input
+                                type="text"
+                                value={editMemberDepositor}
+                                onChange={(e) => setEditMemberDepositor(e.target.value)}
+                                placeholder="실명/송금명"
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs outline-none focus:border-teal-600"
+                              />
+                            </div>
                           </div>
-                          <div>
-                            <label className="block text-[10px] font-semibold text-slate-600">
-                              입금자명 (정산 확인용)
-                            </label>
-                            <input
-                              type="text"
-                              value={editMemberDepositor}
-                              onChange={(e) => setEditMemberDepositor(e.target.value)}
-                              placeholder="실명/송금명"
-                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs outline-none focus:border-teal-600"
-                            />
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-[1fr_1fr_auto_auto] items-end gap-1.5">
-                          <div>
-                            <label className="block text-[10px] font-semibold text-slate-600">
-                              성별
-                            </label>
-                            <select
-                              value={editMemberGender}
-                              onChange={(e) => setEditMemberGender(e.target.value as Gender)}
-                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
+                          <div className="grid grid-cols-[1fr_1fr_auto_auto] items-end gap-1.5">
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-600">
+                                성별
+                              </label>
+                              <select
+                                value={editMemberGender}
+                                onChange={(e) => setEditMemberGender(e.target.value as Gender)}
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
+                              >
+                                <option value="M">남</option>
+                                <option value="F">여</option>
+                                <option value="O">기타</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-600">
+                                NTRP
+                              </label>
+                              <input
+                                type="number"
+                                step="0.5"
+                                min={1.0}
+                                max={7.0}
+                                value={editMemberNtrp}
+                                onChange={(e) => setEditMemberNtrp(Number(e.target.value))}
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setEditingMemberId(null)}
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600"
                             >
-                              <option value="M">남</option>
-                              <option value="F">여</option>
-                              <option value="O">기타</option>
-                            </select>
+                              취소
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={savingMemberEdit}
+                              className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+                            >
+                              {savingMemberEdit ? "저장..." : "저장"}
+                            </button>
                           </div>
-                          <div>
-                            <label className="block text-[10px] font-semibold text-slate-600">
-                              NTRP
-                            </label>
-                            <input
-                              type="number"
-                              step="0.5"
-                              min={1.0}
-                              max={7.0}
-                              value={editMemberNtrp}
-                              onChange={(e) => setEditMemberNtrp(Number(e.target.value))}
-                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
-                            />
+                        </form>
+
+                        {member.role !== "owner" && member.id !== myMember?.id && (
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-teal-200/70 pt-2">
+                            <span className="text-[10px] font-semibold text-slate-500">
+                              권한 · 상태 관리
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {isOwner && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleToggleAdminRole(
+                                        member.id,
+                                        member.nickname,
+                                        member.role === "admin" ? "admin" : "member"
+                                      )
+                                    }
+                                    className="rounded-lg border border-teal-300 bg-white px-2 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-50"
+                                  >
+                                    {member.role === "admin" ? "운영진 해제" : "운영진 임명"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleTransferOwner(member.id, member.nickname)
+                                    }
+                                    className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                                  >
+                                    방장 위임
+                                  </button>
+                                </>
+                              )}
+                              {(isOwner || (role === "admin" && member.role === "member")) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleToggleMemberStatus(
+                                      member.id,
+                                      member.nickname,
+                                      "inactive"
+                                    )
+                                  }
+                                  className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                                >
+                                  내보내기
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => setEditingMemberId(null)}
-                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600"
-                          >
-                            취소
-                          </button>
-                          <button
-                            type="submit"
-                            disabled={savingMemberEdit}
-                            className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-800 disabled:opacity-60"
-                          >
-                            {savingMemberEdit ? "저장..." : "저장"}
-                          </button>
-                        </div>
-                      </form>
+                        )}
+                      </div>
                     )}
                   </li>
                 );
               })}
             </ul>
           </section>
+
+          {/* Inactive Members (Admin Only) */}
+          {role === "admin" && inactiveMembers.length > 0 && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-slate-700">
+                  비활성 회원 ({inactiveMembers.length}명)
+                </h2>
+                <span className="text-[11px] text-slate-400">과거 기록 보존됨</span>
+              </div>
+              <ul className="mt-2.5 divide-y divide-slate-100">
+                {inactiveMembers.map((im) => (
+                  <li
+                    key={im.id}
+                    className="flex items-center justify-between gap-2 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-bold text-slate-700">{im.nickname}</span>
+                      <span className="ml-1.5 text-[11px] text-slate-400">
+                        {formatGenderLabel(im.gender)} · NTRP {formatNtrp(im.ntrp)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleToggleMemberStatus(im.id, im.nickname, "active")
+                      }
+                      className="shrink-0 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+                    >
+                      재활성화
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
       )}
     </div>
