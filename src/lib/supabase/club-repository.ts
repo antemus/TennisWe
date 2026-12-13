@@ -97,6 +97,53 @@ export async function fetchClubsLive(): Promise<Club[]> {
   return (data as DbClubRow[]).map(mapDbClub);
 }
 
+const CLUB_MEMBER_PUBLIC_COLUMNS =
+  "id, club_id, user_id, nickname, role, gender, ntrp, career_months, hand, elo_rating, status";
+
+async function fetchClubMemberRows(
+  supabase: NonNullable<ReturnType<typeof createBrowserSupabaseClient>>,
+  clubId: number
+): Promise<DbClubMemberRow[]> {
+  const { data: rpcData, error: rpcErr } = await supabase.rpc("list_club_members", {
+    p_club_id: clubId,
+  });
+
+  if (!rpcErr && Array.isArray(rpcData)) {
+    return rpcData as DbClubMemberRow[];
+  }
+
+  const isRpcMissing =
+    rpcErr?.code === "PGRST202" ||
+    rpcErr?.code === "42883" ||
+    Boolean(rpcErr?.message?.includes("list_club_members"));
+
+  if (!isRpcMissing) {
+    return [];
+  }
+
+  // Fallback for environments where 202612130013_protect_member_real_names.sql is not yet applied
+  const { data: legacyRows, error: legacyErr } = await supabase
+    .from("club_members")
+    .select(`${CLUB_MEMBER_PUBLIC_COLUMNS}, depositor_name`)
+    .eq("club_id", clubId)
+    .order("elo_rating", { ascending: false });
+
+  if (!legacyErr && Array.isArray(legacyRows)) {
+    return legacyRows as unknown as DbClubMemberRow[];
+  }
+
+  if (legacyErr?.code === "42501") {
+    const { data: safeRows } = await supabase
+      .from("club_members")
+      .select(CLUB_MEMBER_PUBLIC_COLUMNS)
+      .eq("club_id", clubId)
+      .order("elo_rating", { ascending: false });
+    return (safeRows ?? []) as unknown as DbClubMemberRow[];
+  }
+
+  return [];
+}
+
 export async function fetchClubSnapshotLive(
   slug: string,
   currentUserId?: string | null
@@ -120,13 +167,9 @@ export async function fetchClubSnapshotLive(
     // Ignore if 202612130011_auto_session_status.sql is not yet applied
   }
 
-  const [membersRes, sessionsRes, duesRes, settlementsRes, guestRes] =
+  const [memberRows, sessionsRes, duesRes, settlementsRes, guestRes] =
     await Promise.all([
-      supabase
-        .from("club_members")
-        .select("*")
-        .eq("club_id", club.id)
-        .order("elo_rating", { ascending: false }),
+      fetchClubMemberRows(supabase, club.id),
       supabase
         .from("sessions")
         .select("*")
@@ -187,7 +230,7 @@ export async function fetchClubSnapshotLive(
 
   const snapshot = mapDbSnapshot({
     club,
-    members: (membersRes.data ?? []) as DbClubMemberRow[],
+    members: memberRows,
     sessions: sessionRows,
     participants: participantRows,
     guestRequests: (guestRes.data ?? []) as DbGuestRequestRow[],

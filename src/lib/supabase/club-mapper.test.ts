@@ -159,4 +159,64 @@ describe("club-mapper", () => {
     expect(snapshot.membershipDues[0].memberName).toBe("김회원");
     expect(snapshot.settlementItems[0].weight).toBe(1);
   });
+
+  it("preserves viewer identity while safely mapping sanitized RPC rows without real names or other user_ids", () => {
+    const snapshot = mapDbSnapshot({
+      club: {
+        id: 20,
+        slug: "privacy-club",
+        name: "프라이버시 클럽",
+        description: "테스트",
+        invite_code: "PRIV-123",
+        is_public: true,
+        bank_name: "신한",
+        bank_account: "110-000-000",
+        bank_holder: "김총무",
+        show_real_name: false,
+        scoring_rules: { win: 3, draw: 1, loss: 0 },
+      },
+      members: [
+        {
+          id: 1,
+          club_id: 20,
+          user_id: null,
+          nickname: "랠리킹",
+          depositor_name: null,
+          role: "owner",
+          gender: "M",
+          ntrp: 4.0,
+          career_months: 48,
+          hand: "R",
+          elo_rating: 1300,
+          status: "active",
+        },
+        {
+          id: 2,
+          club_id: 20,
+          user_id: "self-uid",
+          nickname: "플로우",
+          depositor_name: "조영진",
+          role: "member",
+          gender: "M",
+          ntrp: 3.0,
+          career_months: 24,
+          hand: "R",
+          elo_rating: 1200,
+          status: "active",
+        },
+      ],
+      sessions: [],
+      participants: [],
+      guestRequests: [],
+      matches: [],
+      settlements: [],
+      settlementItems: [],
+      membershipDues: [],
+    });
+
+    expect(snapshot.members[0].userId).toBeNull();
+    expect(snapshot.members[0].depositorName).toBe("");
+    expect(snapshot.members[1].userId).toBe("self-uid");
+    expect(snapshot.members[1].depositorName).toBe("조영진");
+  });
 });
