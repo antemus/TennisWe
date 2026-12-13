@@ -67,6 +67,25 @@ function rollbackImpacts(
   });
 }
 
+export function isMatchScored(
+  match: Pick<Match, "status" | "teamAScore" | "teamBScore">
+): boolean {
+  return (
+    match.status === "completed" ||
+    match.teamAScore != null ||
+    match.teamBScore != null
+  );
+}
+
+export function countSessionScoredMatches(
+  matches: Match[],
+  sessionId: number
+): number {
+  return matches.filter(
+    (match) => match.sessionId === sessionId && isMatchScored(match)
+  ).length;
+}
+
 export function replaceSessionMatchesInSnapshot(
   snapshot: ClubSnapshot,
   sessionId: number,

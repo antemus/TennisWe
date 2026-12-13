@@ -4,8 +4,11 @@ import {
   calculateTeamEloDelta,
   computeMemberProfileStats,
   computeSessionStandings,
+  countSessionScoredMatches,
+  isMatchScored,
   ntrpToInitialElo,
   recordMatchScoreInSnapshot,
+  replaceSessionMatchesInSnapshot,
 } from "@/lib/elo";
 
 function loadFixture() {
@@ -75,5 +78,32 @@ describe("elo engine", () => {
     expect(standings.length).toBeGreaterThan(0);
     expect(standings[0].displayName).toBe("랠리킹");
     expect(standings[0].wins).toBe(2);
+  });
+
+  it("detects scored matches and rolls back ELO and W/D/L cleanly when replacing session matches", () => {
+    const initial = loadFixture();
+    // Session 1 starts with 2 scheduled matches (0 scored)
+    expect(countSessionScoredMatches(initial.matches, 1)).toBe(0);
+    const firstMatch = initial.matches.find((m) => m.sessionId === 1)!;
+    expect(isMatchScored(firstMatch)).toBe(false);
+
+    const p1Before = initial.members.find((m) => m.id === 1)!;
+    const p2Before = initial.members.find((m) => m.id === 2)!;
+
+    const scored = recordMatchScoreInSnapshot(initial, firstMatch.id, 6, 4);
+    expect(countSessionScoredMatches(scored.snapshot.matches, 1)).toBe(1);
+    expect(
+      isMatchScored(scored.snapshot.matches.find((m) => m.id === firstMatch.id)!)
+    ).toBe(true);
+
+    const replaced = replaceSessionMatchesInSnapshot(scored.snapshot, 1, []);
+    expect(countSessionScoredMatches(replaced.matches, 1)).toBe(0);
+    const p1AfterRollback = replaced.members.find((m) => m.id === 1)!;
+    const p2AfterRollback = replaced.members.find((m) => m.id === 2)!;
+
+    expect(p1AfterRollback.eloRating).toBe(p1Before.eloRating);
+    expect(p1AfterRollback.wins).toBe(p1Before.wins);
+    expect(p2AfterRollback.eloRating).toBe(p2Before.eloRating);
+    expect(p2AfterRollback.losses).toBe(p2Before.losses);
   });
 });

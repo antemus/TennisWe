@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
+  AlertTriangle,
   Check,
   Lock,
   Minus,
@@ -20,7 +21,11 @@ import {
   summarizeBracketFairness,
   type BracketPlayerInput,
 } from "@/lib/bracket/generator";
-import { computeSessionStandings, ntrpToInitialElo } from "@/lib/elo";
+import {
+  computeSessionStandings,
+  countSessionScoredMatches,
+  ntrpToInitialElo,
+} from "@/lib/elo";
 import { formatBracketNotice } from "@/lib/kakao-template";
 import {
   canViewRealName,
@@ -88,6 +93,8 @@ export default function BracketPage() {
   const [editingMatchId, setEditingMatchId] = useState<number | null>(null);
   const [draftScoreA, setDraftScoreA] = useState<number>(6);
   const [draftScoreB, setDraftScoreB] = useState<number>(4);
+  const [confirmResetBracket, setConfirmResetBracket] = useState(false);
+  const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -115,6 +122,10 @@ export default function BracketPage() {
   );
 
   const matches = snapshot.matches.filter((m) => m.sessionId === selectedSessionId);
+  const scoredMatchCount = selectedSession
+    ? countSessionScoredMatches(matches, selectedSession.id)
+    : 0;
+  const hasScoredMatches = scoredMatchCount > 0;
   const roundsList = Array.from(new Set(matches.map((m) => m.roundNo))).sort(
     (a, b) => a - b
   );
@@ -150,10 +161,13 @@ export default function BracketPage() {
     ? canViewSessionPrivateData(role, selectedSession.id, allowedSessionIds)
     : isClubMemberRole(role);
 
-  async function handleGenerate() {
+  async function handleGenerate(allowOverwriteScored = false) {
     if (!selectedSession) return;
+    if (hasScoredMatches && !allowOverwriteScored) return;
+
     setFeedback(null);
     setEditingMatchId(null);
+    setGenerating(true);
     try {
       const seed = Math.floor(Math.random() * 1_000_000) + 1;
       const res = await generateBracket(slug, selectedSession.id, {
@@ -161,7 +175,9 @@ export default function BracketPage() {
         rounds,
         courtCount,
         seed,
+        allowOverwriteScored,
       });
+      setConfirmResetBracket(false);
       setFeedback({
         type: "ok",
         text: `✅ ${formatMatchFormatLabel(selectedFormat)} ${res.matches.length}경기가 생성되었습니다 (1인 ${res.fairness.minGames}~${res.fairness.maxGames}경기 · 파트너 중복 ${res.fairness.partnerRepeats}회).`,
@@ -171,6 +187,8 @@ export default function BracketPage() {
         type: "error",
         text: getErrorMessage(err, "대진표 생성 중 오류가 발생했습니다."),
       });
+    } finally {
+      setGenerating(false);
     }
   }
 
@@ -229,6 +247,7 @@ export default function BracketPage() {
             onChange={(e) => {
               setSelectedSessionId(Number(e.target.value));
               setEditingMatchId(null);
+              setConfirmResetBracket(false);
               setFeedback(null);
             }}
             className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-teal-600"
@@ -293,32 +312,99 @@ export default function BracketPage() {
 
           {/* Action Buttons */}
           {canViewThisSession && (
-            <div className="flex items-center gap-2 pt-0.5">
-              {canEdit && (
-                <button
-                  type="button"
-                  onClick={handleGenerate}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-teal-800 active:scale-[0.99]"
-                >
-                  {matches.length > 0 ? (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
+            <div className="space-y-2 pt-0.5">
+              <div className="flex items-center gap-2">
+                {canEdit && (
+                  <button
+                    type="button"
+                    disabled={generating || hasScoredMatches}
+                    onClick={() => void handleGenerate(false)}
+                    className={cn(
+                      "inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold transition",
+                      hasScoredMatches
+                        ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400"
+                        : "bg-teal-700 text-white shadow-xs hover:bg-teal-800 active:scale-[0.99] disabled:opacity-60"
+                    )}
+                  >
+                    {hasScoredMatches ? (
+                      <Lock className="h-3.5 w-3.5" />
+                    ) : matches.length > 0 ? (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {generating
+                        ? "생성 중..."
+                        : hasScoredMatches
+                          ? "기록 보호 중"
+                          : matches.length > 0
+                            ? "다시 섞기"
+                            : "자동 대진표 생성"}
+                    </span>
+                  </button>
+                )}
+                <KakaoShareButton
+                  title={`[${club.name}] ${selectedSession.title} 대진표`}
+                  description={`${formatSessionDate(selectedSession.startsAt)} · ${selectedSession.location}`}
+                  text={formatBracketNotice(club, selectedSession, matches)}
+                  url={`/c/${slug}/bracket`}
+                  imageUrl={`/c/${slug}/opengraph-image`}
+                  label="대진표 카톡 공유"
+                  variant="kakao"
+                  size="md"
+                  className={canEdit ? "py-2.5 text-xs" : "w-full py-2.5 text-xs"}
+                />
+              </div>
+
+              {canEdit && hasScoredMatches && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium">
+                      {role === "admin"
+                        ? `점수가 입력된 경기 ${scoredMatchCount}건이 있어 실수 방지를 위해 다시 섞기가 잠겨 있습니다.`
+                        : `점수가 입력된 경기 ${scoredMatchCount}건이 있어 대진표를 다시 섞을 수 없습니다. 초기화가 필요하면 운영진에게 요청해 주세요.`}
+                    </span>
+                    {role === "admin" && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetBracket((prev) => !prev)}
+                        className="shrink-0 font-bold text-rose-700 underline underline-offset-2 hover:text-rose-900"
+                      >
+                        {confirmResetBracket ? "접기" : "초기화 후 다시 섞기..."}
+                      </button>
+                    )}
+                  </div>
+
+                  {role === "admin" && confirmResetBracket && (
+                    <div className="mt-2 space-y-2 rounded-lg border border-rose-200 bg-white p-2.5 text-rose-900">
+                      <p className="flex items-start gap-1.5 font-semibold leading-relaxed">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                        <span>
+                          현재 모임의 점수 기록 {scoredMatchCount}건과 반영된 ELO 변동이 모두 초기화되고 새 대진표로 대체됩니다.
+                        </span>
+                      </p>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetBracket(false)}
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                        >
+                          취소
+                        </button>
+                        <button
+                          type="button"
+                          disabled={generating}
+                          onClick={() => void handleGenerate(true)}
+                          className="rounded-lg bg-rose-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+                        >
+                          {generating ? "초기화 중..." : "기록 초기화 후 다시 섞기"}
+                        </button>
+                      </div>
+                    </div>
                   )}
-                  <span>{matches.length > 0 ? "다시 섞기" : "자동 대진표 생성"}</span>
-                </button>
+                </div>
               )}
-              <KakaoShareButton
-                title={`[${club.name}] ${selectedSession.title} 대진표`}
-                description={`${formatSessionDate(selectedSession.startsAt)} · ${selectedSession.location}`}
-                text={formatBracketNotice(club, selectedSession, matches)}
-                url={`/c/${slug}/bracket`}
-                imageUrl={`/c/${slug}/opengraph-image`}
-                label="대진표 카톡 공유"
-                variant="kakao"
-                size="md"
-                className={canEdit ? "py-2.5 text-xs" : "w-full py-2.5 text-xs"}
-              />
             </div>
           )}
 

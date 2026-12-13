@@ -1089,6 +1089,60 @@ export async function replaceBracketDb(
 ): Promise<void> {
   const supabase = getClientOrThrow();
 
+  const { data: existingMatches } = await supabase
+    .from("matches")
+    .select("id")
+    .eq("session_id", sessionId);
+  const existingIds = (existingMatches ?? []).map(
+    (row: { id: number }) => row.id
+  );
+
+  if (existingIds.length > 0) {
+    const { data: rhRows, error: rhErr } = await supabase
+      .from("rating_history")
+      .select("member_id, delta")
+      .in("match_id", existingIds);
+
+    if (rhErr) {
+      if (!isMissingSchemaError(rhErr, "rating_history")) {
+        throw new Error(rhErr.message);
+      }
+    } else if (rhRows && rhRows.length > 0) {
+      const deltaByMember = new Map<number, number>();
+      for (const row of rhRows as { member_id: number; delta: number }[]) {
+        deltaByMember.set(
+          row.member_id,
+          (deltaByMember.get(row.member_id) ?? 0) + row.delta
+        );
+      }
+
+      const memberIds = Array.from(deltaByMember.keys());
+      if (memberIds.length > 0) {
+        const { data: memberRows } = await supabase
+          .from("club_members")
+          .select("id, elo_rating")
+          .in("id", memberIds);
+
+        for (const member of (memberRows ?? []) as {
+          id: number;
+          elo_rating: number;
+        }[]) {
+          const appliedDelta = deltaByMember.get(member.id) ?? 0;
+          if (appliedDelta === 0) continue;
+          await supabase
+            .from("club_members")
+            .update({ elo_rating: member.elo_rating - appliedDelta })
+            .eq("id", member.id);
+        }
+      }
+
+      await supabase
+        .from("rating_history")
+        .delete()
+        .in("match_id", existingIds);
+    }
+  }
+
   const { error: delErr } = await supabase
     .from("matches")
     .delete()

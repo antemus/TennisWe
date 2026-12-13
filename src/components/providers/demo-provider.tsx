@@ -23,6 +23,7 @@ import {
   migrateLegacyDemoSnapshot,
 } from "@/lib/demo-data";
 import {
+  countSessionScoredMatches,
   ntrpToInitialElo,
   recordMatchScoreInSnapshot,
   replaceSessionMatchesInSnapshot,
@@ -245,7 +246,13 @@ interface DemoContextValue {
   generateBracket: (
     slug: string,
     sessionId: number,
-    options: { format: MatchFormat; rounds: number; courtCount: number; seed?: number }
+    options: {
+      format: MatchFormat;
+      rounds: number;
+      courtCount: number;
+      seed?: number;
+      allowOverwriteScored?: boolean;
+    }
   ) => Promise<{
     matches: Match[];
     fairness: BracketFairnessSummary;
@@ -1257,9 +1264,21 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     async (
       slug: string,
       sessionId: number,
-      options: { format: MatchFormat; rounds: number; courtCount: number; seed?: number }
+      options: {
+        format: MatchFormat;
+        rounds: number;
+        courtCount: number;
+        seed?: number;
+        allowOverwriteScored?: boolean;
+      }
     ) => {
       const current = requireSnapshot(slug);
+      const scoredCount = countSessionScoredMatches(current.matches, sessionId);
+      if (scoredCount > 0 && !options.allowOverwriteScored) {
+        throw new Error(
+          `이미 점수가 입력된 경기가 ${scoredCount}건 있어 대진표를 바로 다시 섞을 수 없습니다.`
+        );
+      }
       const confirmed = current.participants.filter(
         (p) => p.sessionId === sessionId && p.status === "confirmed"
       );
