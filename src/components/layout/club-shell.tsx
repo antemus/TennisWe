@@ -188,6 +188,12 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     }
   }, [authDisplayName, joinDepositorName]);
 
+  useEffect(() => {
+    if (typeof document !== "undefined" && clubName) {
+      document.title = `${clubName} | ${siteConfig.name}`;
+    }
+  }, [clubName]);
+
   const base = `/c/${slug}`;
   const tabs = [
     { href: base, label: "홈", icon: Home, exact: true },
