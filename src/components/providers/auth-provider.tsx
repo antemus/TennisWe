@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { isMissingSchemaError } from "@/lib/supabase/client-helper";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import type { Gender, Hand, UserProfile } from "@/types/domain";
 
@@ -22,6 +23,10 @@ interface AuthContextValue {
   isLiveAuth: boolean;
   userProfile: UserProfile;
   profileLoaded: boolean;
+  profileRevision: number;
+  profileModalOpen: boolean;
+  openProfileModal: () => void;
+  closeProfileModal: () => void;
   updateUserProfile: (patch: Partial<UserProfile>) => Promise<{ syncedToDb: boolean }>;
   profileRegion: string;
   profileRegionLoaded: boolean;
@@ -127,6 +132,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState<boolean>(isLiveAuth);
   const [userProfile, setUserProfile] = useState<UserProfile>(EMPTY_PROFILE);
   const [profileLoaded, setProfileLoaded] = useState<boolean>(!isLiveAuth);
+  const [profileRevision, setProfileRevision] = useState<number>(0);
+  const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
+
+  const openProfileModal = useCallback(() => {
+    setProfileModalOpen(true);
+  }, []);
+
+  const closeProfileModal = useCallback(() => {
+    setProfileModalOpen(false);
+  }, []);
 
   useEffect(() => {
     if (!isLiveAuth) {
@@ -350,11 +365,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .from("profiles")
             .insert(insertPayload);
           if (insertErr) {
+            setProfileRevision((prev) => prev + 1);
             return { syncedToDb: false };
           }
         }
+
+        const hasTennisFields =
+          patch.gender !== undefined ||
+          patch.ntrp !== undefined ||
+          patch.careerMonths !== undefined ||
+          patch.hand !== undefined;
+        if (hasTennisFields) {
+          const { error: syncErr } = await supabase.rpc(
+            "sync_my_tennis_profile_across_clubs",
+            {
+              p_gender: next.gender,
+              p_ntrp: next.ntrp,
+              p_career_months: next.careerMonths,
+              p_hand: next.hand,
+            }
+          );
+          if (
+            syncErr &&
+            !isMissingSchemaError(syncErr, "sync_my_tennis_profile_across_clubs")
+          ) {
+            // Non-critical cross-club sync fallback
+          }
+        }
+
+        setProfileRevision((prev) => prev + 1);
         return { syncedToDb: !partialFallback };
       } catch {
+        setProfileRevision((prev) => prev + 1);
         return { syncedToDb: false };
       }
     },
@@ -375,6 +417,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLiveAuth,
       userProfile,
       profileLoaded,
+      profileRevision,
+      profileModalOpen,
+      openProfileModal,
+      closeProfileModal,
       updateUserProfile,
       profileRegion: userProfile.region,
       profileRegionLoaded: profileLoaded,
@@ -389,6 +435,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLiveAuth,
       userProfile,
       profileLoaded,
+      profileRevision,
+      profileModalOpen,
+      openProfileModal,
+      closeProfileModal,
       updateUserProfile,
       updateProfileRegion,
       signOut,

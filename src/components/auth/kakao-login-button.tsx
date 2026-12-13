@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut, MessageCircle } from "lucide-react";
+import { LogOut, MessageCircle, User } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
@@ -21,7 +21,14 @@ export function KakaoLoginButton({
   clubNickname,
   className,
 }: KakaoLoginButtonProps) {
-  const { user, displayName, userProfile, loading: authLoading, signOut } = useAuth();
+  const {
+    user,
+    displayName,
+    userProfile,
+    loading: authLoading,
+    openProfileModal,
+    signOut,
+  } = useAuth();
   const { role, setRole } = useDemo();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -75,7 +82,15 @@ export function KakaoLoginButton({
             className
           )}
         >
-          <span className="max-w-[140px] truncate">{identityLabel}</span>
+          <button
+            type="button"
+            onClick={openProfileModal}
+            title="내 프로필 확인 · 수정"
+            className="inline-flex items-center gap-1 transition hover:text-teal-700"
+          >
+            <User className="h-3 w-3 shrink-0 text-emerald-700" />
+            <span className="max-w-[130px] truncate">{identityLabel}</span>
+          </button>
           <button
             type="button"
             onClick={() => void signOut()}
@@ -95,10 +110,17 @@ export function KakaoLoginButton({
           className
         )}
       >
-        <div className="flex min-w-0 items-center gap-2 text-xs">
+        <button
+          type="button"
+          onClick={openProfileModal}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs transition hover:opacity-90"
+        >
           <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-lime-300" />
           <span className="truncate font-bold">카카오 로그인됨: {identityLabel}</span>
-        </div>
+          <span className="shrink-0 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-lime-200">
+            내 프로필
+          </span>
+        </button>
         <button
           type="button"
           onClick={() => void signOut()}

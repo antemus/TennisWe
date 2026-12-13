@@ -27,7 +27,14 @@ export function GuestApplyForm({
   onSuccess,
   onCancel,
 }: GuestApplyFormProps) {
-  const { user, displayName, userProfile, profileLoaded } = useAuth();
+  const {
+    user,
+    displayName,
+    userProfile,
+    profileLoaded,
+    profileRevision,
+    updateUserProfile,
+  } = useAuth();
 
   const [name, setName] = useState("");
   const [gender, setGender] = useState<Gender>("M");
@@ -41,7 +48,9 @@ export function GuestApplyForm({
   const [submittedName, setSubmittedName] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!user || !profileLoaded || autoFilledForUser === user.id) return;
+    if (!user || !profileLoaded) return;
+    const syncKey = `${user.id}:${profileRevision}`;
+    if (autoFilledForUser === syncKey) return;
     setName((prev) => prev || userProfile.nickname || displayName || "");
     if (userProfile.gender === "M" || userProfile.gender === "F") {
       setGender(userProfile.gender);
@@ -55,8 +64,8 @@ export function GuestApplyForm({
     if (userProfile.phoneLast4) {
       setPhoneLast4(userProfile.phoneLast4);
     }
-    setAutoFilledForUser(user.id);
-  }, [autoFilledForUser, displayName, profileLoaded, user, userProfile]);
+    setAutoFilledForUser(syncKey);
+  }, [autoFilledForUser, displayName, profileLoaded, profileRevision, user, userProfile]);
 
   const submitLabel =
     feeType === "free"
@@ -111,6 +120,12 @@ export function GuestApplyForm({
         careerMonths: Number(careerMonths) || 0,
         phoneLast4: phoneLast4.trim(),
         note: note.trim(),
+      });
+      await updateUserProfile({
+        gender,
+        ntrp: Number(ntrp) || 3.0,
+        careerMonths: Number(careerMonths) || 0,
+        phoneLast4: phoneLast4.trim(),
       });
       setSubmittedName(trimmedName);
       onSuccess?.(trimmedName);

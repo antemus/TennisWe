@@ -18,7 +18,7 @@ import {
   UserPlus,
   Wallet,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
 import { FirstLoginProfileModal } from "@/components/profile/first-login-profile-modal";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
@@ -36,7 +36,6 @@ import {
   formatSessionTypeLabel,
   formatTimeRange,
   getErrorMessage,
-  KOREA_REGIONS,
 } from "@/lib/utils";
 import type {
   DemoRole,
@@ -63,8 +62,10 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     user,
     displayName: authDisplayName,
     isLiveAuth,
-    profileRegion,
-    updateProfileRegion,
+    userProfile,
+    profileLoaded,
+    profileRevision,
+    openProfileModal,
     updateUserProfile,
   } = useAuth();
   const {
@@ -91,6 +92,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   const [joinDepositorName, setJoinDepositorName] = useState("");
   const [joinGender, setJoinGender] = useState<Gender>("M");
   const [joinNtrp, setJoinNtrp] = useState(3.0);
+  const [joinAutoFilledFor, setJoinAutoFilledFor] = useState<string | null>(null);
   const [joiningClub, setJoiningClub] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
 
@@ -102,9 +104,9 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   const [editNtrp, setEditNtrp] = useState(3.0);
   const [editCareerMonths, setEditCareerMonths] = useState(24);
   const [editHand, setEditHand] = useState<Hand>("R");
-  const [editRegion, setEditRegion] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState<string | null>(null);
+  const lastSyncedRevisionRef = useRef(profileRevision);
 
   const snapshot = resolveSnapshot(slug);
   const gateInfo = getClubGateInfo(slug);
@@ -163,6 +165,27 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   useEffect(() => {
     void ensureClubLoaded(slug, { maxAgeMs: 2000 });
   }, [slug, pathname, user?.id, ensureClubLoaded]);
+
+  useEffect(() => {
+    if (profileRevision === lastSyncedRevisionRef.current) return;
+    lastSyncedRevisionRef.current = profileRevision;
+    if (mode === "live") {
+      void refreshClub(slug, { silent: true });
+    }
+  }, [mode, profileRevision, refreshClub, slug]);
+
+  useEffect(() => {
+    if (!user || !profileLoaded) return;
+    const syncKey = `${user.id}:${profileRevision}`;
+    if (joinAutoFilledFor === syncKey) return;
+    if (userProfile.gender === "M" || userProfile.gender === "F") {
+      setJoinGender(userProfile.gender);
+    }
+    if (userProfile.ntrp != null) {
+      setJoinNtrp(userProfile.ntrp);
+    }
+    setJoinAutoFilledFor(syncKey);
+  }, [joinAutoFilledFor, profileLoaded, profileRevision, user, userProfile]);
 
   useEffect(() => {
     if (mode !== "live") return;
@@ -239,10 +262,13 @@ export function ClubShell({ slug, children }: ClubShellProps) {
         inviteCode: isPrivateBlocked ? joinInviteCode.trim() : undefined,
         gender: joinGender,
         ntrp: joinNtrp,
-        careerMonths: 24,
-        hand: "R",
+        careerMonths: userProfile.careerMonths ?? 24,
+        hand: userProfile.hand ?? "R",
       });
-      await updateUserProfile({ nickname: joinNickname.trim() });
+      await updateUserProfile({
+        gender: joinGender,
+        ntrp: joinNtrp,
+      });
     } catch (err) {
       setJoinError(getErrorMessage(err, "가입 중 오류가 발생했습니다."));
     } finally {
@@ -258,7 +284,6 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     setEditNtrp(myMember.ntrp);
     setEditCareerMonths(myMember.careerMonths);
     setEditHand(myMember.hand);
-    setEditRegion(profileRegion);
     setProfileFeedback(null);
     setShowProfileEdit((prev) => !prev);
   }
@@ -278,17 +303,14 @@ export function ClubShell({ slug, children }: ClubShellProps) {
         hand: editHand,
       });
       await updateUserProfile({
-        nickname: editNickname.trim(),
         gender: editGender,
         ntrp: editNtrp,
         careerMonths: editCareerMonths,
         hand: editHand,
-        region: editRegion,
       });
-      await updateProfileRegion(editRegion);
       setShowProfileEdit(false);
       setProfileFeedback(
-        "✅ 내 프로필이 저장되었습니다. 예정된 모임 명단과 미정산 내역도 자동 반영되었습니다."
+        "✅ 내 프로필이 저장되었습니다. 성별·NTRP·구력·주손이 전체 클럽에도 자동 동기화되었습니다."
       );
     } catch (err) {
       setProfileFeedback(
@@ -572,22 +594,15 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 onSelect={(val) => setEditNtrp(val)}
               />
             </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-slate-600">
-                내 활동 지역 (홈 화면 게스트 모집 모임 필터 기본 적용)
-              </label>
-              <select aria-label="내 활동 지역 (홈 화면 게스트 모집 모임 필터 기본 적용)"
-                value={editRegion}
-                onChange={(e) => setEditRegion(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold"
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+              <span>공통 닉네임·활동 지역·연락처 뒤4자리는 상단 내 프로필에서 변경할 수 있습니다.</span>
+              <button
+                type="button"
+                onClick={openProfileModal}
+                className="shrink-0 font-bold text-teal-700 underline underline-offset-2 hover:text-teal-900"
               >
-                <option value="">미설정 (전체 지역)</option>
-                {KOREA_REGIONS.map((reg) => (
-                  <option key={reg} value={reg}>
-                    {reg}
-                  </option>
-                ))}
-              </select>
+                내 프로필 열기
+              </button>
             </div>
             <button
               type="submit"

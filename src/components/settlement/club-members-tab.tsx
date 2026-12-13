@@ -3,6 +3,7 @@
 import { AlertTriangle, Pencil, Settings, Trash2, UserCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { formatMemberDisplayName } from "@/lib/privacy";
 import {
@@ -33,6 +34,7 @@ export function ClubMembersTab({
   showRealNames,
 }: ClubMembersTabProps) {
   const router = useRouter();
+  const { updateUserProfile } = useAuth();
   const {
     updateClubSettings,
     deleteClub,
@@ -169,6 +171,12 @@ export function ClubMembersTab({
         gender: editMemberGender,
         ntrp: editMemberNtrp,
       });
+      if (myMember && myMember.id === memberId) {
+        await updateUserProfile({
+          gender: editMemberGender,
+          ntrp: editMemberNtrp,
+        });
+      }
       setEditingMemberId(null);
       setMemberFeedback(
         "✅ 회원 정보가 수정되었으며 예정 모임 명단과 미정산 내역에도 반영되었습니다."

@@ -65,7 +65,14 @@ export default function SessionDetailPage() {
   const params = useParams<{ slug: string; id: string }>();
   const slug = params.slug;
   const sessionId = Number(params.id);
-  const { user, displayName, userProfile, profileLoaded } = useAuth();
+  const {
+    user,
+    displayName,
+    userProfile,
+    profileLoaded,
+    profileRevision,
+    updateUserProfile,
+  } = useAuth();
   const {
     getEffectiveRole,
     getClubMode,
@@ -130,7 +137,9 @@ export default function SessionDetailPage() {
   const [guestAutoFilledFor, setGuestAutoFilledFor] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!user || !profileLoaded || guestAutoFilledFor === user.id) return;
+    if (!user || !profileLoaded) return;
+    const syncKey = `${user.id}:${profileRevision}`;
+    if (guestAutoFilledFor === syncKey) return;
     setGuestName((prev) => prev || userProfile.nickname || displayName || "");
     if (userProfile.gender === "M" || userProfile.gender === "F") {
       setGuestGender(userProfile.gender);
@@ -144,8 +153,8 @@ export default function SessionDetailPage() {
     if (userProfile.phoneLast4) {
       setGuestPhoneLast4(userProfile.phoneLast4);
     }
-    setGuestAutoFilledFor(user.id);
-  }, [displayName, guestAutoFilledFor, profileLoaded, user, userProfile]);
+    setGuestAutoFilledFor(syncKey);
+  }, [displayName, guestAutoFilledFor, profileLoaded, profileRevision, user, userProfile]);
 
   const snapshot = resolveSnapshot(slug);
   const session = snapshot?.sessions.find((s) => s.id === sessionId);
@@ -401,6 +410,14 @@ export default function SessionDetailPage() {
         note: guestNote,
       };
       await submitGuestRequest(slug, input);
+      if (user) {
+        await updateUserProfile({
+          gender: guestGender,
+          ntrp: guestNtrp,
+          careerMonths: guestCareerMonths,
+          phoneLast4: guestPhoneLast4.trim(),
+        });
+      }
       setGuestName("");
       setGuestPhoneLast4("");
       setGuestNote("");
