@@ -8,6 +8,7 @@ export type ParticipantStatus = "confirmed" | "waitlisted" | "canceled";
 export type GuestRequestStatus = "pending" | "approved" | "rejected";
 export type MatchFormat = "kdk" | "hanul" | "balanced" | "fixed_doubles" | "singles";
 export type MatchStatus = "scheduled" | "in_progress" | "completed";
+export type SessionFeeType = "free" | "split_n" | "fixed";
 
 export interface ScoringRules {
   win: number;
@@ -20,6 +21,7 @@ export interface Club {
   slug: string;
   name: string;
   description: string;
+  region?: string;
   inviteCode: string;
   isPublic: boolean;
   bankName: string;
@@ -27,6 +29,9 @@ export interface Club {
   bankHolder: string;
   nicknameRule?: string;
   requireJoinApproval?: boolean;
+  memberCount?: number;
+  myRole?: ClubRole | null;
+  myMemberStatus?: "active" | "pending" | "inactive" | null;
   scoringRules: ScoringRules;
 }
 
@@ -64,10 +69,12 @@ export interface TennisSession {
   femaleLimit?: number | null;
   minNtrp?: number | null;
   maxNtrp?: number | null;
+  feeType?: SessionFeeType;
   memberFee: number;
   guestFee: number;
   notice: string;
   status: SessionStatus;
+  createdBy?: string | null;
 }
 
 export interface SessionParticipant {

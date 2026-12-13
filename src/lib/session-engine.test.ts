@@ -6,6 +6,7 @@ import {
   joinSessionInSnapshot,
   reviewGuestRequestInSnapshot,
   submitGuestRequestInSnapshot,
+  updateSessionInSnapshot,
   updateSessionStatusInSnapshot,
 } from "@/lib/session-engine";
 
@@ -40,6 +41,45 @@ describe("session-engine", () => {
 
     const closed = updateSessionStatusInSnapshot(snapshot, session.id, "closed");
     expect(closed.sessions.find((s) => s.id === session.id)?.status).toBe("closed");
+
+    const { session: edited } = updateSessionInSnapshot(closed, session.id, {
+      type: "flash",
+      title: "토요 아침 번개 (수정)",
+      startsAt: "2026-12-19T09:00:00+09:00",
+      endsAt: "2026-12-19T11:00:00+09:00",
+      location: "양재시민의숲",
+      courtInfo: "1·2번 코트",
+      courtCount: 2,
+      capacity: 10,
+      minNtrp: 2.0,
+      maxNtrp: 3.5,
+      feeType: "free",
+      memberFee: 10000,
+      guestFee: 14000,
+      notice: "수정 공지",
+    });
+    expect(edited.title).toBe("토요 아침 번개 (수정)");
+    expect(edited.capacity).toBe(10);
+    expect(edited.feeType).toBe("free");
+    expect(edited.memberFee).toBe(0);
+    expect(edited.guestFee).toBe(0);
+
+    const { session: splitSession } = createSessionInSnapshot(closed, {
+      type: "flash",
+      title: "1/N 번개",
+      startsAt: "2026-12-20T19:00:00+09:00",
+      endsAt: "2026-12-20T21:00:00+09:00",
+      location: "남구 코트",
+      courtInfo: "3번",
+      courtCount: 1,
+      capacity: 4,
+      feeType: "split_n",
+      memberFee: 9999,
+      guestFee: 15000,
+    });
+    expect(splitSession.feeType).toBe("split_n");
+    expect(splitSession.memberFee).toBe(0);
+    expect(splitSession.guestFee).toBe(15000);
   });
 
   it("confirms join when capacity remains and prevents joining closed sessions or duplicating", () => {

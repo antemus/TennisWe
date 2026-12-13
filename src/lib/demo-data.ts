@@ -17,6 +17,7 @@ const demoClub: Club = {
   slug: "gangnam-rally",
   name: "강남 랠리방",
   description: "강남·서초 평일 야간 번개 & 주말 정기 복식 오픈채팅방 클럽",
+  region: "서울",
   inviteCode: "GN-RALLY",
   isPublic: true,
   bankName: "카카오뱅크",

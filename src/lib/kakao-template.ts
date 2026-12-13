@@ -4,6 +4,7 @@ import {
   formatMatchFormatLabel,
   formatNtrp,
   formatSessionDate,
+  formatSessionFeeSummary,
   formatSessionTypeLabel,
   formatTimeRange,
 } from "@/lib/utils";
@@ -42,7 +43,7 @@ export function formatSessionNotice(
     `🗓 ${formatSessionDate(session.startsAt)} ${formatTimeRange(session.startsAt, session.endsAt)}`,
     `📍 ${session.location}${session.courtInfo ? ` (${session.courtInfo})` : ""}`,
     `🎯 실력: ${ntrpText}`,
-    `💰 참가비: 회원 ${formatKRW(session.memberFee)} / 게스트 ${formatKRW(session.guestFee)}`,
+    `💰 참가비: ${formatSessionFeeSummary(session, " / ")}`,
     "",
     `✅ 참석 확정 (${confirmed.length}/${session.capacity}명${remaining > 0 ? ` · 잔여 ${remaining}자리` : " · 정원 마감"})`,
   ];

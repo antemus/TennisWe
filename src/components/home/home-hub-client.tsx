@@ -9,6 +9,7 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  Search,
   Sparkles,
   Trophy,
   Users,
@@ -20,6 +21,8 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { siteConfig } from "@/config/site";
 import { fetchClubGateInfoLive } from "@/lib/supabase/club-repository";
+import { KOREA_REGIONS } from "@/lib/utils";
+import type { Club } from "@/types/domain";
 
 interface HomeHubClientProps {
   supabaseConfigured: boolean;
@@ -55,6 +58,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
 
   const [showCreate, setShowCreate] = useState(false);
   const [clubName, setClubName] = useState("");
+  const [clubRegion, setClubRegion] = useState("");
   const [ownerNickname, setOwnerNickname] = useState("");
   const [nicknameRule, setNicknameRule] = useState("");
   const [requireJoinApproval, setRequireJoinApproval] = useState(false);
@@ -65,6 +69,11 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [createError, setCreateError] = useState<string | null>(null);
   const [inviteInput, setInviteInput] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
+
+  // Directory filters
+  const [searchQuery, setSearchQuery] = useState("");
+  const [regionFilter, setRegionFilter] = useState<string>("all");
+  const [visibilityFilter, setVisibilityFilter] = useState<"all" | "public">("all");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -86,6 +95,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
       const { club } = await createClub({
         name: clubName,
         description: clubDesc,
+        region: clubRegion,
         isPublic: !isPrivate,
         ownerNickname: ownerNickname.trim(),
         nicknameRule: nicknameRule.trim(),
@@ -93,6 +103,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
         bankAccount,
       });
       setClubName("");
+      setClubRegion("");
       setOwnerNickname("");
       setNicknameRule("");
       setRequireJoinApproval(false);
@@ -301,6 +312,23 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
+                    활동 지역 (선택)
+                  </label>
+                  <select
+                    value={clubRegion}
+                    onChange={(e) => setClubRegion(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+                  >
+                    <option value="">지역 선택 (선택)</option>
+                    {KOREA_REGIONS.map((reg) => (
+                      <option key={reg} value={reg}>
+                        {reg}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
                     총무 정산 계좌 (선택)
                   </label>
                   <input
@@ -349,7 +377,40 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             </form>
           ))}
 
-        {/* Active Clubs */}
+        {/* My Joined Clubs (when signed in) */}
+        {supabaseConfigured &&
+          user &&
+          liveClubs.some(
+            (c) => c.myMemberStatus === "active" || c.myMemberStatus === "pending"
+          ) && (
+            <section className="rounded-2xl border border-teal-200 bg-white p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-teal-900">
+                  <span className="h-2 w-2 rounded-full bg-teal-600" />
+                  내 가입 클럽 (
+                  {
+                    liveClubs.filter(
+                      (c) =>
+                        c.myMemberStatus === "active" || c.myMemberStatus === "pending"
+                    ).length
+                  }
+                  )
+                </h2>
+              </div>
+              <div className="mt-2.5 space-y-2">
+                {liveClubs
+                  .filter(
+                    (c) =>
+                      c.myMemberStatus === "active" || c.myMemberStatus === "pending"
+                  )
+                  .map((club) => (
+                    <ClubDirectoryCard key={`my-${club.id}`} club={club} highlight />
+                  ))}
+              </div>
+            </section>
+          )}
+
+        {/* Active Clubs Directory */}
         {supabaseConfigured && (
           <section className="rounded-2xl border border-emerald-200 bg-white p-4">
             <div className="flex items-center justify-between">
@@ -366,39 +427,97 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                 새로고침
               </button>
             </div>
+
+            {liveClubs.length > 0 && (
+              <div className="mt-2.5 space-y-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="클럽명 · 지역 · 소개 검색"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-1.5 pr-3 pl-8 text-xs outline-none focus:border-teal-600 focus:bg-white"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    aria-label="지역 필터"
+                    value={regionFilter}
+                    onChange={(e) => setRegionFilter(e.target.value)}
+                    className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600"
+                  >
+                    <option value="all">전체 지역</option>
+                    {KOREA_REGIONS.map((reg) => (
+                      <option key={reg} value={reg}>
+                        {reg}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setVisibilityFilter("all")}
+                      className={`rounded-lg px-2.5 py-1 transition ${
+                        visibilityFilter === "all"
+                          ? "bg-white text-slate-900 shadow-2xs"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      전체
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVisibilityFilter("public")}
+                      className={`rounded-lg px-2.5 py-1 transition ${
+                        visibilityFilter === "public"
+                          ? "bg-white text-slate-900 shadow-2xs"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      공개만
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {liveClubs.length === 0 ? (
               <p className="mt-2 text-xs leading-relaxed text-slate-500">
                 아직 등록된 클럽이 없습니다. 위{" "}
                 <strong>새 클럽 / 오픈채팅방 만들기</strong>로 첫 클럽을 만들어 보세요!
               </p>
             ) : (
-              <div className="mt-2.5 space-y-2">
-                {liveClubs.map((club) => (
-                  <Link
-                    key={club.id}
-                    href={`/c/${club.slug}`}
-                    className="flex items-center justify-between rounded-xl border border-emerald-100 bg-emerald-50/40 px-3.5 py-2.5 transition hover:border-emerald-300 hover:bg-emerald-50"
-                  >
-                    <div className="min-w-0 pr-2">
-                      <div className="flex items-center gap-1.5">
-                        <p className="truncate text-sm font-bold text-slate-900">
-                          {club.name}
-                        </p>
-                        {!club.isPublic && (
-                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
-                            <Lock className="h-2.5 w-2.5" />
-                            비공개
-                          </span>
-                        )}
-                      </div>
-                      <p className="truncate text-xs text-slate-500">
-                        {club.description || "오픈채팅방 테니스 클럽"}
-                      </p>
-                    </div>
-                    <ArrowRight className="h-4 w-4 shrink-0 text-emerald-700" />
-                  </Link>
-                ))}
-              </div>
+              (() => {
+                const q = searchQuery.trim().toLowerCase();
+                const filteredClubs = liveClubs.filter((club) => {
+                  if (visibilityFilter === "public" && !club.isPublic) return false;
+                  if (regionFilter !== "all" && (club.region || "") !== regionFilter) {
+                    return false;
+                  }
+                  if (q) {
+                    const haystack = `${club.name} ${club.region ?? ""} ${club.description}`.toLowerCase();
+                    if (!haystack.includes(q)) return false;
+                  }
+                  return true;
+                });
+
+                if (filteredClubs.length === 0) {
+                  return (
+                    <p className="mt-3 rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
+                      조건에 맞는 클럽이 없습니다.
+                    </p>
+                  );
+                }
+
+                return (
+                  <div className="mt-2.5 space-y-2">
+                    {filteredClubs.map((club) => (
+                      <ClubDirectoryCard key={club.id} club={club} />
+                    ))}
+                  </div>
+                );
+              })()
             )}
           </section>
         )}
@@ -472,5 +591,66 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
         </section>
       </div>
     </div>
+  );
+}
+
+function ClubDirectoryCard({
+  club,
+  highlight = false,
+}: {
+  club: Club;
+  highlight?: boolean;
+}) {
+  const memberBadge =
+    club.myMemberStatus === "pending"
+      ? { label: "승인대기", cls: "bg-amber-100 text-amber-800" }
+      : club.myMemberStatus === "active"
+        ? club.myRole === "owner"
+          ? { label: "방장", cls: "bg-teal-100 text-teal-800" }
+          : club.myRole === "admin"
+            ? { label: "운영진", cls: "bg-teal-100 text-teal-800" }
+            : { label: "가입됨", cls: "bg-emerald-100 text-emerald-800" }
+        : null;
+
+  return (
+    <Link
+      href={`/c/${club.slug}`}
+      className={
+        highlight
+          ? "flex items-center justify-between rounded-xl border border-teal-200 bg-teal-50/50 px-3.5 py-2.5 transition hover:border-teal-400 hover:bg-teal-50"
+          : "flex items-center justify-between rounded-xl border border-emerald-100 bg-emerald-50/40 px-3.5 py-2.5 transition hover:border-emerald-300 hover:bg-emerald-50"
+      }
+    >
+      <div className="min-w-0 pr-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <p className="truncate text-sm font-bold text-slate-900">{club.name}</p>
+          {club.region && (
+            <span className="shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+              {club.region}
+            </span>
+          )}
+          {!club.isPublic && (
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+              <Lock className="h-2.5 w-2.5" />
+              비공개
+            </span>
+          )}
+          {memberBadge && (
+            <span
+              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${memberBadge.cls}`}
+            >
+              {memberBadge.label}
+            </span>
+          )}
+        </div>
+        <p className="mt-0.5 truncate text-xs text-slate-500">
+          {club.description || "오픈채팅방 테니스 클럽"}
+          {typeof club.memberCount === "number" && club.memberCount > 0
+            ? ` · 회원 ${club.memberCount}명`
+            : ""}
+        </p>
+      </div>
+      <ArrowRight className="h-4 w-4 shrink-0 text-emerald-700" />
+    </Link>
   );
 }

@@ -9,13 +9,13 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
   cn,
-  formatKRW,
   formatNtrp,
   formatSessionDate,
+  formatSessionFeeSummary,
   formatSessionTypeLabel,
   formatTimeRange,
 } from "@/lib/utils";
-import type { SessionType } from "@/types/domain";
+import type { SessionFeeType, SessionType } from "@/types/domain";
 
 type FilterKey = "all" | "flash" | "regular" | "completed";
 
@@ -25,18 +25,19 @@ export default function ClubSessionsPage() {
   const slug = params.slug;
   const { getEffectiveRole, resolveSnapshot, createSession } = useDemo();
   const role = getEffectiveRole(slug);
+  const canCreateSession = role === "admin" || role === "member";
 
   const [filter, setFilter] = useState<FilterKey>("all");
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (role !== "admin") return;
+    if (!canCreateSession) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get("create") === "1") {
       setShowCreateForm(true);
     }
-  }, [role]);
+  }, [canCreateSession]);
 
   const [sessionType, setSessionType] = useState<SessionType>("flash");
   const [title, setTitle] = useState("");
@@ -49,6 +50,7 @@ export default function ClubSessionsPage() {
   const [capacity, setCapacity] = useState(8);
   const [minNtrp, setMinNtrp] = useState("2.5");
   const [maxNtrp, setMaxNtrp] = useState("4.0");
+  const [feeType, setFeeType] = useState<SessionFeeType>("fixed");
   const [memberFee, setMemberFee] = useState(12000);
   const [guestFee, setGuestFee] = useState(16000);
   const [notice, setNotice] = useState("");
@@ -84,7 +86,7 @@ export default function ClubSessionsPage() {
       const startsAt = `${dateStr}T${startTime}:00+09:00`;
       const endsAt = `${dateStr}T${endTime}:00+09:00`;
       const input = {
-        type: sessionType,
+        type: role === "member" ? ("flash" as const) : sessionType,
         title,
         startsAt,
         endsAt,
@@ -94,8 +96,9 @@ export default function ClubSessionsPage() {
         capacity,
         minNtrp: minNtrp ? Number(minNtrp) : null,
         maxNtrp: maxNtrp ? Number(maxNtrp) : null,
-        memberFee,
-        guestFee,
+        feeType,
+        memberFee: feeType === "fixed" ? memberFee : 0,
+        guestFee: feeType === "free" ? 0 : guestFee,
         notice,
       };
       const created = await createSession(slug, input);
@@ -114,57 +117,74 @@ export default function ClubSessionsPage() {
           <p className="text-xs text-slate-500">선착순 정원 & 대기자 자동 관리</p>
         </div>
 
-        {role === "admin" && (
+        {canCreateSession && (
           <button
             type="button"
             onClick={() => {
               setFormError(null);
+              if (role === "member") {
+                setSessionType("flash");
+              }
               setShowCreateForm((prev) => !prev);
             }}
             className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-teal-800"
           >
             {showCreateForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-            <span>{showCreateForm ? "닫기" : "모임 만들기"}</span>
+            <span>
+              {showCreateForm
+                ? "닫기"
+                : role === "admin"
+                  ? "모임 만들기"
+                  : "번개 만들기"}
+            </span>
           </button>
         )}
       </div>
 
       {/* Interactive Create Session Form */}
-      {role === "admin" && showCreateForm && (
+      {canCreateSession && showCreateForm && (
         <form
           onSubmit={handleCreateSession}
           className="space-y-3 rounded-2xl border border-teal-200 bg-white p-4 shadow-xs"
         >
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">새 모임 만들기</h3>
+            <h3 className="text-sm font-bold text-slate-900">
+              {role === "admin" ? "새 모임 만들기" : "새 번개 모임 만들기"}
+            </h3>
             <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
               즉시 모집 시작
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
-            {(
-              [
-                { value: "flash", label: "번개" },
-                { value: "regular", label: "정기모임" },
-                { value: "friendly", label: "친선전" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setSessionType(opt.value)}
-                className={cn(
-                  "rounded-xl py-2 text-xs font-bold transition",
-                  sessionType === opt.value
-                    ? "bg-teal-700 text-white"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          {role === "admin" ? (
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { value: "flash", label: "번개" },
+                  { value: "regular", label: "정기모임" },
+                  { value: "friendly", label: "친선전" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setSessionType(opt.value)}
+                  className={cn(
+                    "rounded-xl py-2 text-xs font-bold transition",
+                    sessionType === opt.value
+                      ? "bg-teal-700 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl bg-teal-50/70 px-3 py-2 text-[11px] font-medium text-teal-900">
+              정회원은 <strong>번개 모임</strong>을 직접 개설하고 수정할 수 있습니다.
+            </p>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-slate-700">모임 제목 *</label>
@@ -284,29 +304,91 @@ export default function ClubSessionsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">회원 참가비(원)</label>
-              <input
-                type="number"
-                step={1000}
-                min={0}
-                value={memberFee}
-                onChange={(e) => setMemberFee(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
-              />
+          <div className="space-y-2">
+            <label className="block text-[11px] font-semibold text-slate-600">
+              참가비 · 정산 방식
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { value: "fixed", label: "고정 참가비" },
+                  { value: "split_n", label: "1/N 정산" },
+                  { value: "free", label: "비용 없음" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setFeeType(opt.value)}
+                  className={cn(
+                    "rounded-xl py-2 text-xs font-bold transition",
+                    feeType === opt.value
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">게스트비(원)</label>
-              <input
-                type="number"
-                step={1000}
-                min={0}
-                value={guestFee}
-                onChange={(e) => setGuestFee(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
-              />
-            </div>
+
+            {feeType === "fixed" && (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    회원 참가비(원)
+                  </label>
+                  <input
+                    type="number"
+                    step={1000}
+                    min={0}
+                    value={memberFee}
+                    onChange={(e) => setMemberFee(Number(e.target.value))}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    게스트비(원)
+                  </label>
+                  <input
+                    type="number"
+                    step={1000}
+                    min={0}
+                    value={guestFee}
+                    onChange={(e) => setGuestFee(Number(e.target.value))}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
+                  />
+                </div>
+              </div>
+            )}
+
+            {feeType === "split_n" && (
+              <div className="space-y-1.5 rounded-xl bg-slate-50 p-2.5">
+                <p className="text-[11px] text-slate-600">
+                  모임 후 <strong>정산/관리 탭</strong>에서 코트·볼비 합계를 1/N 정산합니다.
+                </p>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    게스트 고정비 (선택 · 0원 입력 시 게스트도 1/N)
+                  </label>
+                  <input
+                    type="number"
+                    step={1000}
+                    min={0}
+                    value={guestFee}
+                    onChange={(e) => setGuestFee(Number(e.target.value))}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-teal-600"
+                  />
+                </div>
+              </div>
+            )}
+
+            {feeType === "free" && (
+              <p className="rounded-xl bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-800">
+                코트 무료/자율 모임으로 참가비 없이 표시됩니다.
+              </p>
+            )}
           </div>
 
           <div>
@@ -437,7 +519,7 @@ export default function ClubSessionsPage() {
 
                 <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
                   <span className="text-xs font-medium text-slate-600">
-                    회원 {formatKRW(session.memberFee)} · 게스트 {formatKRW(session.guestFee)}
+                    {formatSessionFeeSummary(session)}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <CopyButton

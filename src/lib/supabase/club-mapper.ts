@@ -14,6 +14,7 @@ import type {
   MembershipDue,
   ParticipantStatus,
   ScoringRules,
+  SessionFeeType,
   SessionParticipant,
   SessionStatus,
   SessionType,
@@ -28,6 +29,7 @@ export interface DbClubRow {
   slug: string;
   name: string;
   description: string | null;
+  region?: string | null;
   invite_code: string;
   is_public: boolean;
   bank_name: string | null;
@@ -68,10 +70,12 @@ export interface DbSessionRow {
   female_limit: number | null;
   min_ntrp: number | string | null;
   max_ntrp: number | string | null;
+  fee_type?: SessionFeeType | null;
   member_fee: number;
   guest_fee: number;
   notice: string | null;
   status: SessionStatus;
+  created_by?: string | null;
 }
 
 export interface DbSessionParticipantRow {
@@ -168,6 +172,7 @@ export function mapDbClub(row: DbClubRow): Club {
     slug: row.slug,
     name: row.name,
     description: row.description ?? "",
+    region: row.region ?? "",
     inviteCode: row.invite_code,
     isPublic: row.is_public,
     bankName: row.bank_name ?? "",
@@ -216,10 +221,12 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
     femaleLimit: row.female_limit,
     minNtrp: row.min_ntrp != null ? Number(row.min_ntrp) : null,
     maxNtrp: row.max_ntrp != null ? Number(row.max_ntrp) : null,
+    feeType: row.fee_type ?? "fixed",
     memberFee: row.member_fee,
     guestFee: row.guest_fee,
     notice: row.notice ?? "",
     status: row.status,
+    createdBy: row.created_by ?? null,
   }));
 
   const matches: Match[] = bundle.matches.map((row) => {

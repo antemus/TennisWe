@@ -15,9 +15,9 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { computeMemberRankings } from "@/lib/demo-data";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
-  formatKRW,
   formatNtrp,
   formatSessionDate,
+  formatSessionFeeSummary,
   formatSessionTypeLabel,
   formatTimeRange,
 } from "@/lib/utils";
@@ -81,6 +81,11 @@ export default function ClubHomePage() {
               <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
                 초대코드: {club.inviteCode}
               </span>
+              {club.region && (
+                <span className="rounded-md bg-teal-50 px-2 py-0.5 font-semibold text-teal-800">
+                  {club.region}
+                </span>
+              )}
               {!club.isPublic && (
                 <span className="rounded-md bg-slate-200 px-2 py-0.5 font-semibold text-slate-700">
                   비공개
@@ -177,8 +182,8 @@ export default function ClubHomePage() {
               <p>
                 🎯 NTRP{" "}
                 {nextSession.minNtrp != null ? formatNtrp(nextSession.minNtrp) : "무관"} ~{" "}
-                {nextSession.maxNtrp != null ? formatNtrp(nextSession.maxNtrp) : "무관"} · 회원{" "}
-                {formatKRW(nextSession.memberFee)} / 게스트 {formatKRW(nextSession.guestFee)}
+                {nextSession.maxNtrp != null ? formatNtrp(nextSession.maxNtrp) : "무관"} ·{" "}
+                {formatSessionFeeSummary(nextSession, " / ")}
               </p>
             </div>
 
@@ -231,14 +236,16 @@ export default function ClubHomePage() {
           <p className="mt-1 text-xs text-slate-500">
             {role === "admin"
               ? "첫 번개나 정기모임을 만들고 오픈채팅방에 공지를 공유해 보세요."
-              : "운영진이 모임을 등록하면 이곳에 바로 표시됩니다."}
+              : role === "member"
+                ? "정회원은 직접 번개 모임을 개설할 수 있습니다."
+                : "운영진이 모임을 등록하면 이곳에 바로 표시됩니다."}
           </p>
-          {role === "admin" && (
+          {(role === "admin" || role === "member") && (
             <Link
               href={`/c/${slug}/sessions?create=1`}
               className="mt-3.5 inline-flex items-center gap-1 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white transition hover:bg-teal-800"
             >
-              + 첫 번개/정기모임 만들기
+              {role === "admin" ? "+ 첫 번개/정기모임 만들기" : "+ 첫 번개 모임 만들기"}
             </Link>
           )}
         </section>

@@ -1,6 +1,68 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { Gender, MatchFormat, SessionType } from "@/types/domain";
+import type { Gender, MatchFormat, SessionFeeType, SessionType } from "@/types/domain";
+
+export const KOREA_REGIONS = [
+  "서울",
+  "경기",
+  "인천",
+  "울산",
+  "부산",
+  "대구",
+  "대전",
+  "광주",
+  "세종",
+  "강원",
+  "충북",
+  "충남",
+  "전북",
+  "전남",
+  "경북",
+  "경남",
+  "제주",
+  "전국/기타",
+] as const;
+
+export function formatSessionFeeSummary(
+  session: { feeType?: SessionFeeType; memberFee: number; guestFee: number },
+  separator = " · "
+): string {
+  const feeType = session.feeType ?? "fixed";
+  if (feeType === "free") {
+    return "비용 없음 (무료)";
+  }
+  if (feeType === "split_n") {
+    return session.guestFee > 0
+      ? `1/N 정산${separator}게스트 ${formatKRW(session.guestFee)}`
+      : "1/N 사후 정산";
+  }
+  return `회원 ${formatKRW(session.memberFee)}${separator}게스트 ${formatKRW(session.guestFee)}`;
+}
+
+export function extractKstDateTimeParts(iso: string): { date: string; time: string } {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return { date: "2026-12-22", time: "19:30" };
+  }
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(parsed);
+
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  const rawHour = get("hour");
+  const hour = rawHour === "24" ? "00" : rawHour;
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}`,
+    time: `${hour}:${get("minute")}`,
+  };
+}
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

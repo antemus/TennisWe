@@ -72,4 +72,24 @@ describe("kakao-template", () => {
     expect(text).toContain("납부 7/10명");
     expect(text).toContain("미납 회원 (3명)");
   });
+
+  it("formats free and 1/N split_n session fee labels in Kakao notices", () => {
+    const snapshot = getDemoClubSnapshot("gangnam-rally");
+    expect(snapshot).not.toBeNull();
+    if (!snapshot) return;
+
+    const freeNotice = formatSessionNotice(
+      snapshot.club,
+      { ...snapshot.sessions[0], feeType: "free", memberFee: 0, guestFee: 0 },
+      []
+    );
+    expect(freeNotice).toContain("비용 없음 (무료)");
+
+    const splitNotice = formatSessionNotice(
+      snapshot.club,
+      { ...snapshot.sessions[0], feeType: "split_n", memberFee: 0, guestFee: 0 },
+      []
+    );
+    expect(splitNotice).toContain("1/N 사후 정산");
+  });
 });

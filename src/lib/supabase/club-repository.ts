@@ -1,5 +1,9 @@
 import { ntrpToInitialElo } from "@/lib/elo";
-import type { CreateSessionInput, SubmitGuestRequestInput } from "@/lib/session-engine";
+import type {
+  CreateSessionInput,
+  SubmitGuestRequestInput,
+  UpdateSessionInput,
+} from "@/lib/session-engine";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import {
   mapDbClub,
@@ -19,12 +23,14 @@ import { slugifyClubName } from "@/lib/utils";
 import type {
   Club,
   ClubMember,
+  ClubRole,
   ClubSnapshot,
   Gender,
   GuestRequest,
   Hand,
   Match,
   MatchEloImpact,
+  SessionFeeType,
   SessionStatus,
   Settlement,
   SettlementItem,
@@ -41,10 +47,44 @@ function getClientOrThrow() {
   return client;
 }
 
+interface DirectoryClubRow {
+  id: number;
+  slug: string;
+  name: string;
+  description: string | null;
+  region: string | null;
+  is_public: boolean;
+  require_join_approval: boolean;
+  member_count: number;
+  my_role: ClubRole | null;
+  my_status: "active" | "pending" | "inactive" | null;
+}
+
 export async function fetchClubsLive(): Promise<Club[]> {
   if (!isSupabaseConfigured()) return [];
   const supabase = createBrowserSupabaseClient();
   if (!supabase) return [];
+
+  const { data: dirData, error: dirErr } = await supabase.rpc("list_clubs_directory");
+  if (!dirErr && Array.isArray(dirData)) {
+    return (dirData as DirectoryClubRow[]).map((row) => ({
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      description: row.description ?? "",
+      region: row.region ?? "",
+      inviteCode: "",
+      isPublic: Boolean(row.is_public),
+      bankName: "",
+      bankAccount: "",
+      bankHolder: "",
+      requireJoinApproval: Boolean(row.require_join_approval),
+      memberCount: row.member_count ?? 0,
+      myRole: row.my_role ?? null,
+      myMemberStatus: row.my_status ?? null,
+      scoringRules: { win: 3, draw: 1, loss: 0 },
+    }));
+  }
 
   const { data, error } = await supabase
     .from("clubs")
@@ -237,6 +277,7 @@ export async function createClubLive(
   input: {
     name: string;
     description: string;
+    region?: string;
     isPublic?: boolean;
     bankName?: string;
     bankAccount?: string;
@@ -264,6 +305,7 @@ export async function createClubLive(
       name: input.name.trim(),
       description:
         input.description.trim() || "오픈채팅방에서 함께 치는 즐거운 테니스 클럽",
+      region: input.region?.trim() || "",
       invite_code: inviteCode,
       is_public: input.isPublic ?? true,
       bank_name: input.bankName?.trim() || "카카오뱅크",
@@ -361,6 +403,7 @@ export async function updateClubSettingsDb(
   input: {
     name: string;
     description: string;
+    region?: string;
     isPublic?: boolean;
     bankName: string;
     bankAccount: string;
@@ -380,6 +423,7 @@ export async function updateClubSettingsDb(
     .update({
       name: cleanName,
       description: input.description.trim(),
+      region: input.region?.trim() ?? "",
       is_public: input.isPublic ?? true,
       bank_name: input.bankName.trim(),
       bank_account: input.bankAccount.trim(),
@@ -503,12 +547,36 @@ export function setMemberStatusDb(
   );
 }
 
+function resolveDbSessionFeeFields(input: {
+  feeType?: SessionFeeType;
+  memberFee: number;
+  guestFee: number;
+}) {
+  const feeType: SessionFeeType = input.feeType ?? "fixed";
+  if (feeType === "free") {
+    return { fee_type: "free", member_fee: 0, guest_fee: 0 };
+  }
+  if (feeType === "split_n") {
+    return {
+      fee_type: "split_n",
+      member_fee: 0,
+      guest_fee: Math.max(0, Math.floor(input.guestFee || 0)),
+    };
+  }
+  return {
+    fee_type: "fixed",
+    member_fee: Math.max(0, Math.floor(input.memberFee || 0)),
+    guest_fee: Math.max(0, Math.floor(input.guestFee || 0)),
+  };
+}
+
 export async function createSessionDb(
   clubId: number,
   input: CreateSessionInput,
   userId?: string | null
 ): Promise<number> {
   const supabase = getClientOrThrow();
+  const feeFields = resolveDbSessionFeeFields(input);
   const { data, error } = await supabase
     .from("sessions")
     .insert({
@@ -523,8 +591,7 @@ export async function createSessionDb(
       capacity: input.capacity,
       min_ntrp: input.minNtrp ?? null,
       max_ntrp: input.maxNtrp ?? null,
-      member_fee: input.memberFee,
-      guest_fee: input.guestFee,
+      ...feeFields,
       notice: input.notice ?? "",
       status: "open",
       created_by: userId ?? null,
@@ -533,9 +600,45 @@ export async function createSessionDb(
     .single();
 
   if (error || !data) {
-    throw new Error(error?.message ?? "모임 생성에 실패했습니다.");
+    const msg = error?.message ?? "모임 생성에 실패했습니다.";
+    if (msg.includes("fee_type") || msg.includes("row-level security")) {
+      throw new Error(
+        `모임 생성 오류(${msg}). 202612130007_directory_region_session_features.sql 적용 여부를 확인하세요.`
+      );
+    }
+    throw new Error(msg);
   }
   return data.id as number;
+}
+
+export async function updateSessionDb(
+  sessionId: number,
+  input: UpdateSessionInput
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const feeFields = resolveDbSessionFeeFields(input);
+  const { error } = await supabase
+    .from("sessions")
+    .update({
+      type: input.type,
+      title: input.title.trim(),
+      starts_at: input.startsAt,
+      ends_at: input.endsAt,
+      location: input.location.trim(),
+      court_info: input.courtInfo.trim(),
+      court_count: input.courtCount,
+      capacity: input.capacity,
+      min_ntrp: input.minNtrp ?? null,
+      max_ntrp: input.maxNtrp ?? null,
+      ...feeFields,
+      notice: (input.notice ?? "").trim(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", sessionId);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function updateSessionStatusDb(

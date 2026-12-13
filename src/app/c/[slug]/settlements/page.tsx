@@ -23,6 +23,7 @@ import {
   type SettlementSplitMode,
 } from "@/lib/settlement";
 import {
+  KOREA_REGIONS,
   cn,
   formatCareer,
   formatGenderLabel,
@@ -99,6 +100,7 @@ function SettlementsContent() {
   // Club settings & member profile edit state
   const [clubNameInput, setClubNameInput] = useState("");
   const [clubDescInput, setClubDescInput] = useState("");
+  const [regionInput, setRegionInput] = useState("");
   const [bankNameInput, setBankNameInput] = useState("");
   const [bankAccountInput, setBankAccountInput] = useState("");
   const [bankHolderInput, setBankHolderInput] = useState("");
@@ -123,6 +125,7 @@ function SettlementsContent() {
     if (!snapshot) return;
     setClubNameInput(snapshot.club.name);
     setClubDescInput(snapshot.club.description);
+    setRegionInput(snapshot.club.region ?? "");
     setBankNameInput(snapshot.club.bankName);
     setBankAccountInput(snapshot.club.bankAccount);
     setBankHolderInput(snapshot.club.bankHolder);
@@ -133,6 +136,7 @@ function SettlementsContent() {
     snapshot?.club.id,
     snapshot?.club.name,
     snapshot?.club.description,
+    snapshot?.club.region,
     snapshot?.club.isPublic,
     snapshot?.club.bankName,
     snapshot?.club.bankAccount,
@@ -363,6 +367,7 @@ function SettlementsContent() {
       await updateClubSettings(slug, {
         name: clubNameInput.trim(),
         description: clubDescInput.trim(),
+        region: regionInput,
         isPublic: isPublicInput,
         bankName: bankNameInput.trim(),
         bankAccount: bankAccountInput.trim(),
@@ -1232,6 +1237,23 @@ function SettlementsContent() {
                   placeholder="예: NTRP 2.5~3.5 매주 주말 모임"
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs outline-none focus:border-teal-600"
                 />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  활동 지역
+                </label>
+                <select
+                  value={regionInput}
+                  onChange={(e) => setRegionInput(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-teal-600"
+                >
+                  <option value="">지역 선택 (선택)</option>
+                  {KOREA_REGIONS.map((reg) => (
+                    <option key={reg} value={reg}>
+                      {reg}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 <div>

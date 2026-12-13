@@ -2,6 +2,7 @@ import type {
   ClubSnapshot,
   Gender,
   GuestRequest,
+  SessionFeeType,
   SessionParticipant,
   SessionStatus,
   SessionType,
@@ -19,10 +20,14 @@ export interface CreateSessionInput {
   capacity: number;
   minNtrp?: number | null;
   maxNtrp?: number | null;
+  feeType?: SessionFeeType;
   memberFee: number;
   guestFee: number;
   notice?: string;
+  createdBy?: string | null;
 }
+
+export type UpdateSessionInput = CreateSessionInput;
 
 export interface SubmitGuestRequestInput {
   sessionId: number;
@@ -56,6 +61,29 @@ function renumberWaitlist(
   });
 }
 
+function normalizeSessionFees(input: {
+  feeType?: SessionFeeType;
+  memberFee: number;
+  guestFee: number;
+}): { feeType: SessionFeeType; memberFee: number; guestFee: number } {
+  const feeType: SessionFeeType = input.feeType ?? "fixed";
+  if (feeType === "free") {
+    return { feeType: "free", memberFee: 0, guestFee: 0 };
+  }
+  if (feeType === "split_n") {
+    return {
+      feeType: "split_n",
+      memberFee: 0,
+      guestFee: Math.max(0, Math.floor(input.guestFee || 0)),
+    };
+  }
+  return {
+    feeType: "fixed",
+    memberFee: Math.max(0, Math.floor(input.memberFee || 0)),
+    guestFee: Math.max(0, Math.floor(input.guestFee || 0)),
+  };
+}
+
 export function createSessionInSnapshot(
   snapshot: ClubSnapshot,
   input: CreateSessionInput
@@ -67,6 +95,8 @@ export function createSessionInSnapshot(
   if (!Number.isFinite(input.capacity) || input.capacity < 2) {
     throw new Error("정원은 최소 2명 이상이어야 합니다.");
   }
+
+  const fees = normalizeSessionFees(input);
 
   const session: TennisSession = {
     id: nextId(snapshot.sessions),
@@ -83,10 +113,12 @@ export function createSessionInSnapshot(
     femaleLimit: null,
     minNtrp: input.minNtrp ?? null,
     maxNtrp: input.maxNtrp ?? null,
-    memberFee: Math.max(0, Math.floor(input.memberFee || 0)),
-    guestFee: Math.max(0, Math.floor(input.guestFee || 0)),
+    feeType: fees.feeType,
+    memberFee: fees.memberFee,
+    guestFee: fees.guestFee,
     notice: (input.notice ?? "").trim(),
     status: "open",
+    createdBy: input.createdBy ?? null,
   };
 
   return {
@@ -95,6 +127,51 @@ export function createSessionInSnapshot(
       sessions: [session, ...snapshot.sessions],
     },
     session,
+  };
+}
+
+export function updateSessionInSnapshot(
+  snapshot: ClubSnapshot,
+  sessionId: number,
+  input: UpdateSessionInput
+): { snapshot: ClubSnapshot; session: TennisSession } {
+  const existing = snapshot.sessions.find((s) => s.id === sessionId);
+  if (!existing) throw new Error("수정할 모임을 찾을 수 없습니다.");
+
+  const title = input.title.trim();
+  const location = input.location.trim();
+  if (!title) throw new Error("모임 제목을 입력해 주세요.");
+  if (!location) throw new Error("코트 장소를 입력해 주세요.");
+  if (!Number.isFinite(input.capacity) || input.capacity < 2) {
+    throw new Error("정원은 최소 2명 이상이어야 합니다.");
+  }
+
+  const fees = normalizeSessionFees(input);
+
+  const updated: TennisSession = {
+    ...existing,
+    type: input.type,
+    title,
+    startsAt: input.startsAt,
+    endsAt: input.endsAt,
+    location,
+    courtInfo: input.courtInfo.trim(),
+    courtCount: Math.max(1, Math.floor(input.courtCount || 1)),
+    capacity: Math.floor(input.capacity),
+    minNtrp: input.minNtrp ?? null,
+    maxNtrp: input.maxNtrp ?? null,
+    feeType: fees.feeType,
+    memberFee: fees.memberFee,
+    guestFee: fees.guestFee,
+    notice: (input.notice ?? "").trim(),
+  };
+
+  return {
+    snapshot: {
+      ...snapshot,
+      sessions: snapshot.sessions.map((s) => (s.id === sessionId ? updated : s)),
+    },
+    session: updated,
   };
 }
 

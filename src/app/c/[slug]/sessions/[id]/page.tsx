@@ -10,6 +10,7 @@ import {
   ChevronUp,
   Clock,
   MapPin,
+  Pencil,
   Sparkles,
   Trophy,
   UserMinus,
@@ -17,20 +18,23 @@ import {
   Wallet,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { CopyButton } from "@/components/ui/copy-button";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
   cn,
+  extractKstDateTimeParts,
   formatCareer,
   formatGenderLabel,
   formatKRW,
   formatNtrp,
   formatSessionDate,
+  formatSessionFeeSummary,
   formatSessionTypeLabel,
   formatTimeRange,
 } from "@/lib/utils";
-import type { Gender, SessionStatus } from "@/types/domain";
+import type { Gender, SessionFeeType, SessionStatus, SessionType } from "@/types/domain";
 
 const STATUS_BUTTONS: { value: SessionStatus; label: string }[] = [
   { value: "open", label: "모집중" },
@@ -42,6 +46,7 @@ export default function SessionDetailPage() {
   const params = useParams<{ slug: string; id: string }>();
   const slug = params.slug;
   const sessionId = Number(params.id);
+  const { user } = useAuth();
   const {
     getEffectiveRole,
     getClubMode,
@@ -49,6 +54,7 @@ export default function SessionDetailPage() {
     activeMemberId,
     setActiveMemberId,
     resolveSnapshot,
+    updateSession,
     updateSessionStatus,
     joinSession,
     cancelParticipation,
@@ -61,6 +67,26 @@ export default function SessionDetailPage() {
 
   const [showNoticeText, setShowNoticeText] = useState(false);
   const [showGuestForm, setShowGuestForm] = useState(false);
+  const [showEditForm, setShowEditForm] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Edit session form fields
+  const [editType, setEditType] = useState<SessionType>("flash");
+  const [editTitle, setEditTitle] = useState("");
+  const [editDateStr, setEditDateStr] = useState("2026-12-22");
+  const [editStartTime, setEditStartTime] = useState("19:30");
+  const [editEndTime, setEditEndTime] = useState("22:00");
+  const [editLocation, setEditLocation] = useState("");
+  const [editCourtInfo, setEditCourtInfo] = useState("");
+  const [editCourtCount, setEditCourtCount] = useState(1);
+  const [editCapacity, setEditCapacity] = useState(8);
+  const [editMinNtrp, setEditMinNtrp] = useState("");
+  const [editMaxNtrp, setEditMaxNtrp] = useState("");
+  const [editFeeType, setEditFeeType] = useState<SessionFeeType>("fixed");
+  const [editMemberFee, setEditMemberFee] = useState(0);
+  const [editGuestFee, setEditGuestFee] = useState(0);
+  const [editNotice, setEditNotice] = useState("");
+
   const [feedback, setFeedback] = useState<{
     type: "info" | "promoted" | "error";
     text: string;
@@ -121,6 +147,66 @@ export default function SessionDetailPage() {
 
   const isFull = confirmed.length >= session.capacity;
   const noticeText = formatSessionNotice(club, session, sessionParticipants);
+  const canManageSession =
+    role === "admin" ||
+    (role === "member" &&
+      session.type === "flash" &&
+      (mode === "demo" || (Boolean(user?.id) && session.createdBy === user?.id)));
+
+  function openEditForm() {
+    if (!session) return;
+    const startParts = extractKstDateTimeParts(session.startsAt);
+    const endParts = extractKstDateTimeParts(session.endsAt);
+    setEditType(session.type);
+    setEditTitle(session.title);
+    setEditDateStr(startParts.date);
+    setEditStartTime(startParts.time);
+    setEditEndTime(endParts.time);
+    setEditLocation(session.location);
+    setEditCourtInfo(session.courtInfo);
+    setEditCourtCount(session.courtCount);
+    setEditCapacity(session.capacity);
+    setEditMinNtrp(session.minNtrp != null ? String(session.minNtrp) : "");
+    setEditMaxNtrp(session.maxNtrp != null ? String(session.maxNtrp) : "");
+    setEditFeeType(session.feeType ?? "fixed");
+    setEditMemberFee(session.memberFee);
+    setEditGuestFee(session.guestFee);
+    setEditNotice(session.notice);
+    setShowEditForm((prev) => !prev);
+  }
+
+  async function handleSaveSessionEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!session) return;
+    setSavingEdit(true);
+    try {
+      await updateSession(slug, session.id, {
+        type: role === "member" ? "flash" : editType,
+        title: editTitle,
+        startsAt: `${editDateStr}T${editStartTime}:00+09:00`,
+        endsAt: `${editDateStr}T${editEndTime}:00+09:00`,
+        location: editLocation,
+        courtInfo: editCourtInfo,
+        courtCount: editCourtCount,
+        capacity: editCapacity,
+        minNtrp: editMinNtrp ? Number(editMinNtrp) : null,
+        maxNtrp: editMaxNtrp ? Number(editMaxNtrp) : null,
+        feeType: editFeeType,
+        memberFee: editFeeType === "fixed" ? editMemberFee : 0,
+        guestFee: editFeeType === "free" ? 0 : editGuestFee,
+        notice: editNotice,
+      });
+      setShowEditForm(false);
+      setFeedback({ type: "info", text: "✅ 모임 정보가 수정되었습니다." });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "모임 수정 중 오류가 발생했습니다.",
+      });
+    } finally {
+      setSavingEdit(false);
+    }
+  }
 
   async function handleJoin() {
     if (!selectedMember || !session) return;
@@ -289,8 +375,8 @@ export default function SessionDetailPage() {
             <Clock className="h-4 w-4 text-teal-700" />
             <span>
               NTRP {session.minNtrp != null ? formatNtrp(session.minNtrp) : "무관"} ~{" "}
-              {session.maxNtrp != null ? formatNtrp(session.maxNtrp) : "무관"} · 회원{" "}
-              {formatKRW(session.memberFee)} / 게스트 {formatKRW(session.guestFee)}
+              {session.maxNtrp != null ? formatNtrp(session.maxNtrp) : "무관"} ·{" "}
+              {formatSessionFeeSummary(session, " / ")}
             </span>
           </p>
         </div>
@@ -301,28 +387,275 @@ export default function SessionDetailPage() {
           </div>
         )}
 
-        {/* Admin Status Controls */}
-        {role === "admin" && (
-          <div className="mt-3 flex items-center justify-between rounded-xl bg-slate-100 p-1.5">
-            <span className="pl-2 text-[11px] font-semibold text-slate-600">모집 상태</span>
-            <div className="flex gap-1">
-              {STATUS_BUTTONS.map((btn) => (
-                <button
-                  key={btn.value}
-                  type="button"
-                  onClick={() => void updateSessionStatus(slug, session.id, btn.value)}
-                  className={cn(
-                    "rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
-                    session.status === btn.value
-                      ? "bg-white text-teal-800 shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  )}
-                >
-                  {btn.label}
-                </button>
-              ))}
+        {/* Admin / Flash Creator Status & Edit Controls */}
+        {canManageSession && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100 p-1.5">
+            <div className="flex items-center gap-1.5 pl-1">
+              <span className="text-[11px] font-semibold text-slate-600">모집 상태</span>
+              <div className="flex gap-1">
+                {STATUS_BUTTONS.map((btn) => (
+                  <button
+                    key={btn.value}
+                    type="button"
+                    onClick={() => void updateSessionStatus(slug, session.id, btn.value)}
+                    className={cn(
+                      "rounded-lg px-2 py-1 text-[11px] font-bold transition",
+                      session.status === btn.value
+                        ? "bg-white text-teal-800 shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    )}
+                  >
+                    {btn.label}
+                  </button>
+                ))}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={openEditForm}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <Pencil className="h-3 w-3 text-teal-700" />
+              <span>{showEditForm ? "수정 닫기" : "모임 수정"}</span>
+            </button>
           </div>
+        )}
+
+        {canManageSession && showEditForm && (
+          <form
+            onSubmit={handleSaveSessionEdit}
+            className="mt-3 space-y-2.5 rounded-xl border border-teal-200 bg-teal-50/30 p-3 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-slate-900">모임 정보 수정</span>
+              {role === "admin" && (
+                <select
+                  value={editType}
+                  onChange={(e) => setEditType(e.target.value as SessionType)}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold"
+                >
+                  <option value="flash">번개</option>
+                  <option value="regular">정기모임</option>
+                  <option value="friendly">친선전</option>
+                </select>
+              )}
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600">
+                모임 제목 *
+              </label>
+              <input
+                type="text"
+                required
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">날짜</label>
+                <input
+                  type="date"
+                  required
+                  value={editDateStr}
+                  onChange={(e) => setEditDateStr(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">시작</label>
+                <input
+                  type="time"
+                  required
+                  value={editStartTime}
+                  onChange={(e) => setEditStartTime(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">종료</label>
+                <input
+                  type="time"
+                  required
+                  value={editEndTime}
+                  onChange={(e) => setEditEndTime(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">
+                  코트 장소 *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editLocation}
+                  onChange={(e) => setEditLocation(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">
+                  코트 번호
+                </label>
+                <input
+                  type="text"
+                  value={editCourtInfo}
+                  onChange={(e) => setEditCourtInfo(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">코트 수</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={editCourtCount}
+                  onChange={(e) => setEditCourtCount(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">정원</label>
+                <input
+                  type="number"
+                  min={2}
+                  max={48}
+                  value={editCapacity}
+                  onChange={(e) => setEditCapacity(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">최소 NTRP</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min={1.0}
+                  max={6.0}
+                  value={editMinNtrp}
+                  onChange={(e) => setEditMinNtrp(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600">최대 NTRP</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min={1.0}
+                  max={6.0}
+                  value={editMaxNtrp}
+                  onChange={(e) => setEditMaxNtrp(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-[10px] font-semibold text-slate-600">
+                참가비 · 정산 방식
+              </label>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { value: "fixed", label: "고정 참가비" },
+                    { value: "split_n", label: "1/N 정산" },
+                    { value: "free", label: "비용 없음" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setEditFeeType(opt.value)}
+                    className={cn(
+                      "rounded-lg py-1.5 text-[11px] font-bold transition",
+                      editFeeType === opt.value
+                        ? "bg-slate-900 text-white"
+                        : "bg-white text-slate-600 ring-1 ring-slate-200"
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {editFeeType === "fixed" && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600">
+                      회원 참가비(원)
+                    </label>
+                    <input
+                      type="number"
+                      step={1000}
+                      min={0}
+                      value={editMemberFee}
+                      onChange={(e) => setEditMemberFee(Number(e.target.value))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600">
+                      게스트비(원)
+                    </label>
+                    <input
+                      type="number"
+                      step={1000}
+                      min={0}
+                      value={editGuestFee}
+                      onChange={(e) => setEditGuestFee(Number(e.target.value))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+              )}
+              {editFeeType === "split_n" && (
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600">
+                    게스트 고정비 (0원 시 게스트도 1/N)
+                  </label>
+                  <input
+                    type="number"
+                    step={1000}
+                    min={0}
+                    value={editGuestFee}
+                    onChange={(e) => setEditGuestFee(Number(e.target.value))}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              )}
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-600">안내 문구</label>
+              <textarea
+                rows={2}
+                value={editNotice}
+                onChange={(e) => setEditNotice(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowEditForm(false)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600"
+              >
+                취소
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                {savingEdit ? "저장 중..." : "수정 저장"}
+              </button>
+            </div>
+          </form>
         )}
 
         {/* Action Row */}

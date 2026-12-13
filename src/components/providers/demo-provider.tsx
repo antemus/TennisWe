@@ -29,9 +29,11 @@ import {
   joinSessionInSnapshot,
   reviewGuestRequestInSnapshot,
   submitGuestRequestInSnapshot,
+  updateSessionInSnapshot,
   updateSessionStatusInSnapshot,
   type CreateSessionInput,
   type SubmitGuestRequestInput,
+  type UpdateSessionInput,
 } from "@/lib/session-engine";
 import {
   applyDepositMatchesInSnapshot,
@@ -68,6 +70,7 @@ import {
   transferClubOwnerDb,
   updateClubSettingsDb,
   updateMemberProfileDb,
+  updateSessionDb,
   updateSessionStatusDb,
   upsertSettlementDb,
 } from "@/lib/supabase/club-repository";
@@ -93,6 +96,7 @@ const ACTIVE_MEMBER_STORAGE_KEY = "tenniswe_active_member_v1";
 export interface CreateClubInput {
   name: string;
   description: string;
+  region?: string;
   isPublic?: boolean;
   ownerNickname?: string;
   nicknameRule?: string;
@@ -124,6 +128,7 @@ export interface UpdateMemberProfileInput {
 export interface UpdateClubSettingsInput {
   name: string;
   description: string;
+  region?: string;
   isPublic?: boolean;
   bankName: string;
   bankAccount: string;
@@ -174,6 +179,11 @@ interface DemoContextValue {
   ) => Promise<void>;
   resolveSnapshot: (slug: string) => ClubSnapshot | null;
   createSession: (slug: string, input: CreateSessionInput) => Promise<TennisSession>;
+  updateSession: (
+    slug: string,
+    sessionId: number,
+    input: UpdateSessionInput
+  ) => Promise<TennisSession>;
   updateSessionStatus: (
     slug: string,
     sessionId: number,
@@ -473,6 +483,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         name: input.name.trim(),
         description:
           input.description.trim() || "오픈채팅방에서 함께 치는 즐거운 테니스 클럽",
+        region: input.region?.trim() || "",
         inviteCode: slug.toUpperCase().slice(0, 8),
         isPublic: input.isPublic ?? true,
         bankName: input.bankName?.trim() || "카카오뱅크",
@@ -555,6 +566,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         ...current.club,
         name: cleanName,
         description: input.description.trim(),
+        region: input.region?.trim() ?? current.club.region ?? "",
         isPublic: input.isPublic ?? current.club.isPublic,
         bankName: input.bankName.trim(),
         bankAccount: input.bankAccount.trim(),
@@ -774,22 +786,84 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const createSession = useCallback(
     async (slug: string, input: CreateSessionInput): Promise<TennisSession> => {
       const current = requireSnapshot(slug);
+      const effectiveRole = getEffectiveRole(slug);
+      if (effectiveRole === "guest") {
+        throw new Error("정회원 이상만 모임을 개설할 수 있습니다.");
+      }
+      const normalizedInput: CreateSessionInput = {
+        ...input,
+        type: effectiveRole === "member" ? "flash" : input.type,
+        createdBy: user?.id ?? null,
+      };
       if (getClubMode(slug) === "live") {
-        const newId = await createSessionDb(current.club.id, input, user?.id);
+        const newId = await createSessionDb(current.club.id, normalizedInput, user?.id);
         await refreshClub(slug);
         const refreshed = await fetchClubSnapshotLive(slug, user?.id ?? null);
         const found = refreshed?.snapshot.sessions.find((s) => s.id === newId);
         if (found) return found;
         return {
-          ...createSessionInSnapshot(current, input).session,
+          ...createSessionInSnapshot(current, normalizedInput).session,
           id: newId,
         };
       }
-      const { snapshot: updated, session } = createSessionInSnapshot(current, input);
+      const { snapshot: updated, session } = createSessionInSnapshot(
+        current,
+        normalizedInput
+      );
       persistSnapshots({ ...snapshots, [slug]: updated });
       return session;
     },
-    [requireSnapshot, getClubMode, user?.id, refreshClub, snapshots, persistSnapshots]
+    [
+      requireSnapshot,
+      getEffectiveRole,
+      getClubMode,
+      user?.id,
+      refreshClub,
+      snapshots,
+      persistSnapshots,
+    ]
+  );
+
+  const updateSession = useCallback(
+    async (
+      slug: string,
+      sessionId: number,
+      input: UpdateSessionInput
+    ): Promise<TennisSession> => {
+      const current = requireSnapshot(slug);
+      const effectiveRole = getEffectiveRole(slug);
+      if (effectiveRole === "guest") {
+        throw new Error("모임을 수정할 권한이 없습니다.");
+      }
+      const normalizedInput: UpdateSessionInput = {
+        ...input,
+        type: effectiveRole === "member" ? "flash" : input.type,
+      };
+      if (getClubMode(slug) === "live") {
+        await updateSessionDb(sessionId, normalizedInput);
+        await refreshClub(slug);
+        const refreshed = await fetchClubSnapshotLive(slug, user?.id ?? null);
+        const found = refreshed?.snapshot.sessions.find((s) => s.id === sessionId);
+        if (found) return found;
+        return updateSessionInSnapshot(current, sessionId, normalizedInput).session;
+      }
+      const { snapshot: updated, session } = updateSessionInSnapshot(
+        current,
+        sessionId,
+        normalizedInput
+      );
+      persistSnapshots({ ...snapshots, [slug]: updated });
+      return session;
+    },
+    [
+      requireSnapshot,
+      getEffectiveRole,
+      getClubMode,
+      refreshClub,
+      user?.id,
+      snapshots,
+      persistSnapshots,
+    ]
   );
 
   const updateSessionStatus = useCallback(
@@ -1150,6 +1224,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       setMemberStatus,
       resolveSnapshot,
       createSession,
+      updateSession,
       updateSessionStatus,
       joinSession,
       cancelParticipation,
@@ -1191,6 +1266,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       setMemberStatus,
       resolveSnapshot,
       createSession,
+      updateSession,
       updateSessionStatus,
       joinSession,
       cancelParticipation,
