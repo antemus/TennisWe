@@ -319,9 +319,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             </div>
             <p className="mt-1 leading-relaxed text-rose-800">{authError}</p>
             <p className="mt-1 text-[11px] text-rose-700">
-              • KOE205(이메일 동의) 오류 시: 카카오 디벨로퍼스에서{" "}
-              <strong>개인 개발자 비즈 앱 전환</strong> 후 이메일 동의항목을 활성화하세요.
-              <br />• KOE006(Redirect URI) 오류 시: Supabase Callback URL 등록을 확인하세요.
+              로그인 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.
             </p>
           </div>
         )}
@@ -339,7 +337,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                 </span>
               </div>
               <p className="text-xs leading-relaxed text-slate-600">
-                실서비스 DB에 저장해 오픈채팅방 멤버들과 초대 링크로 공유하려면 먼저{" "}
+                클럽을 만들고 멤버들과 초대 링크로 공유하려면 먼저{" "}
                 <strong>카카오 로그인</strong>이 필요합니다. 로그인 후 방장 권한으로 바로 클럽을
                 만들 수 있습니다.
               </p>
@@ -360,15 +358,17 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                       : customClubs.length}
                     /{MAX_OWNED_CLUBS_PER_USER}개
                   </span>
-                  <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
-                    {supabaseConfigured ? "Supabase 실DB 저장" : "브라우저 로컬 저장"}
-                  </span>
+                  {!supabaseConfigured && (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                      로컬 체험
+                    </span>
+                  )}
                 </div>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
                 {supabaseConfigured
-                  ? "카카오 로그인 계정으로 Supabase 실DB에 클럽을 생성하고 방장으로 입장합니다. (기능 테스트는 강남 랠리방 DEMO를 먼저 이용해 보세요)"
-                  : "로컬 데모 환경에서 브라우저 저장소로 새 클럽을 생성합니다."}
+                  ? "카카오 로그인 계정으로 새 클럽을 생성하고 방장으로 입장합니다. (기능 테스트는 강남 랠리방 DEMO를 먼저 이용해 보세요)"
+                  : "체험 환경에서 브라우저 저장소로 새 클럽을 생성합니다."}
               </p>
               {(supabaseConfigured
                 ? countOwnedClubs(liveClubs)

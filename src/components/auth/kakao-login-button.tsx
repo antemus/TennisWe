@@ -62,7 +62,7 @@ export function KakaoLoginButton({
       setRole("member");
     }
     setStatusMessage(
-      "현재 로컬 데모 모드입니다(.env.local에 Supabase 키 연결 시 실 카카오 OAuth 활성화)."
+      "현재 체험 모드입니다. 실제 카카오 로그인은 서비스 환경에서 이용할 수 있습니다."
     );
   }
 

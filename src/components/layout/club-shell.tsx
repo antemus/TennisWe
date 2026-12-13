@@ -319,15 +319,11 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 <span className="text-[11px] font-semibold tracking-tight text-teal-700">
                   {siteConfig.name}
                 </span>
-                {mode === "live" ? (
-                  <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
-                    LIVE DB
-                  </span>
-                ) : !isClubMissing ? (
+                {mode === "demo" && !isClubMissing && (
                   <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
                     DEMO
                   </span>
-                ) : null}
+                )}
               </div>
               <h1 className="truncate text-base font-bold tracking-tight text-slate-900">
                 {clubName}
