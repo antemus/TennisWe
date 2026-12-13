@@ -26,12 +26,14 @@ import type {
   ClubRole,
   ClubSnapshot,
   Gender,
+  GuestRecruitSessionItem,
   GuestRequest,
   Hand,
   Match,
   MatchEloImpact,
   SessionFeeType,
   SessionStatus,
+  SessionType,
   Settlement,
   SettlementItem,
 } from "@/types/domain";
@@ -592,6 +594,9 @@ export async function createSessionDb(
       min_ntrp: input.minNtrp ?? null,
       max_ntrp: input.maxNtrp ?? null,
       ...feeFields,
+      guest_recruit: Boolean(input.guestRecruit),
+      guest_slots: input.guestSlots ?? null,
+      settlement_config: input.settlementConfig ?? {},
       notice: input.notice ?? "",
       status: "open",
       created_by: userId ?? null,
@@ -601,6 +606,15 @@ export async function createSessionDb(
 
   if (error || !data) {
     const msg = error?.message ?? "모임 생성에 실패했습니다.";
+    if (
+      msg.includes("guest_recruit") ||
+      msg.includes("settlement_config") ||
+      msg.includes("guest_slots")
+    ) {
+      throw new Error(
+        `모임 생성 스키마 오류(${msg}). Supabase SQL Editor에서 202612130008_guest_recruit_and_settlement_config.sql을 실행해 주세요.`
+      );
+    }
     if (msg.includes("fee_type") || msg.includes("row-level security")) {
       throw new Error(
         `모임 생성 오류(${msg}). 202612130007_directory_region_session_features.sql 적용 여부를 확인하세요.`
@@ -631,6 +645,9 @@ export async function updateSessionDb(
       min_ntrp: input.minNtrp ?? null,
       max_ntrp: input.maxNtrp ?? null,
       ...feeFields,
+      guest_recruit: Boolean(input.guestRecruit),
+      guest_slots: input.guestSlots ?? null,
+      settlement_config: input.settlementConfig ?? {},
       notice: (input.notice ?? "").trim(),
       updated_at: new Date().toISOString(),
     })
@@ -639,6 +656,88 @@ export async function updateSessionDb(
   if (error) {
     throw new Error(error.message);
   }
+}
+
+interface RawGuestRecruitRow {
+  id: number;
+  club_id: number;
+  club_slug: string;
+  club_name: string;
+  club_region: string | null;
+  club_is_public: boolean;
+  type: SessionType;
+  title: string;
+  starts_at: string;
+  ends_at: string;
+  location: string;
+  court_info: string | null;
+  court_count: number;
+  capacity: number;
+  guest_slots: number | null;
+  min_ntrp: number | string | null;
+  max_ntrp: number | string | null;
+  fee_type: SessionFeeType | null;
+  member_fee: number;
+  guest_fee: number;
+  notice: string | null;
+  confirmed_count: number;
+}
+
+function mapGuestRecruitRow(row: RawGuestRecruitRow): GuestRecruitSessionItem {
+  return {
+    id: row.id,
+    clubId: row.club_id,
+    clubSlug: row.club_slug,
+    clubName: row.club_name,
+    clubRegion: row.club_region ?? "",
+    clubIsPublic: Boolean(row.club_is_public),
+    type: row.type,
+    title: row.title,
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    location: row.location,
+    courtInfo: row.court_info ?? "",
+    courtCount: row.court_count,
+    capacity: row.capacity,
+    guestSlots: row.guest_slots ?? null,
+    minNtrp: row.min_ntrp != null ? Number(row.min_ntrp) : null,
+    maxNtrp: row.max_ntrp != null ? Number(row.max_ntrp) : null,
+    feeType: row.fee_type ?? "fixed",
+    memberFee: row.member_fee,
+    guestFee: row.guest_fee,
+    notice: row.notice ?? "",
+    confirmedCount: row.confirmed_count ?? 0,
+  };
+}
+
+export async function fetchGuestRecruitSessionsLive(): Promise<
+  GuestRecruitSessionItem[]
+> {
+  if (!isSupabaseConfigured()) return [];
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return [];
+
+  const { data, error } = await supabase.rpc("list_guest_recruit_sessions");
+  if (error || !Array.isArray(data)) return [];
+  return (data as RawGuestRecruitRow[]).map(mapGuestRecruitRow);
+}
+
+export async function fetchPublicGuestSessionLive(
+  slug: string,
+  sessionId: number
+): Promise<GuestRecruitSessionItem | null> {
+  if (!isSupabaseConfigured()) return null;
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return null;
+
+  const { data, error } = await supabase.rpc("get_public_guest_session", {
+    p_slug: slug.trim(),
+    p_session_id: sessionId,
+  });
+  if (error || !data) return null;
+  const raw = data as Partial<RawGuestRecruitRow>;
+  if (!raw.id || !raw.club_id) return null;
+  return mapGuestRecruitRow(raw as RawGuestRecruitRow);
 }
 
 export async function updateSessionStatusDb(

@@ -9,6 +9,7 @@ import {
   Clock,
   Home,
   Lock,
+  MapPin,
   Pencil,
   RefreshCw,
   RotateCcw,
@@ -21,9 +22,23 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
+import { GuestApplyForm } from "@/components/session/guest-apply-form";
 import { siteConfig } from "@/config/site";
-import { cn, formatNtrp } from "@/lib/utils";
-import type { DemoRole, Gender, Hand } from "@/types/domain";
+import { fetchPublicGuestSessionLive } from "@/lib/supabase/club-repository";
+import {
+  cn,
+  formatNtrp,
+  formatSessionDate,
+  formatSessionFeeSummary,
+  formatSessionTypeLabel,
+  formatTimeRange,
+} from "@/lib/utils";
+import type {
+  DemoRole,
+  Gender,
+  GuestRecruitSessionItem,
+  Hand,
+} from "@/types/domain";
 
 interface ClubShellProps {
   slug: string;
@@ -87,6 +102,41 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     mode === "live"
       ? Boolean(!snapshot && gateInfo && !gateInfo.isPublic && gateInfo.myStatus !== "active")
       : Boolean(snapshot && !snapshot.club.isPublic && role === "guest");
+
+  // When a private club exposes a specific session for guest recruitment, allow viewing/applying via direct session URL
+  const [publicGuestSession, setPublicGuestSession] =
+    useState<GuestRecruitSessionItem | null>(null);
+  const [loadingPublicGuestSession, setLoadingPublicGuestSession] = useState(false);
+
+  useEffect(() => {
+    const match = pathname.match(/^\/c\/[^/]+\/sessions\/(\d+)$/);
+    if (!isPrivateBlocked || mode !== "live" || !match) {
+      setPublicGuestSession(null);
+      return;
+    }
+    const targetSessionId = Number(match[1]);
+    let cancelled = false;
+    setLoadingPublicGuestSession(true);
+    void fetchPublicGuestSessionLive(slug, targetSessionId)
+      .then((item) => {
+        if (!cancelled) {
+          setPublicGuestSession(item);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPublicGuestSession(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingPublicGuestSession(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isPrivateBlocked, mode, pathname, slug]);
 
   useEffect(() => {
     const codeParam = new URLSearchParams(window.location.search).get("code");
@@ -278,7 +328,9 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                   <Lock className="h-3 w-3 text-slate-500" />
                   {gateInfo?.myStatus === "pending"
                     ? "비공개 클럽 · 가입 승인 대기 중"
-                    : "비공개 클럽 · 회원 전용"}
+                    : publicGuestSession
+                      ? "비공개 클럽 · 외부 게스트 모집중"
+                      : "비공개 클럽 · 회원 전용"}
                 </span>
               ) : myMember ? (
                 myMember.status === "pending" ? (
@@ -582,18 +634,96 @@ export function ClubShell({ slug, children }: ClubShellProps) {
             클럽 데이터를 불러오는 중...
           </div>
         ) : isPrivateBlocked ? (
-          <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
-                <Lock className="h-4 w-4" />
+          <div className="space-y-3">
+            {loadingPublicGuestSession && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4 text-center text-xs text-amber-800">
+                게스트 모집 모임 정보를 확인하는 중...
               </div>
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">비공개 클럽입니다</h2>
-                <p className="text-[11px] font-normal text-slate-500">
-                  회원 외에는 클럽 내용을 열람하거나 입장할 수 없습니다.
-                </p>
+            )}
+
+            {publicGuestSession && (
+              <section className="space-y-3 rounded-2xl border border-amber-200 bg-white p-4 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                      <UserPlus className="h-3 w-3" />
+                      외부 게스트 모집중
+                    </span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      {publicGuestSession.clubRegion}
+                    </span>
+                    <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                      {formatSessionTypeLabel(publicGuestSession.type)}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-600">
+                    확정 {publicGuestSession.confirmedCount}/{publicGuestSession.capacity}명
+                    {publicGuestSession.guestSlots
+                      ? ` · 게스트 ${publicGuestSession.guestSlots}명`
+                      : ""}
+                  </span>
+                </div>
+
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    {publicGuestSession.title}
+                  </h2>
+                  <div className="mt-1 space-y-0.5 text-xs text-slate-600">
+                    <p className="flex items-center gap-1.5">
+                      <CalendarDays className="h-3.5 w-3.5 text-teal-700" />
+                      {formatSessionDate(publicGuestSession.startsAt)} ·{" "}
+                      {formatTimeRange(
+                        publicGuestSession.startsAt,
+                        publicGuestSession.endsAt
+                      )}
+                    </p>
+                    <p className="flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 text-teal-700" />
+                      {publicGuestSession.location}
+                    </p>
+                  </div>
+                  <p className="mt-1.5 inline-block rounded-lg bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700">
+                    {formatSessionFeeSummary({
+                      feeType: publicGuestSession.feeType,
+                      memberFee: publicGuestSession.memberFee,
+                      guestFee: publicGuestSession.guestFee,
+                    })}
+                  </p>
+                  {publicGuestSession.notice && (
+                    <p className="mt-2 whitespace-pre-line rounded-xl bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-600">
+                      {publicGuestSession.notice}
+                    </p>
+                  )}
+                </div>
+
+                <GuestApplyForm
+                  clubId={publicGuestSession.clubId}
+                  sessionId={publicGuestSession.id}
+                  feeType={publicGuestSession.feeType}
+                  guestFee={publicGuestSession.guestFee}
+                  onSuccess={() => {
+                    void fetchPublicGuestSessionLive(slug, publicGuestSession.id)
+                      .then((updated) => {
+                        if (updated) setPublicGuestSession(updated);
+                      })
+                      .catch(() => {});
+                  }}
+                />
+              </section>
+            )}
+
+            <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                  <Lock className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">비공개 클럽입니다</h2>
+                  <p className="text-[11px] font-normal text-slate-500">
+                    회원 외에는 클럽 내용을 열람하거나 입장할 수 없습니다.
+                  </p>
+                </div>
               </div>
-            </div>
 
             {mode === "demo" ? (
               <p className="rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
@@ -687,7 +817,8 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 </button>
               </form>
             )}
-          </section>
+            </section>
+          </div>
         ) : (
           children
         )}

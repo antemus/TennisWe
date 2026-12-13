@@ -16,6 +16,7 @@ import type {
   ScoringRules,
   SessionFeeType,
   SessionParticipant,
+  SessionSettlementConfig,
   SessionStatus,
   SessionType,
   Settlement,
@@ -76,6 +77,9 @@ export interface DbSessionRow {
   notice: string | null;
   status: SessionStatus;
   created_by?: string | null;
+  guest_recruit?: boolean | null;
+  guest_slots?: number | null;
+  settlement_config?: SessionSettlementConfig | null;
 }
 
 export interface DbSessionParticipantRow {
@@ -227,6 +231,9 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
     notice: row.notice ?? "",
     status: row.status,
     createdBy: row.created_by ?? null,
+    guestRecruit: Boolean(row.guest_recruit),
+    guestSlots: row.guest_slots ?? null,
+    settlementConfig: row.settlement_config ?? null,
   }));
 
   const matches: Match[] = bundle.matches.map((row) => {

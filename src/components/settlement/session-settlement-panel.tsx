@@ -44,11 +44,11 @@ export function SessionSettlementPanel({
   const [showCalculator, setShowCalculator] = useState(false);
   const [courtFee, setCourtFee] = useState(64000);
   const [ballFee, setBallFee] = useState(16000);
-  const [lightFee, setLightFee] = useState(12000);
+  const [lightFee, setLightFee] = useState(0);
   const [extraFee, setExtraFee] = useState(0);
-  const [splitMode, setSplitMode] = useState<SettlementSplitMode>("guest_fixed");
+  const [splitMode, setSplitMode] = useState<SettlementSplitMode>("equal");
   const [roundingUnit, setRoundingUnit] = useState<100 | 1000>(100);
-  const [guestFixedFee, setGuestFixedFee] = useState(15000);
+  const [guestFixedFee, setGuestFixedFee] = useState(0);
   const [bankInfoInput, setBankInfoInput] = useState("");
   const [weights, setWeights] = useState<Record<number, number>>({});
 
@@ -109,7 +109,7 @@ export function SessionSettlementPanel({
       setBallFee(findAmt("볼"));
       setLightFee(findAmt("조명"));
       setExtraFee(findAmt("기타"));
-      setSplitMode(activeSettlement.mode ?? "guest_fixed");
+      setSplitMode(activeSettlement.mode ?? (session.guestFee > 0 ? "guest_fixed" : "equal"));
       setRoundingUnit(activeSettlement.roundingUnit === 1000 ? 1000 : 100);
       setBankInfoInput(activeSettlement.bankInfo || defaultBank);
       const nextWeights: Record<number, number> = {};
@@ -118,16 +118,17 @@ export function SessionSettlementPanel({
       });
       setWeights(nextWeights);
     } else {
-      setCourtFee(session.courtCount * 32000);
-      setBallFee(session.courtCount * 8000);
-      setLightFee(0);
-      setExtraFee(0);
-      setSplitMode("guest_fixed");
-      setRoundingUnit(100);
-      setBankInfoInput(defaultBank);
+      const cfg = session.settlementConfig;
+      setCourtFee(cfg?.courtFee ?? session.courtCount * 32000);
+      setBallFee(cfg?.ballFee ?? session.courtCount * 8000);
+      setLightFee(cfg?.lightFee ?? 0);
+      setExtraFee(cfg?.extraFee ?? 0);
+      setSplitMode(session.guestFee > 0 ? "guest_fixed" : "equal");
+      setRoundingUnit(cfg?.roundingUnit === 1000 ? 1000 : 100);
+      setBankInfoInput(cfg?.bankInfo || defaultBank);
       setWeights({});
     }
-    setGuestFixedFee(session.guestFee || 15000);
+    setGuestFixedFee(session.guestFee ?? 0);
     setShowCalculator((prev) => !prev);
   }
 

@@ -1,0 +1,185 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { submitGuestRequestDb } from "@/lib/supabase/club-repository";
+import { formatKRW } from "@/lib/utils";
+import type { Gender, SessionFeeType } from "@/types/domain";
+
+interface GuestApplyFormProps {
+  clubId: number;
+  sessionId: number;
+  feeType?: SessionFeeType;
+  guestFee: number;
+  onSuccess?: (applicantName: string) => void;
+  onCancel?: () => void;
+}
+
+export function GuestApplyForm({
+  clubId,
+  sessionId,
+  feeType,
+  guestFee,
+  onSuccess,
+  onCancel,
+}: GuestApplyFormProps) {
+  const [name, setName] = useState("");
+  const [gender, setGender] = useState<Gender>("M");
+  const [ntrp, setNtrp] = useState("3.0");
+  const [careerMonths, setCareerMonths] = useState("24");
+  const [phoneLast4, setPhoneLast4] = useState("");
+  const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [submittedName, setSubmittedName] = useState<string | null>(null);
+
+  const submitLabel =
+    feeType === "free"
+      ? "게스트 신청 제출 (무료)"
+      : feeType === "split_n" && guestFee === 0
+        ? "게스트 신청 제출 (1/N 정산)"
+        : guestFee === 0
+          ? "게스트 신청 제출"
+          : `게스트 신청 제출 (${formatKRW(guestFee)})`;
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setErrorMessage("이름을 입력해 주세요.");
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMessage(null);
+    try {
+      await submitGuestRequestDb(clubId, {
+        sessionId,
+        name: trimmedName,
+        gender,
+        ntrp: Number(ntrp) || 3.0,
+        careerMonths: Number(careerMonths) || 0,
+        phoneLast4: phoneLast4.trim(),
+        note: note.trim(),
+      });
+      setSubmittedName(trimmedName);
+      onSuccess?.(trimmedName);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "게스트 신청에 실패했습니다."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (submittedName) {
+    return (
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+        <p className="font-bold">
+          {submittedName} 님의 게스트 신청이 접수되었습니다.
+        </p>
+        <p className="mt-1 text-[11px] text-emerald-800">
+          운영진 승인 후 확정 명단에 반영됩니다.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3"
+    >
+      <div className="grid grid-cols-2 gap-2">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="이름 (필수)"
+          required
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400"
+        />
+        <select
+          value={gender}
+          onChange={(e) => setGender(e.target.value as Gender)}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900"
+        >
+          <option value="M">남성</option>
+          <option value="F">여성</option>
+        </select>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        <div>
+          <label className="text-[10px] font-semibold text-slate-500">
+            NTRP
+          </label>
+          <input
+            type="number"
+            step="0.5"
+            min="1.0"
+            max="7.0"
+            value={ntrp}
+            onChange={(e) => setNtrp(e.target.value)}
+            className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900"
+          />
+        </div>
+        <div>
+          <label className="text-[10px] font-semibold text-slate-500">
+            구력(개월)
+          </label>
+          <input
+            type="number"
+            min="0"
+            value={careerMonths}
+            onChange={(e) => setCareerMonths(e.target.value)}
+            className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900"
+          />
+        </div>
+        <div>
+          <label className="text-[10px] font-semibold text-slate-500">
+            연락처 뒤4자리
+          </label>
+          <input
+            value={phoneLast4}
+            onChange={(e) => setPhoneLast4(e.target.value)}
+            maxLength={4}
+            placeholder="4821"
+            className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900"
+          />
+        </div>
+      </div>
+
+      <input
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder="한 줄 메모 (예: 랠리 위주 선호, 지인 소개)"
+        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400"
+      />
+
+      {errorMessage && (
+        <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700">
+          {errorMessage}
+        </p>
+      )}
+
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={submitting}
+          className="flex-1 rounded-xl bg-amber-600 py-2 text-xs font-bold text-white transition hover:bg-amber-700 disabled:opacity-50"
+        >
+          {submitting ? "제출 중..." : submitLabel}
+        </button>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+          >
+            닫기
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}

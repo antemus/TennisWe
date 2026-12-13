@@ -76,10 +76,21 @@ describe("session-engine", () => {
       feeType: "split_n",
       memberFee: 9999,
       guestFee: 15000,
+      guestRecruit: true,
+      guestSlots: 2,
+      settlementConfig: {
+        courtFee: 40000,
+        ballFee: 10000,
+        roundingUnit: 100,
+        bankInfo: "카카오뱅크 3333-01",
+      },
     });
     expect(splitSession.feeType).toBe("split_n");
     expect(splitSession.memberFee).toBe(0);
     expect(splitSession.guestFee).toBe(15000);
+    expect(splitSession.guestRecruit).toBe(true);
+    expect(splitSession.guestSlots).toBe(2);
+    expect(splitSession.settlementConfig?.courtFee).toBe(40000);
   });
 
   it("confirms join when capacity remains and prevents joining closed sessions or duplicating", () => {

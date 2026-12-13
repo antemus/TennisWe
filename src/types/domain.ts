@@ -75,6 +75,43 @@ export interface TennisSession {
   notice: string;
   status: SessionStatus;
   createdBy?: string | null;
+  guestRecruit?: boolean;
+  guestSlots?: number | null;
+  settlementConfig?: SessionSettlementConfig | null;
+}
+
+export interface SessionSettlementConfig {
+  courtFee?: number;
+  ballFee?: number;
+  lightFee?: number;
+  extraFee?: number;
+  roundingUnit?: 100 | 1000;
+  bankInfo?: string;
+}
+
+export interface GuestRecruitSessionItem {
+  id: number;
+  clubId: number;
+  clubSlug: string;
+  clubName: string;
+  clubRegion: string;
+  clubIsPublic: boolean;
+  type: SessionType;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  location: string;
+  courtInfo: string;
+  courtCount: number;
+  capacity: number;
+  guestSlots: number | null;
+  minNtrp: number | null;
+  maxNtrp: number | null;
+  feeType: SessionFeeType;
+  memberFee: number;
+  guestFee: number;
+  notice: string;
+  confirmedCount: number;
 }
 
 export interface SessionParticipant {

@@ -4,6 +4,7 @@ import type {
   GuestRequest,
   SessionFeeType,
   SessionParticipant,
+  SessionSettlementConfig,
   SessionStatus,
   SessionType,
   TennisSession,
@@ -25,6 +26,9 @@ export interface CreateSessionInput {
   guestFee: number;
   notice?: string;
   createdBy?: string | null;
+  guestRecruit?: boolean;
+  guestSlots?: number | null;
+  settlementConfig?: SessionSettlementConfig | null;
 }
 
 export type UpdateSessionInput = CreateSessionInput;
@@ -119,6 +123,9 @@ export function createSessionInSnapshot(
     notice: (input.notice ?? "").trim(),
     status: "open",
     createdBy: input.createdBy ?? null,
+    guestRecruit: Boolean(input.guestRecruit),
+    guestSlots: input.guestSlots ?? null,
+    settlementConfig: input.settlementConfig ?? null,
   };
 
   return {
@@ -164,6 +171,9 @@ export function updateSessionInSnapshot(
     memberFee: fees.memberFee,
     guestFee: fees.guestFee,
     notice: (input.notice ?? "").trim(),
+    guestRecruit: Boolean(input.guestRecruit),
+    guestSlots: input.guestSlots ?? null,
+    settlementConfig: input.settlementConfig ?? null,
   };
 
   return {

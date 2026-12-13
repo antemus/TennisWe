@@ -6,12 +6,15 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarCheck2,
+  CalendarDays,
   Lock,
+  MapPin,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
   Trophy,
+  UserPlus,
   Users,
   Wallet,
 } from "lucide-react";
@@ -19,10 +22,20 @@ import { useEffect, useState, type FormEvent } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
+import { GuestApplyForm } from "@/components/session/guest-apply-form";
 import { siteConfig } from "@/config/site";
-import { fetchClubGateInfoLive } from "@/lib/supabase/club-repository";
-import { KOREA_REGIONS } from "@/lib/utils";
-import type { Club } from "@/types/domain";
+import {
+  fetchClubGateInfoLive,
+  fetchGuestRecruitSessionsLive,
+} from "@/lib/supabase/club-repository";
+import {
+  formatSessionDate,
+  formatSessionFeeSummary,
+  formatSessionTypeLabel,
+  formatTimeRange,
+  KOREA_REGIONS,
+} from "@/lib/utils";
+import type { Club, GuestRecruitSessionItem } from "@/types/domain";
 
 interface HomeHubClientProps {
   supabaseConfigured: boolean;
@@ -75,6 +88,25 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [regionFilter, setRegionFilter] = useState<string>("all");
   const [visibilityFilter, setVisibilityFilter] = useState<"all" | "public">("all");
 
+  // Guest recruitment feed
+  const [guestSessions, setGuestSessions] = useState<GuestRecruitSessionItem[]>([]);
+  const [loadingGuestSessions, setLoadingGuestSessions] = useState(false);
+  const [activeGuestSessionId, setActiveGuestSessionId] = useState<number | null>(null);
+  const [guestAppliedIds, setGuestAppliedIds] = useState<Record<number, string>>({});
+
+  async function loadGuestSessions() {
+    if (!supabaseConfigured) return;
+    setLoadingGuestSessions(true);
+    try {
+      const items = await fetchGuestRecruitSessionsLive();
+      setGuestSessions(items);
+    } catch {
+      // Keep directory usable if DB migration is not yet applied
+    } finally {
+      setLoadingGuestSessions(false);
+    }
+  }
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const err = params.get("auth_error");
@@ -85,6 +117,11 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
       setShowCreate(true);
     }
   }, []);
+
+  useEffect(() => {
+    void loadGuestSessions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supabaseConfigured]);
 
   async function handleCreateSubmit(e: FormEvent) {
     e.preventDefault();
@@ -410,6 +447,161 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             </section>
           )}
 
+        {/* Guest Recruiting Sessions Feed */}
+        {supabaseConfigured && guestSessions.length > 0 && (() => {
+          const filteredGuestSessions = guestSessions.filter((item) => {
+            if (regionFilter !== "all" && item.clubRegion !== regionFilter) {
+              return false;
+            }
+            const q = searchQuery.trim().toLowerCase();
+            if (q) {
+              const hay = `${item.clubName} ${item.clubRegion} ${item.title} ${item.location}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          });
+
+          return (
+            <section className="rounded-2xl border border-amber-200 bg-white p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-amber-900">
+                  <UserPlus className="h-3.5 w-3.5 text-amber-600" />
+                  게스트 모집 모임 ({filteredGuestSessions.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => void loadGuestSessions()}
+                  disabled={loadingGuestSessions}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${loadingGuestSessions ? "animate-spin" : ""}`}
+                  />
+                  새로고침
+                </button>
+              </div>
+
+              {filteredGuestSessions.length === 0 ? (
+                <p className="mt-2.5 rounded-xl bg-slate-50 px-3 py-3 text-center text-xs text-slate-500">
+                  선택한 지역/검색 조건에 맞는 게스트 모집 모임이 없습니다.
+                </p>
+              ) : (
+                <div className="mt-2.5 space-y-2.5">
+                  {filteredGuestSessions.map((item) => {
+                    const isOpen = activeGuestSessionId === item.id;
+                    const appliedName = guestAppliedIds[item.id];
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-xl border border-amber-100 bg-amber-50/35 p-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold text-teal-800 ring-1 ring-teal-200">
+                                {item.clubName}
+                              </span>
+                              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                {item.clubRegion}
+                              </span>
+                              {!item.clubIsPublic && (
+                                <span className="inline-flex items-center gap-0.5 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                  <Lock className="h-2.5 w-2.5" />
+                                  비공개 클럽
+                                </span>
+                              )}
+                              <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                {formatSessionTypeLabel(item.type)}
+                              </span>
+                            </div>
+                            <h3 className="mt-1.5 truncate text-sm font-bold text-slate-900">
+                              {item.title}
+                            </h3>
+                            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-600">
+                              <span className="inline-flex items-center gap-1">
+                                <CalendarDays className="h-3 w-3 text-slate-400" />
+                                {formatSessionDate(item.startsAt)} ·{" "}
+                                {formatTimeRange(item.startsAt, item.endsAt)}
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin className="h-3 w-3 text-slate-400" />
+                                {item.location}
+                              </span>
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                              <span className="rounded-md bg-white px-1.5 py-0.5 text-slate-700 ring-1 ring-slate-200">
+                                {formatSessionFeeSummary({
+                                  feeType: item.feeType,
+                                  memberFee: item.memberFee,
+                                  guestFee: item.guestFee,
+                                })}
+                              </span>
+                              <span className="rounded-md bg-white px-1.5 py-0.5 text-slate-600 ring-1 ring-slate-200">
+                                확정 {item.confirmedCount}/{item.capacity}명
+                              </span>
+                              {item.guestSlots && (
+                                <span className="rounded-md bg-amber-100/80 px-1.5 py-0.5 text-amber-900">
+                                  게스트 {item.guestSlots}명 모집
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-2.5 flex items-center gap-2">
+                          {appliedName ? (
+                            <span className="flex-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-center text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200">
+                              {appliedName}님 신청 완료 (운영진 확인 대기)
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActiveGuestSessionId((prev) =>
+                                  prev === item.id ? null : item.id
+                                )
+                              }
+                              className="flex-1 rounded-xl bg-amber-600 py-1.5 text-xs font-bold text-white transition hover:bg-amber-700"
+                            >
+                              {isOpen ? "신청서 닫기" : "게스트 신청하기"}
+                            </button>
+                          )}
+                          <Link
+                            href={`/c/${item.clubSlug}/sessions/${item.id}`}
+                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                          >
+                            상세
+                            <ArrowRight className="h-3 w-3" />
+                          </Link>
+                        </div>
+
+                        {isOpen && !appliedName && (
+                          <div className="mt-2.5">
+                            <GuestApplyForm
+                              clubId={item.clubId}
+                              sessionId={item.id}
+                              feeType={item.feeType}
+                              guestFee={item.guestFee}
+                              onSuccess={(applicantName) => {
+                                setGuestAppliedIds((prev) => ({
+                                  ...prev,
+                                  [item.id]: applicantName,
+                                }));
+                                setActiveGuestSessionId(null);
+                              }}
+                              onCancel={() => setActiveGuestSessionId(null)}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })()}
+
         {/* Active Clubs Directory */}
         {supabaseConfigured && (
           <section className="rounded-2xl border border-emerald-200 bg-white p-4">
@@ -420,7 +612,10 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
               </h2>
               <button
                 type="button"
-                onClick={() => void refreshLiveClubs()}
+                onClick={() => {
+                  void refreshLiveClubs();
+                  void loadGuestSessions();
+                }}
                 className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
               >
                 <RefreshCw className="h-3 w-3" />
