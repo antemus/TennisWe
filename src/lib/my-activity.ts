@@ -1,8 +1,10 @@
+import { resolveAutoSessionStatus } from "@/lib/session-engine";
 import { formatClubBankInfo } from "@/lib/utils";
 import type {
   ClubSnapshot,
   DemoRole,
   MyActivitySummary,
+  MyCreatedSessionActivity,
   MyDueActivity,
   MyGuestRequestActivity,
   MyMembershipActivity,
@@ -14,6 +16,7 @@ export const EMPTY_MY_ACTIVITY: MyActivitySummary = {
   memberships: [],
   guestRequests: [],
   participations: [],
+  createdSessions: [],
   settlementItems: [],
   membershipDues: [],
 };
@@ -21,6 +24,9 @@ export const EMPTY_MY_ACTIVITY: MyActivitySummary = {
 export interface MyActivityCounts {
   upcomingParticipationCount: number;
   pastParticipationCount: number;
+  upcomingCreatedSessionCount: number;
+  pastCreatedSessionCount: number;
+  upcomingMySessionCount: number;
   unpaidSettlementCount: number;
   unpaidSettlementAmount: number;
   unpaidDuesCount: number;
@@ -71,6 +77,30 @@ export function splitUpcomingAndPastParticipations(
   return { upcoming, past };
 }
 
+export function splitUpcomingAndPastCreatedSessions(
+  createdSessions: MyCreatedSessionActivity[],
+  nowMs = Date.now()
+): {
+  upcoming: MyCreatedSessionActivity[];
+  past: MyCreatedSessionActivity[];
+} {
+  const upcoming: MyCreatedSessionActivity[] = [];
+  const past: MyCreatedSessionActivity[] = [];
+
+  for (const item of createdSessions) {
+    if (isUpcomingParticipation(item, nowMs)) {
+      upcoming.push(item);
+    } else {
+      past.push(item);
+    }
+  }
+
+  upcoming.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  past.sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+
+  return { upcoming, past };
+}
+
 export function summarizeMyActivityCounts(
   activity: MyActivitySummary,
   nowMs = Date.now()
@@ -79,6 +109,12 @@ export function summarizeMyActivityCounts(
     activity.participations,
     nowMs
   );
+  const { upcoming: upcomingCreated, past: pastCreated } =
+    splitUpcomingAndPastCreatedSessions(activity.createdSessions, nowMs);
+  const upcomingMySessionCount = new Set([
+    ...upcoming.map((p) => p.sessionId),
+    ...upcomingCreated.map((c) => c.sessionId),
+  ]).size;
 
   const unpaidSettlements = activity.settlementItems.filter(
     (item) => !item.isPaid
@@ -107,6 +143,9 @@ export function summarizeMyActivityCounts(
   return {
     upcomingParticipationCount: upcoming.length,
     pastParticipationCount: past.length,
+    upcomingCreatedSessionCount: upcomingCreated.length,
+    pastCreatedSessionCount: pastCreated.length,
+    upcomingMySessionCount,
     unpaidSettlementCount: unpaidSettlements.length,
     unpaidSettlementAmount,
     unpaidDuesCount: unpaidDues.length,
@@ -224,6 +263,7 @@ export function buildDemoMyActivity(
       memberships: [],
       guestRequests: guestReqs,
       participations,
+      createdSessions: [],
       settlementItems: mySettlements,
       membershipDues: [],
     };
@@ -327,10 +367,52 @@ export function buildDemoMyActivity(
       bankInfo,
     }));
 
+  const createdSessions: MyCreatedSessionActivity[] = sessions
+    .filter((s) =>
+      role === "admin"
+        ? !s.createdBy || s.createdBy === "demo-admin"
+        : s.createdBy === `demo-member-${targetMember.id}`
+    )
+    .map((s) => {
+      const sessionParticipants = participants.filter(
+        (p) => p.sessionId === s.id
+      );
+      const confirmedCount = sessionParticipants.filter(
+        (p) => p.status === "confirmed"
+      ).length;
+      const waitlistedCount = sessionParticipants.filter(
+        (p) => p.status === "waitlisted"
+      ).length;
+      const pendingGuestCount = guestRequests.filter(
+        (g) => g.sessionId === s.id && g.status === "pending"
+      ).length;
+      return {
+        sessionId: s.id,
+        clubId: club.id,
+        clubSlug: club.slug,
+        clubName: club.name,
+        sessionType: s.type,
+        sessionTitle: s.title,
+        startsAt: s.startsAt,
+        endsAt: s.endsAt,
+        location: s.location,
+        courtInfo: s.courtInfo,
+        capacity: s.capacity,
+        sessionStatus: resolveAutoSessionStatus(s, confirmedCount),
+        guestRecruit: Boolean(s.guestRecruit),
+        guestSlots: s.guestSlots ?? null,
+        confirmedCount,
+        waitlistedCount,
+        pendingGuestCount,
+      };
+    })
+    .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+
   return {
     memberships,
     guestRequests: [],
     participations,
+    createdSessions,
     settlementItems: mySettlements,
     membershipDues: myDues,
   };

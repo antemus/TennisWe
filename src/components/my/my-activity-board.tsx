@@ -17,6 +17,7 @@ import {
 import { useEffect, useState } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
 import {
+  splitUpcomingAndPastCreatedSessions,
   splitUpcomingAndPastParticipations,
   summarizeMyActivityCounts,
 } from "@/lib/my-activity";
@@ -36,12 +37,16 @@ import {
   formatTimeRange,
   getErrorMessage,
 } from "@/lib/utils";
-import type { MyActivitySummary, UserProfile } from "@/types/domain";
+import type {
+  MyActivitySummary,
+  SessionStatus,
+  UserProfile,
+} from "@/types/domain";
 
 export type ActivityTab = "sessions" | "payments" | "applications" | "clubs";
 
 const FULL_TAB_OPTIONS: { key: ActivityTab; label: string }[] = [
-  { key: "sessions", label: "참여 모임" },
+  { key: "sessions", label: "내 모임" },
   { key: "payments", label: "정산 · 회비" },
   { key: "applications", label: "신청 현황" },
   { key: "clubs", label: "내 클럽" },
@@ -49,10 +54,26 @@ const FULL_TAB_OPTIONS: { key: ActivityTab; label: string }[] = [
 
 const EMBEDDED_TAB_OPTIONS: { key: Exclude<ActivityTab, "clubs">; label: string }[] =
   [
-    { key: "sessions", label: "참여 모임" },
+    { key: "sessions", label: "내 모임" },
     { key: "payments", label: "정산 · 회비" },
     { key: "applications", label: "신청 현황" },
   ];
+
+function formatCreatedSessionStatusBadge(status: SessionStatus): {
+  label: string;
+  className: string;
+} {
+  switch (status) {
+    case "open":
+      return { label: "모집중", className: "bg-emerald-100 text-emerald-800" };
+    case "closed":
+      return { label: "마감", className: "bg-amber-100 text-amber-800" };
+    case "completed":
+      return { label: "종료", className: "bg-slate-200 text-slate-700" };
+    case "canceled":
+      return { label: "취소", className: "bg-rose-100 text-rose-700" };
+  }
+}
 
 export interface MyActivityBoardProps {
   activity: MyActivitySummary;
@@ -80,8 +101,12 @@ export function MyActivityBoard({
   const { requestSettlementPayment, requestMembershipDuePayment } = useDemo();
 
   const [activeTab, setActiveTab] = useState<ActivityTab>(initialTab);
+  const [sessionFilter, setSessionFilter] = useState<
+    "all" | "participating" | "created"
+  >("all");
   const [paymentFilter, setPaymentFilter] = useState<"unpaid" | "all">("unpaid");
   const [showPastSessions, setShowPastSessions] = useState(false);
+  const [showPastCreated, setShowPastCreated] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
@@ -94,6 +119,11 @@ export function MyActivityBoard({
   const counts = summarizeMyActivityCounts(activity);
   const { upcoming, past } = splitUpcomingAndPastParticipations(
     activity.participations
+  );
+  const { upcoming: upcomingCreated, past: pastCreated } =
+    splitUpcomingAndPastCreatedSessions(activity.createdSessions);
+  const createdSessionIds = new Set(
+    activity.createdSessions.map((s) => s.sessionId)
   );
 
   const activeClubs = activity.memberships.filter((m) => m.status === "active");
@@ -169,189 +199,487 @@ export function MyActivityBoard({
     }
   }
 
+  const showCreatedSection =
+    sessionFilter === "created" ||
+    (sessionFilter === "all" && activity.createdSessions.length > 0);
+  const showParticipatingSection =
+    sessionFilter === "all" || sessionFilter === "participating";
+
   const sessionsContent = (
     <div className={cn("space-y-3", !embedded && "space-y-4")}>
-      <section
+      <div
         className={cn(
+          "flex items-center justify-between gap-2",
           embedded
-            ? "space-y-2.5"
-            : "rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm"
+            ? "rounded-xl bg-slate-50 px-3 py-2"
+            : "rounded-2xl border border-slate-300/80 bg-white px-4 py-2.5 shadow-sm"
         )}
       >
-        <div
-          className={cn(
-            "flex items-center justify-between",
-            !embedded && "border-b border-slate-100 pb-2.5"
-          )}
-        >
-          <h3
+        <span className="shrink-0 text-xs font-bold text-slate-700">
+          모임 구분
+        </span>
+        <div className="flex rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-bold">
+          <button
+            type="button"
+            onClick={() => setSessionFilter("all")}
             className={cn(
-              "flex items-center gap-1.5 font-bold text-slate-900",
-              embedded ? "text-xs" : "text-sm"
+              "rounded-lg px-2.5 py-1 transition",
+              sessionFilter === "all"
+                ? "bg-white text-slate-900 shadow-2xs"
+                : "text-slate-500"
             )}
           >
-            <CalendarDays className="h-4 w-4 text-teal-700" />
-            다가오는 참여 모임 ({upcoming.length})
-          </h3>
+            전체
+          </button>
+          <button
+            type="button"
+            onClick={() => setSessionFilter("participating")}
+            className={cn(
+              "rounded-lg px-2.5 py-1 transition",
+              sessionFilter === "participating"
+                ? "bg-white text-teal-800 shadow-2xs"
+                : "text-slate-500"
+            )}
+          >
+            참여 ({upcoming.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSessionFilter("created")}
+            className={cn(
+              "rounded-lg px-2.5 py-1 transition",
+              sessionFilter === "created"
+                ? "bg-white text-teal-800 shadow-2xs"
+                : "text-slate-500"
+            )}
+          >
+            내가 등록 ({upcomingCreated.length})
+          </button>
         </div>
+      </div>
 
-        {loading && upcoming.length === 0 ? (
-          <p className="py-5 text-center text-xs text-slate-500">
-            불러오는 중...
-          </p>
-        ) : upcoming.length === 0 ? (
-          <div
+      {showCreatedSection && (
+        <>
+          <section
             className={cn(
-              "rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-500",
-              !embedded && "mt-3 py-5"
+              embedded
+                ? "space-y-2.5"
+                : "rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm"
             )}
           >
-            <p>참여 예정인 모임이 없습니다.</p>
-            {!embedded && (
-              <Link
-                href="/"
-                className="mt-2 inline-flex items-center gap-1 font-bold text-teal-700 hover:underline"
-              >
-                게스트 모집 · 클럽 둘러보기 →
-              </Link>
-            )}
-          </div>
-        ) : (
-          <div className={cn("space-y-2", !embedded && "mt-3 space-y-2.5")}>
-            {upcoming.map((item) => (
-              <Link
-                key={item.participantId}
-                href={`/c/${item.clubSlug}/sessions/${item.sessionId}`}
-                className="block rounded-xl border border-slate-200 bg-slate-50/70 p-3 transition hover:border-teal-300 hover:bg-teal-50/30"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold text-teal-800 ring-1 ring-teal-200">
-                      {item.clubName}
-                    </span>
-                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                      {formatSessionTypeLabel(item.sessionType)}
-                    </span>
-                    {item.isGuest && (
-                      <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                        게스트
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className={cn(
-                      "rounded-md px-1.5 py-0.5 text-[10px] font-bold",
-                      item.participantStatus === "confirmed"
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-amber-100 text-amber-800"
-                    )}
-                  >
-                    {item.participantStatus === "confirmed"
-                      ? "참석 확정"
-                      : `대기 ${item.waitlistOrder ?? "-"}번`}
-                  </span>
-                </div>
-                <p className="mt-1.5 text-sm font-bold text-slate-900">
-                  {item.sessionTitle}
-                </p>
-                <p className="mt-1 text-[11px] text-slate-600">
-                  🗓 {formatSessionDate(item.startsAt)}{" "}
-                  {formatTimeRange(item.startsAt, item.endsAt)}
-                </p>
-                <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
-                  <MapPin className="h-3 w-3 shrink-0 text-teal-700" />
-                  <span>
-                    {item.location}
-                    {item.courtInfo ? ` · ${item.courtInfo}` : ""}
-                  </span>
-                </p>
-              </Link>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {past.length > 0 && (
-        embedded ? (
-          <div className="border-t border-slate-100 pt-2.5">
-            <button
-              type="button"
-              onClick={() => setShowPastSessions((prev) => !prev)}
-              className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-100"
+            <div
+              className={cn(
+                "flex items-center justify-between",
+                !embedded && "border-b border-slate-100 pb-2.5"
+              )}
             >
-              <span>지난 참여 모임 ({past.length})</span>
-              <span className="text-[11px] font-semibold text-teal-700">
-                {showPastSessions ? "접기" : "펼쳐보기"}
-              </span>
-            </button>
-            {showPastSessions && (
-              <div className="mt-2 space-y-2">
-                {past.slice(0, 10).map((item) => (
+              <h3
+                className={cn(
+                  "flex items-center gap-1.5 font-bold text-slate-900",
+                  embedded ? "text-xs" : "text-sm"
+                )}
+              >
+                <CalendarDays className="h-4 w-4 text-teal-700" />
+                내가 등록한 모임 ({upcomingCreated.length})
+              </h3>
+            </div>
+
+            {loading && upcomingCreated.length === 0 ? (
+              <p className="py-5 text-center text-xs text-slate-500">
+                불러오는 중...
+              </p>
+            ) : upcomingCreated.length === 0 ? (
+              <div
+                className={cn(
+                  "rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-500",
+                  !embedded && "mt-3 py-5"
+                )}
+              >
+                <p>
+                  {pastCreated.length > 0
+                    ? "진행 예정인 등록 모임이 없습니다."
+                    : "아직 등록한 모임이 없습니다."}
+                </p>
+              </div>
+            ) : (
+              <div className={cn("space-y-2", !embedded && "mt-3 space-y-2.5")}>
+                {upcomingCreated.map((item) => {
+                  const statusBadge = formatCreatedSessionStatusBadge(
+                    item.sessionStatus
+                  );
+                  return (
+                    <Link
+                      key={`created-${item.sessionId}`}
+                      href={`/c/${item.clubSlug}/sessions/${item.sessionId}`}
+                      className="block rounded-xl border border-teal-200/80 bg-teal-50/30 p-3 transition hover:border-teal-400 hover:bg-teal-50/60"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold text-teal-800 ring-1 ring-teal-200">
+                            {item.clubName}
+                          </span>
+                          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                            {formatSessionTypeLabel(item.sessionType)}
+                          </span>
+                          <span className="rounded-md bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                            내가 등록
+                          </span>
+                          {item.guestRecruit && (
+                            <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                              게스트 모집
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={cn(
+                            "rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+                            statusBadge.className
+                          )}
+                        >
+                          {statusBadge.label}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-sm font-bold text-slate-900">
+                        {item.sessionTitle}
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-600">
+                        🗓 {formatSessionDate(item.startsAt)}{" "}
+                        {formatTimeRange(item.startsAt, item.endsAt)}
+                      </p>
+                      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
+                        <MapPin className="h-3 w-3 shrink-0 text-teal-700" />
+                        <span>
+                          {item.location}
+                          {item.courtInfo ? ` · ${item.courtInfo}` : ""}
+                        </span>
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-teal-200/50 pt-1.5 text-[11px]">
+                        <span className="font-semibold text-slate-700">
+                          참석 확정 {item.confirmedCount}/{item.capacity}명
+                          {item.waitlistedCount > 0
+                            ? ` · 대기 ${item.waitlistedCount}명`
+                            : ""}
+                        </span>
+                        {item.pendingGuestCount > 0 && (
+                          <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            게스트 승인대기 {item.pendingGuestCount}건
+                          </span>
+                        )}
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {pastCreated.length > 0 &&
+            (embedded ? (
+              <div className="border-t border-slate-100 pt-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowPastCreated((prev) => !prev)}
+                  className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-100"
+                >
+                  <span>지난 등록 모임 ({pastCreated.length})</span>
+                  <span className="text-[11px] font-semibold text-teal-700">
+                    {showPastCreated ? "접기" : "펼쳐보기"}
+                  </span>
+                </button>
+                {showPastCreated && (
+                  <div className="mt-2 space-y-2">
+                    {pastCreated.slice(0, 10).map((item) => {
+                      const statusBadge = formatCreatedSessionStatusBadge(
+                        item.sessionStatus
+                      );
+                      return (
+                        <Link
+                          key={`past-created-${item.sessionId}`}
+                          href={`/c/${item.clubSlug}/sessions/${item.sessionId}`}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs transition hover:border-slate-300"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-bold text-teal-800">
+                                {item.clubName}
+                              </span>
+                              <span className="rounded bg-teal-100 px-1 py-0.5 text-[9px] font-bold text-teal-800">
+                                내가 등록
+                              </span>
+                              <span
+                                className={cn(
+                                  "rounded px-1 py-0.5 text-[9px] font-bold",
+                                  statusBadge.className
+                                )}
+                              >
+                                {statusBadge.label}
+                              </span>
+                            </div>
+                            <p className="truncate font-semibold text-slate-800">
+                              {item.sessionTitle}
+                            </p>
+                            <p className="text-[10px] text-slate-500">
+                              {formatSessionDate(item.startsAt)} · {item.location}
+                            </p>
+                          </div>
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+                <h2 className="border-b border-slate-100 pb-2.5 text-sm font-bold text-slate-700">
+                  지난 등록 모임 ({pastCreated.length})
+                </h2>
+                <div className="mt-3 space-y-2">
+                  {pastCreated.slice(0, 15).map((item) => {
+                    const statusBadge = formatCreatedSessionStatusBadge(
+                      item.sessionStatus
+                    );
+                    return (
+                      <Link
+                        key={`past-created-${item.sessionId}`}
+                        href={`/c/${item.clubSlug}/sessions/${item.sessionId}`}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs transition hover:border-slate-300"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-teal-800">
+                              {item.clubName}
+                            </span>
+                            <span className="rounded bg-teal-100 px-1 py-0.5 text-[9px] font-bold text-teal-800">
+                              내가 등록
+                            </span>
+                            <span
+                              className={cn(
+                                "rounded px-1 py-0.5 text-[9px] font-bold",
+                                statusBadge.className
+                              )}
+                            >
+                              {statusBadge.label}
+                            </span>
+                          </div>
+                          <p className="truncate font-semibold text-slate-800">
+                            {item.sessionTitle}
+                          </p>
+                          <p className="text-[10px] text-slate-500">
+                            {formatSessionDate(item.startsAt)} · {item.location}
+                          </p>
+                        </div>
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+        </>
+      )}
+
+      {showParticipatingSection && (
+        <>
+          <section
+            className={cn(
+              embedded
+                ? showCreatedSection
+                  ? "space-y-2.5 border-t border-slate-100 pt-2.5"
+                  : "space-y-2.5"
+                : "rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm"
+            )}
+          >
+            <div
+              className={cn(
+                "flex items-center justify-between",
+                !embedded && "border-b border-slate-100 pb-2.5"
+              )}
+            >
+              <h3
+                className={cn(
+                  "flex items-center gap-1.5 font-bold text-slate-900",
+                  embedded ? "text-xs" : "text-sm"
+                )}
+              >
+                <CalendarDays className="h-4 w-4 text-teal-700" />
+                다가오는 참여 모임 ({upcoming.length})
+              </h3>
+            </div>
+
+            {loading && upcoming.length === 0 ? (
+              <p className="py-5 text-center text-xs text-slate-500">
+                불러오는 중...
+              </p>
+            ) : upcoming.length === 0 ? (
+              <div
+                className={cn(
+                  "rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-500",
+                  !embedded && "mt-3 py-5"
+                )}
+              >
+                <p>참여 예정인 모임이 없습니다.</p>
+                {!embedded && (
+                  <Link
+                    href="/"
+                    className="mt-2 inline-flex items-center gap-1 font-bold text-teal-700 hover:underline"
+                  >
+                    게스트 모집 · 클럽 둘러보기 →
+                  </Link>
+                )}
+              </div>
+            ) : (
+              <div className={cn("space-y-2", !embedded && "mt-3 space-y-2.5")}>
+                {upcoming.map((item) => (
                   <Link
                     key={item.participantId}
                     href={`/c/${item.clubSlug}/sessions/${item.sessionId}`}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs transition hover:border-slate-300"
+                    className="block rounded-xl border border-slate-200 bg-slate-50/70 p-3 transition hover:border-teal-300 hover:bg-teal-50/30"
                   >
-                    <div className="min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-teal-800">
+                        <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold text-teal-800 ring-1 ring-teal-200">
                           {item.clubName}
                         </span>
+                        <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                          {formatSessionTypeLabel(item.sessionType)}
+                        </span>
+                        {createdSessionIds.has(item.sessionId) && (
+                          <span className="rounded-md bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                            내가 등록
+                          </span>
+                        )}
                         {item.isGuest && (
-                          <span className="rounded bg-amber-100 px-1 py-0.5 text-[9px] font-bold text-amber-800">
+                          <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
                             게스트
                           </span>
                         )}
                       </div>
-                      <p className="truncate font-semibold text-slate-800">
-                        {item.sessionTitle}
-                      </p>
-                      <p className="text-[10px] text-slate-500">
-                        {formatSessionDate(item.startsAt)} · {item.location}
-                      </p>
+                      <span
+                        className={cn(
+                          "rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+                          item.participantStatus === "confirmed"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-amber-100 text-amber-800"
+                        )}
+                      >
+                        {item.participantStatus === "confirmed"
+                          ? "참석 확정"
+                          : `대기 ${item.waitlistOrder ?? "-"}번`}
+                      </span>
                     </div>
-                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <p className="mt-1.5 text-sm font-bold text-slate-900">
+                      {item.sessionTitle}
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-600">
+                      🗓 {formatSessionDate(item.startsAt)}{" "}
+                      {formatTimeRange(item.startsAt, item.endsAt)}
+                    </p>
+                    <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
+                      <MapPin className="h-3 w-3 shrink-0 text-teal-700" />
+                      <span>
+                        {item.location}
+                        {item.courtInfo ? ` · ${item.courtInfo}` : ""}
+                      </span>
+                    </p>
                   </Link>
                 ))}
               </div>
             )}
-          </div>
-        ) : (
-          <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
-            <h2 className="border-b border-slate-100 pb-2.5 text-sm font-bold text-slate-700">
-              지난 참여 모임 ({past.length})
-            </h2>
-            <div className="mt-3 space-y-2">
-              {past.slice(0, 15).map((item) => (
-                <Link
-                  key={item.participantId}
-                  href={`/c/${item.clubSlug}/sessions/${item.sessionId}`}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs transition hover:border-slate-300"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-bold text-teal-800">
-                        {item.clubName}
-                      </span>
-                      {item.isGuest && (
-                        <span className="rounded bg-amber-100 px-1 py-0.5 text-[9px] font-bold text-amber-800">
-                          게스트
-                        </span>
-                      )}
-                    </div>
-                    <p className="truncate font-semibold text-slate-800">
-                      {item.sessionTitle}
-                    </p>
-                    <p className="text-[10px] text-slate-500">
-                      {formatSessionDate(item.startsAt)} · {item.location}
-                    </p>
-                  </div>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                </Link>
-              ))}
-            </div>
           </section>
-        )
+
+          {past.length > 0 &&
+            (embedded ? (
+              <div className="border-t border-slate-100 pt-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowPastSessions((prev) => !prev)}
+                  className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-100"
+                >
+                  <span>지난 참여 모임 ({past.length})</span>
+                  <span className="text-[11px] font-semibold text-teal-700">
+                    {showPastSessions ? "접기" : "펼쳐보기"}
+                  </span>
+                </button>
+                {showPastSessions && (
+                  <div className="mt-2 space-y-2">
+                    {past.slice(0, 10).map((item) => (
+                      <Link
+                        key={item.participantId}
+                        href={`/c/${item.clubSlug}/sessions/${item.sessionId}`}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs transition hover:border-slate-300"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-teal-800">
+                              {item.clubName}
+                            </span>
+                            {createdSessionIds.has(item.sessionId) && (
+                              <span className="rounded bg-teal-100 px-1 py-0.5 text-[9px] font-bold text-teal-800">
+                                내가 등록
+                              </span>
+                            )}
+                            {item.isGuest && (
+                              <span className="rounded bg-amber-100 px-1 py-0.5 text-[9px] font-bold text-amber-800">
+                                게스트
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate font-semibold text-slate-800">
+                            {item.sessionTitle}
+                          </p>
+                          <p className="text-[10px] text-slate-500">
+                            {formatSessionDate(item.startsAt)} · {item.location}
+                          </p>
+                        </div>
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+                <h2 className="border-b border-slate-100 pb-2.5 text-sm font-bold text-slate-700">
+                  지난 참여 모임 ({past.length})
+                </h2>
+                <div className="mt-3 space-y-2">
+                  {past.slice(0, 15).map((item) => (
+                    <Link
+                      key={item.participantId}
+                      href={`/c/${item.clubSlug}/sessions/${item.sessionId}`}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs transition hover:border-slate-300"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-teal-800">
+                            {item.clubName}
+                          </span>
+                          {createdSessionIds.has(item.sessionId) && (
+                            <span className="rounded bg-teal-100 px-1 py-0.5 text-[9px] font-bold text-teal-800">
+                              내가 등록
+                            </span>
+                          )}
+                          {item.isGuest && (
+                            <span className="rounded bg-amber-100 px-1 py-0.5 text-[9px] font-bold text-amber-800">
+                              게스트
+                            </span>
+                          )}
+                        </div>
+                        <p className="truncate font-semibold text-slate-800">
+                          {item.sessionTitle}
+                        </p>
+                        <p className="text-[10px] text-slate-500">
+                          {formatSessionDate(item.startsAt)} · {item.location}
+                        </p>
+                      </div>
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            ))}
+        </>
       )}
     </div>
   );
@@ -898,7 +1226,7 @@ export function MyActivityBoard({
           {EMBEDDED_TAB_OPTIONS.map((tab) => {
             const countValue =
               tab.key === "sessions"
-                ? counts.upcomingParticipationCount
+                ? counts.upcomingMySessionCount
                 : tab.key === "payments"
                   ? counts.totalUnpaidCount
                   : counts.pendingApplicationCount;
@@ -961,10 +1289,11 @@ export function MyActivityBoard({
         >
           <p className="text-[11px] font-semibold text-slate-500">예정 모임</p>
           <p className="mt-1 text-lg font-extrabold text-teal-800">
-            {counts.upcomingParticipationCount}건
+            {counts.upcomingMySessionCount}건
           </p>
           <p className="mt-0.5 text-[10px] text-slate-400">
-            지난 모임 {counts.pastParticipationCount}건
+            참여 {counts.upcomingParticipationCount} · 등록{" "}
+            {counts.upcomingCreatedSessionCount}
           </p>
         </button>
 

@@ -3,6 +3,7 @@ import { getDemoClubSnapshot } from "@/lib/demo-data";
 import {
   buildDemoMyActivity,
   EMPTY_MY_ACTIVITY,
+  splitUpcomingAndPastCreatedSessions,
   splitUpcomingAndPastParticipations,
   summarizeMyActivityCounts,
 } from "@/lib/my-activity";
@@ -147,6 +148,44 @@ describe("my-activity helpers", () => {
           displayName: "플로우",
         },
       ],
+      createdSessions: [
+        {
+          sessionId: 50,
+          clubId: 1,
+          clubSlug: "a",
+          clubName: "A클럽",
+          sessionType: "regular",
+          sessionTitle: "정기",
+          startsAt: "2026-12-20T09:00:00Z",
+          endsAt: "2026-12-20T12:00:00Z",
+          location: "코트",
+          courtInfo: "",
+          capacity: 8,
+          sessionStatus: "open",
+          guestRecruit: false,
+          confirmedCount: 4,
+          waitlistedCount: 0,
+          pendingGuestCount: 0,
+        },
+        {
+          sessionId: 51,
+          clubId: 1,
+          clubSlug: "a",
+          clubName: "A클럽",
+          sessionType: "flash",
+          sessionTitle: "내가 만든 번개",
+          startsAt: "2026-12-22T19:00:00Z",
+          endsAt: "2026-12-22T21:00:00Z",
+          location: "야간코트",
+          courtInfo: "",
+          capacity: 6,
+          sessionStatus: "open",
+          guestRecruit: true,
+          confirmedCount: 2,
+          waitlistedCount: 0,
+          pendingGuestCount: 1,
+        },
+      ],
       settlementItems: [
         {
           itemId: 1,
@@ -197,6 +236,8 @@ describe("my-activity helpers", () => {
 
     const counts = summarizeMyActivityCounts(sample, now);
     expect(counts.upcomingParticipationCount).toBe(1);
+    expect(counts.upcomingCreatedSessionCount).toBe(2);
+    expect(counts.upcomingMySessionCount).toBe(2);
     expect(counts.unpaidSettlementCount).toBe(1);
     expect(counts.unpaidSettlementAmount).toBe(12000);
     expect(counts.unpaidDuesCount).toBe(1);
@@ -209,19 +250,111 @@ describe("my-activity helpers", () => {
     expect(counts.activeClubCount).toBe(1);
   });
 
-  it("builds demo activity for member, guest, and anonymous roles", () => {
+  it("splits upcoming and past created sessions cleanly", () => {
+    const now = Date.parse("2026-12-14T12:00:00Z");
+    const { upcoming, past } = splitUpcomingAndPastCreatedSessions(
+      [
+        {
+          sessionId: 1,
+          clubId: 1,
+          clubSlug: "a",
+          clubName: "A클럽",
+          sessionType: "flash",
+          sessionTitle: "뒤 모임",
+          startsAt: "2026-12-20T10:00:00Z",
+          endsAt: "2026-12-20T12:00:00Z",
+          location: "코트1",
+          courtInfo: "",
+          capacity: 8,
+          sessionStatus: "open",
+          guestRecruit: true,
+          confirmedCount: 3,
+          waitlistedCount: 0,
+          pendingGuestCount: 1,
+        },
+        {
+          sessionId: 2,
+          clubId: 1,
+          clubSlug: "a",
+          clubName: "A클럽",
+          sessionType: "regular",
+          sessionTitle: "앞 모임",
+          startsAt: "2026-12-16T10:00:00Z",
+          endsAt: "2026-12-16T12:00:00Z",
+          location: "코트2",
+          courtInfo: "",
+          capacity: 8,
+          sessionStatus: "closed",
+          guestRecruit: false,
+          confirmedCount: 8,
+          waitlistedCount: 2,
+          pendingGuestCount: 0,
+        },
+        {
+          sessionId: 3,
+          clubId: 1,
+          clubSlug: "a",
+          clubName: "A클럽",
+          sessionType: "flash",
+          sessionTitle: "지난 모임",
+          startsAt: "2026-12-10T10:00:00Z",
+          endsAt: "2026-12-10T12:00:00Z",
+          location: "코트3",
+          courtInfo: "",
+          capacity: 8,
+          sessionStatus: "completed",
+          guestRecruit: false,
+          confirmedCount: 8,
+          waitlistedCount: 0,
+          pendingGuestCount: 0,
+        },
+      ],
+      now
+    );
+
+    expect(upcoming.map((s) => s.sessionId)).toEqual([2, 1]);
+    expect(past.map((s) => s.sessionId)).toEqual([3]);
+  });
+
+  it("builds demo activity for admin, member, guest, and anonymous roles", () => {
     const snapshot = getDemoClubSnapshot("gangnam-rally");
     expect(snapshot).not.toBeNull();
     if (!snapshot) return;
 
     expect(buildDemoMyActivity(snapshot, "anonymous", 1)).toEqual(EMPTY_MY_ACTIVITY);
 
+    const adminAct = buildDemoMyActivity(snapshot, "admin", 1);
+    expect(adminAct.createdSessions.length).toBe(snapshot.sessions.length);
+
     const memberAct = buildDemoMyActivity(snapshot, "member", 2);
     expect(memberAct.memberships.length).toBe(1);
     expect(memberAct.participations.length).toBeGreaterThan(0);
+    expect(memberAct.createdSessions).toEqual([]);
+
+    const memberCreatedSnapshot = {
+      ...snapshot,
+      sessions: [
+        ...snapshot.sessions,
+        {
+          ...snapshot.sessions[0],
+          id: 999,
+          title: "정회원 등록 번개",
+          createdBy: "demo-member-2",
+        },
+      ],
+    };
+    const memberWithCreated = buildDemoMyActivity(
+      memberCreatedSnapshot,
+      "member",
+      2
+    );
+    expect(memberWithCreated.createdSessions.map((s) => s.sessionId)).toEqual([
+      999,
+    ]);
 
     const guestAct = buildDemoMyActivity(snapshot, "guest", 2);
     expect(guestAct.memberships).toEqual([]);
     expect(guestAct.guestRequests.length).toBeGreaterThan(0);
+    expect(guestAct.createdSessions).toEqual([]);
   });
 });

@@ -8,6 +8,7 @@ import type {
   ClubRole,
   GuestRequestStatus,
   MyActivitySummary,
+  MyCreatedSessionActivity,
   MyDueActivity,
   MyGuestRequestActivity,
   MyMembershipActivity,
@@ -99,10 +100,31 @@ interface RawMyDueRow {
   bank_info?: string | null;
 }
 
+interface RawMyCreatedSessionRow {
+  session_id: number;
+  club_id: number;
+  club_slug: string;
+  club_name: string;
+  session_type: SessionType;
+  session_title: string;
+  starts_at: string;
+  ends_at: string;
+  location: string;
+  court_info?: string | null;
+  capacity: number;
+  session_status: SessionStatus;
+  guest_recruit?: boolean | null;
+  guest_slots?: number | null;
+  confirmed_count?: number | null;
+  waitlisted_count?: number | null;
+  pending_guest_count?: number | null;
+}
+
 interface RawMyActivityPayload {
   memberships?: RawMyMembershipRow[];
   guest_requests?: RawMyGuestRequestRow[];
   participations?: RawMyParticipationRow[];
+  created_sessions?: RawMyCreatedSessionRow[];
   settlement_items?: RawMySettlementItemRow[];
   membership_dues?: RawMyDueRow[];
 }
@@ -178,6 +200,38 @@ function mapRpcPayload(raw: RawMyActivityPayload): MyActivitySummary {
     })
   );
 
+  const createdSessions: MyCreatedSessionActivity[] = (
+    raw.created_sessions ?? []
+  ).map((row) => {
+    const confirmedCount = Number(row.confirmed_count ?? 0);
+    return {
+      sessionId: row.session_id,
+      clubId: row.club_id,
+      clubSlug: row.club_slug,
+      clubName: row.club_name,
+      sessionType: row.session_type,
+      sessionTitle: row.session_title,
+      startsAt: row.starts_at,
+      endsAt: row.ends_at,
+      location: row.location,
+      courtInfo: row.court_info ?? "",
+      capacity: row.capacity,
+      sessionStatus: resolveAutoSessionStatus(
+        {
+          status: row.session_status,
+          endsAt: row.ends_at,
+          capacity: row.capacity,
+        },
+        confirmedCount
+      ),
+      guestRecruit: Boolean(row.guest_recruit),
+      guestSlots: row.guest_slots ?? null,
+      confirmedCount,
+      waitlistedCount: Number(row.waitlisted_count ?? 0),
+      pendingGuestCount: Number(row.pending_guest_count ?? 0),
+    };
+  });
+
   const settlementItems: MySettlementActivity[] = (raw.settlement_items ?? []).map(
     (row) => ({
       itemId: row.item_id,
@@ -213,6 +267,7 @@ function mapRpcPayload(raw: RawMyActivityPayload): MyActivitySummary {
     memberships,
     guestRequests,
     participations,
+    createdSessions,
     settlementItems,
     membershipDues,
   };
@@ -298,6 +353,138 @@ interface FallbackDueRow {
   is_paid: boolean;
   payment_requested?: boolean | null;
   note?: string | null;
+}
+
+interface FallbackCreatedSessionRow extends FallbackSessionRow {
+  guest_recruit?: boolean | null;
+  guest_slots?: number | null;
+}
+
+async function fetchCreatedSessionsDirect(
+  userId: string,
+  knownClubs?: Map<number, { slug: string; name: string }>
+): Promise<MyCreatedSessionActivity[]> {
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase || !userId) return [];
+
+  let { data: sessionData, error } = await supabase
+    .from("sessions")
+    .select(
+      "id, club_id, type, title, starts_at, ends_at, location, court_info, capacity, status, guest_recruit, guest_slots"
+    )
+    .eq("created_by", userId)
+    .order("starts_at", { ascending: false });
+
+  if (
+    error &&
+    (isMissingSchemaError(error, "guest_recruit") ||
+      isMissingSchemaError(error, "guest_slots"))
+  ) {
+    const retry = await supabase
+      .from("sessions")
+      .select(
+        "id, club_id, type, title, starts_at, ends_at, location, court_info, capacity, status"
+      )
+      .eq("created_by", userId)
+      .order("starts_at", { ascending: false });
+    sessionData = retry.data as typeof sessionData;
+    error = retry.error;
+  }
+
+  if (error || !sessionData || sessionData.length === 0) {
+    return [];
+  }
+
+  const rows = sessionData as FallbackCreatedSessionRow[];
+  const clubInfoMap = new Map<number, { slug: string; name: string }>(
+    knownClubs ?? []
+  );
+  const missingClubIds = Array.from(
+    new Set(rows.map((r) => r.club_id).filter((id) => !clubInfoMap.has(id)))
+  );
+
+  const sessionIds = rows.map((r) => r.id);
+
+  const [clubsRes, partRes, guestRes] = await Promise.all([
+    missingClubIds.length > 0
+      ? supabase
+          .from("clubs")
+          .select("id, slug, name")
+          .in("id", missingClubIds)
+      : Promise.resolve({ data: [] }),
+    supabase
+      .from("session_participants")
+      .select("session_id, status")
+      .in("session_id", sessionIds)
+      .neq("status", "canceled"),
+    supabase
+      .from("guest_requests")
+      .select("session_id")
+      .in("session_id", sessionIds)
+      .eq("status", "pending"),
+  ]);
+
+  for (const club of (clubsRes.data ?? []) as Array<{
+    id: number;
+    slug: string;
+    name: string;
+  }>) {
+    clubInfoMap.set(club.id, { slug: club.slug, name: club.name });
+  }
+
+  const confirmedCountMap = new Map<number, number>();
+  const waitlistedCountMap = new Map<number, number>();
+  for (const p of (partRes.data ?? []) as Array<{
+    session_id: number;
+    status: ParticipantStatus;
+  }>) {
+    if (p.status === "confirmed") {
+      confirmedCountMap.set(
+        p.session_id,
+        (confirmedCountMap.get(p.session_id) ?? 0) + 1
+      );
+    } else if (p.status === "waitlisted") {
+      waitlistedCountMap.set(
+        p.session_id,
+        (waitlistedCountMap.get(p.session_id) ?? 0) + 1
+      );
+    }
+  }
+
+  const pendingGuestCountMap = new Map<number, number>();
+  for (const g of (guestRes.data ?? []) as Array<{ session_id: number }>) {
+    pendingGuestCountMap.set(
+      g.session_id,
+      (pendingGuestCountMap.get(g.session_id) ?? 0) + 1
+    );
+  }
+
+  return rows.map((row) => {
+    const c = clubInfoMap.get(row.club_id);
+    const confirmedCount = confirmedCountMap.get(row.id) ?? 0;
+    return {
+      sessionId: row.id,
+      clubId: row.club_id,
+      clubSlug: c?.slug ?? `club-${row.club_id}`,
+      clubName: c?.name ?? `클럽 #${row.club_id}`,
+      sessionType: row.type,
+      sessionTitle: row.title,
+      startsAt: row.starts_at,
+      endsAt: row.ends_at,
+      location: row.location,
+      courtInfo: row.court_info ?? "",
+      capacity: row.capacity,
+      sessionStatus: resolveAutoSessionStatus(
+        { status: row.status, endsAt: row.ends_at, capacity: row.capacity },
+        confirmedCount
+      ),
+      guestRecruit: Boolean(row.guest_recruit),
+      guestSlots: row.guest_slots ?? null,
+      confirmedCount,
+      waitlistedCount: waitlistedCountMap.get(row.id) ?? 0,
+      pendingGuestCount: pendingGuestCountMap.get(row.id) ?? 0,
+    };
+  });
 }
 
 async function fetchMyActivityFallback(userId: string): Promise<MyActivitySummary> {
@@ -553,10 +740,13 @@ async function fetchMyActivityFallback(userId: string): Promise<MyActivitySummar
     };
   });
 
+  const createdSessions = await fetchCreatedSessionsDirect(userId, clubMap);
+
   return {
     memberships,
     guestRequests,
     participations,
+    createdSessions,
     settlementItems,
     membershipDues,
   };
@@ -578,7 +768,22 @@ export async function fetchMyActivityLive(
 
   const { data, error } = await supabase.rpc("get_my_activity");
   if (!error && data && typeof data === "object") {
-    return mapRpcPayload(data as RawMyActivityPayload);
+    const raw = data as RawMyActivityPayload;
+    const mapped = mapRpcPayload(raw);
+    if (Array.isArray(raw.created_sessions)) {
+      return mapped;
+    }
+    const knownClubs = new Map(
+      mapped.memberships.map((m) => [
+        m.clubId,
+        { slug: m.clubSlug, name: m.clubName },
+      ])
+    );
+    const createdSessions = await fetchCreatedSessionsDirect(
+      userId,
+      knownClubs
+    );
+    return { ...mapped, createdSessions };
   }
 
   if (isMissingSchemaError(error, "get_my_activity")) {

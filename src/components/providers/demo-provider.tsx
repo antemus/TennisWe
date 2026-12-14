@@ -1084,6 +1084,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           cfg?.splitMode === "guest_fixed" ||
           (input.guestFee ?? 0) > 0);
 
+      const demoCreatorTag =
+        effectiveRole === "admin"
+          ? "demo-admin"
+          : `demo-member-${activeMemberId}`;
+
       const normalizedInput: CreateSessionInput = {
         ...input,
         type: effectiveRole === "member" ? "flash" : input.type,
@@ -1128,7 +1133,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         };
       }
 
-      const createdRes = createSessionInSnapshot(current, normalizedInput);
+      const createdRes = createSessionInSnapshot(current, {
+        ...normalizedInput,
+        createdBy: user?.id ?? demoCreatorTag,
+      });
       let nextSnapshot = createdRes.snapshot;
       if (shouldCreateSettlement && cfg) {
         nextSnapshot = upsertSettlementInSnapshot(nextSnapshot, {
@@ -1150,6 +1158,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       requireSnapshot,
       getEffectiveRole,
       getClubMode,
+      activeMemberId,
       user?.id,
       refreshClub,
       snapshots,

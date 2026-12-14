@@ -376,10 +376,31 @@ export interface MyDueActivity {
   bankInfo: string;
 }
 
+export interface MyCreatedSessionActivity {
+  sessionId: number;
+  clubId: number;
+  clubSlug: string;
+  clubName: string;
+  sessionType: SessionType;
+  sessionTitle: string;
+  startsAt: string;
+  endsAt: string;
+  location: string;
+  courtInfo: string;
+  capacity: number;
+  sessionStatus: SessionStatus;
+  guestRecruit: boolean;
+  guestSlots?: number | null;
+  confirmedCount: number;
+  waitlistedCount: number;
+  pendingGuestCount: number;
+}
+
 export interface MyActivitySummary {
   memberships: MyMembershipActivity[];
   guestRequests: MyGuestRequestActivity[];
   participations: MyParticipationActivity[];
+  createdSessions: MyCreatedSessionActivity[];
   settlementItems: MySettlementActivity[];
   membershipDues: MyDueActivity[];
 }
