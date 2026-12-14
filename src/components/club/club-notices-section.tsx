@@ -134,8 +134,8 @@ export function ClubNoticesSection({
   }
 
   return (
-    <section className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-white p-4">
-      <div className="flex items-center justify-between">
+    <section className="space-y-3 rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
         <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
           <Megaphone className="h-4 w-4 text-teal-700" />
           클럽 공지사항 ({notices.length})

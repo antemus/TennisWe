@@ -194,7 +194,7 @@ export function GuestApplyForm({
 
       <div className="grid grid-cols-3 gap-2">
         <div>
-          <label className="text-[10px] font-semibold text-slate-500">
+          <label className="text-[11px] font-semibold text-slate-600">
             NTRP
           </label>
           <input aria-label="NTRP"
@@ -208,7 +208,7 @@ export function GuestApplyForm({
           />
         </div>
         <div>
-          <label className="text-[10px] font-semibold text-slate-500">
+          <label className="text-[11px] font-semibold text-slate-600">
             구력(개월)
           </label>
           <input aria-label="구력(개월)"
@@ -220,7 +220,7 @@ export function GuestApplyForm({
           />
         </div>
         <div>
-          <label className="text-[10px] font-semibold text-slate-500">
+          <label className="text-[11px] font-semibold text-slate-600">
             연락처 뒤4자리
           </label>
           <input aria-label="연락처 뒤4자리"

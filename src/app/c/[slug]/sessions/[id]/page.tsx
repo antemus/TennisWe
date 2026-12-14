@@ -494,7 +494,7 @@ export default function SessionDetailPage() {
       </div>
 
       {/* Main Info Card */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+      <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
         <div className="flex items-start justify-between gap-2">
           <h2 className="text-lg font-bold text-slate-900">{session.title}</h2>
           <span
@@ -931,7 +931,7 @@ export default function SessionDetailPage() {
 
       {/* Interactive Attendance Box for Members & Admins */}
       {isClubMemberRole(role) && selectedMember && (
-        <section className="rounded-2xl border border-teal-200 bg-white p-4 shadow-2xs">
+        <section className="rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
               <Sparkles className="h-4 w-4 text-teal-700" />
@@ -1042,7 +1042,7 @@ export default function SessionDetailPage() {
       )}
 
       {/* Guest Request Box */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+      <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <UserPlus className="h-4 w-4 text-teal-700" />
@@ -1183,8 +1183,8 @@ export default function SessionDetailPage() {
       </section>
 
       {/* Confirmed Roster */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex items-center justify-between">
+      <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
           <h3 className="text-sm font-bold text-slate-900">
             참석 확정 ({confirmed.length}/{session.capacity}명)
           </h3>
@@ -1252,7 +1252,7 @@ export default function SessionDetailPage() {
 
       {/* Waitlist Queue */}
       {waitlisted.length > 0 && (
-        <section className="rounded-2xl border border-amber-200/80 bg-white p-4">
+        <section className="rounded-2xl border border-amber-300/80 bg-white p-4 shadow-sm">
           <h3 className="text-sm font-bold text-slate-900">
             대기열 ({waitlisted.length}명)
           </h3>
@@ -1306,7 +1306,7 @@ export default function SessionDetailPage() {
 
       {/* Pending Guest Requests (Admin view with inline Approve / Reject) */}
       {role === "admin" && pendingGuests.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <section className="rounded-2xl border border-amber-300/80 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
               <CheckCircle2 className="h-4 w-4 text-teal-700" />

@@ -66,8 +66,8 @@ export function SessionCommentsSection({
   }
 
   return (
-    <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
-      <div className="flex items-center justify-between">
+    <section className="space-y-3 rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
         <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
           <MessageSquare className="h-4 w-4 text-teal-700" />
           모임 댓글 ({comments.length})

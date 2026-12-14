@@ -274,7 +274,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   }
 
   return (
-    <div className="mx-auto min-h-dvh w-full max-w-[480px] bg-slate-50 shadow-xl shadow-slate-200/70">
+    <div className="mx-auto min-h-dvh w-full max-w-[480px] bg-slate-100 shadow-xl shadow-slate-300/60">
       <FirstLoginProfileModal />
       {/* Hero */}
       <section className="relative overflow-hidden bg-gradient-to-br from-teal-900 via-teal-800 to-emerald-800 px-5 pt-6 pb-7 text-white">
@@ -337,7 +337,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
         {/* Create Club Form (gated behind Kakao login when Supabase is configured) */}
         {showCreate &&
           (supabaseConfigured && !user ? (
-            <section className="space-y-3 rounded-2xl border border-amber-200 bg-white p-4 shadow-xs">
+            <section className="space-y-3 rounded-2xl border border-amber-300/80 bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-slate-900">
                   새 클럽 · 오픈채팅방 만들기
@@ -356,7 +356,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
           ) : (
             <form
               onSubmit={handleCreateSubmit}
-              className="rounded-2xl border border-teal-200 bg-white p-4 shadow-xs"
+              className="rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm"
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-slate-900">새 클럽 생성</h2>
@@ -574,8 +574,8 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
           liveClubs.some(
             (c) => c.myMemberStatus === "active" || c.myMemberStatus === "pending"
           ) && (
-            <section className="rounded-2xl border border-teal-200 bg-white p-4">
-              <div className="flex items-center justify-between">
+            <section className="rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                 <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-teal-900">
                   <span className="h-2 w-2 rounded-full bg-teal-600" />
                   내 가입 클럽 (
@@ -616,8 +616,8 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
           });
 
           return (
-            <section className="rounded-2xl border border-amber-200 bg-white p-4">
-              <div className="flex items-center justify-between gap-2">
+            <section className="rounded-2xl border border-amber-300/80 bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between gap-2 border-b border-amber-100 pb-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-amber-900">
                     <UserPlus className="h-3.5 w-3.5 text-amber-600" />
@@ -840,8 +840,8 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             });
 
             return (
-              <section className="rounded-2xl border border-emerald-200 bg-white p-4">
-                <div className="flex items-center justify-between">
+              <section className="rounded-2xl border border-emerald-300/80 bg-white p-4 shadow-sm">
+                <div className="flex items-center justify-between border-b border-emerald-100 pb-2.5">
                   <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-emerald-800">
                     <span className="h-2 w-2 rounded-full bg-emerald-500" />
                     운영 중인 클럽 ({filteredClubs.length})
@@ -947,8 +947,8 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
 
         {/* My Custom Clubs (if created in local demo) */}
         {customClubs.length > 0 && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-4">
-            <h2 className="text-xs font-bold tracking-wide text-slate-500 uppercase">
+          <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+            <h2 className="border-b border-slate-100 pb-2 text-xs font-bold tracking-wide text-slate-600 uppercase">
               로컬 데모 클럽
             </h2>
             <div className="mt-2.5 space-y-2">
@@ -970,8 +970,10 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
         )}
 
         {/* Invite code quick join */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-bold text-slate-900">초대 코드로 바로 이동</h2>
+        <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+          <h2 className="border-b border-slate-100 pb-2 text-sm font-bold text-slate-900">
+            초대 코드로 바로 이동
+          </h2>
           <form onSubmit={handleInviteGo} className="mt-2.5 flex gap-2">
             <input
               type="text"
@@ -1003,18 +1005,20 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
         </section>
 
         {/* Core Features Grid */}
-        <section className="space-y-2.5">
-          <h2 className="px-1 text-sm font-bold text-slate-900">클럽·오픈채팅방 맞춤 4대 기능</h2>
-          <div className="grid grid-cols-1 gap-2.5">
+        <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+          <h2 className="border-b border-slate-100 pb-2.5 text-sm font-bold text-slate-900">
+            클럽·오픈채팅방 맞춤 4대 기능
+          </h2>
+          <div className="divide-y divide-slate-100">
             {FEATURES.map((item) => {
               const Icon = item.icon;
               return (
                 <div
                   key={item.title}
-                  className="flex items-start gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5"
+                  className="flex items-start gap-3 py-3 first:pt-3 last:pb-0.5"
                 >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
-                    <Icon className="h-5 w-5" />
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-teal-100">
+                    <Icon className="h-4.5 w-4.5" />
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>

@@ -213,8 +213,8 @@ export function DuesManagementSection({
   return (
     <>
       {/* All-Period Cumulative Unpaid Dues Summary */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex items-center justify-between gap-2">
+      <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
           <h3 className="text-sm font-bold text-slate-900">전체 회비 미납 현황</h3>
           <span
             className={cn(
@@ -364,8 +364,8 @@ export function DuesManagementSection({
       </section>
 
       {/* Interactive Monthly Membership Dues Board */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex items-center justify-between gap-2">
+      <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-bold text-slate-900">월별 정기 회비판</h3>
             {availablePeriods.length > 0 && (

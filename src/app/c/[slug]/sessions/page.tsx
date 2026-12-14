@@ -219,7 +219,7 @@ export default function ClubSessionsPage() {
         <form
           noValidate
           onSubmit={handleCreateSession}
-          className="space-y-3 rounded-2xl border border-teal-200 bg-white p-4 shadow-xs"
+          className="space-y-3 rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm"
         >
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">
@@ -607,7 +607,7 @@ export default function ClubSessionsPage() {
             return (
               <article
                 key={session.id}
-                className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs"
+                className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">

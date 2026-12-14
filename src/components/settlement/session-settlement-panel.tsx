@@ -286,7 +286,7 @@ export function SessionSettlementPanel({
 
   if (!canViewSettlement) {
     return (
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+      <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
         <div className="flex items-center gap-2 text-slate-800">
           <Lock className="h-4 w-4 text-slate-500" />
           <h3 className="text-sm font-bold">
@@ -303,7 +303,7 @@ export function SessionSettlementPanel({
   return (
     <div className="space-y-3">
       {/* Header Control Bar */}
-      <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-300/80 bg-white px-4 py-3 shadow-sm">
         <div className="flex items-center gap-2">
           <Wallet className="h-4 w-4 text-teal-700" />
           <div>
@@ -349,7 +349,7 @@ export function SessionSettlementPanel({
       {role === "admin" && showCalculator && (
         <form
           onSubmit={handleSaveSettlement}
-          className="space-y-3 rounded-2xl border border-teal-200 bg-white p-4 shadow-xs"
+          className="space-y-3 rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm"
         >
           <SettlementFeeFields
             title="1/N 코트비 정산 계산기"
@@ -436,7 +436,7 @@ export function SessionSettlementPanel({
 
       {/* Active Settlement Card */}
       {activeSettlement ? (
-        <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div>
               <span className="rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800">

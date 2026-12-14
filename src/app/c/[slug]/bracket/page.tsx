@@ -371,7 +371,7 @@ export default function BracketPage() {
 
       {/* Session & Bracket Generator Controls */}
       {sessions.length > 0 && selectedSession && (
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+        <section className="space-y-3 rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-2">
             <label className="text-[11px] font-semibold text-slate-500">모임 선택</label>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700">
@@ -960,9 +960,9 @@ export default function BracketPage() {
 
       {/* Session Live Standings Mini-Card */}
       {standings.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
           <h3 className="text-sm font-bold text-slate-900">오늘의 모임 순위</h3>
-          <p className="text-[11px] text-slate-500">완료된 경기 기준 승점 · 득실차 집계</p>
+          <p className="border-b border-slate-100 pb-2 text-[11px] text-slate-500">완료된 경기 기준 승점 · 득실차 집계</p>
           <ul className="mt-2.5 divide-y divide-slate-100">
             {standings.map((row, idx) => {
               const basePart = participantMap.get(row.participantId);

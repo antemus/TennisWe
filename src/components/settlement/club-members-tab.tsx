@@ -286,9 +286,9 @@ export function ClubMembersTab({
       {role === "admin" && (
         <form
           onSubmit={handleSaveClubSettings}
-          className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4"
+          className="space-y-2.5 rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
             <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
               <Settings className="h-4 w-4 text-teal-700" />
               클럽 정보 · 운영 설정
@@ -478,8 +478,8 @@ export function ClubMembersTab({
 
       {/* Pending Member Join Approval Queue */}
       {(pendingMembers.length > 0 || club.requireJoinApproval) && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-4">
-          <div className="flex items-center justify-between">
+        <section className="rounded-2xl border border-amber-300/80 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
             <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
               <UserCheck className="h-4 w-4 text-amber-600" />
               정회원 가입 승인 대기 ({pendingMembers.length}명)
@@ -543,8 +543,8 @@ export function ClubMembersTab({
       )}
 
       {/* Member Directory */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-bold text-slate-900">
+      <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+        <h2 className="border-b border-slate-100 pb-2.5 text-sm font-bold text-slate-900">
           정회원 명단 ({activeMembers.length}명)
         </h2>
         <ul className="mt-3 divide-y divide-slate-100">
@@ -746,8 +746,8 @@ export function ClubMembersTab({
 
       {/* Inactive Members (Admin Only) */}
       {role === "admin" && inactiveMembers.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-4">
-          <div className="flex items-center justify-between">
+        <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
             <h2 className="text-sm font-bold text-slate-700">
               비활성 회원 ({inactiveMembers.length}명)
             </h2>
@@ -788,7 +788,7 @@ export function ClubMembersTab({
 
       {/* Owner-Only Club Deletion Zone */}
       {isOwner && slug !== "gangnam-rally" && (
-        <section className="rounded-2xl border border-rose-200 bg-rose-50/40 p-4">
+        <section className="rounded-2xl border border-rose-300 bg-rose-50/50 p-4 shadow-sm">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="flex items-center gap-1.5 text-sm font-bold text-rose-900">

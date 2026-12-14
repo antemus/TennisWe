@@ -137,8 +137,8 @@ export default function MemberProfilePage() {
       </section>
 
       {/* Best Partners TOP 3 */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex items-center gap-1.5">
+      <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+        <div className="flex items-center gap-1.5 border-b border-slate-100 pb-2.5">
           <HeartHandshake className="h-4 w-4 text-teal-700" />
           <h3 className="text-sm font-bold text-slate-900">베스트 파트너 TOP 3</h3>
         </div>
@@ -170,8 +170,8 @@ export default function MemberProfilePage() {
       </section>
 
       {/* Major Opponents */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex items-center gap-1.5">
+      <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+        <div className="flex items-center gap-1.5 border-b border-slate-100 pb-2.5">
           <Swords className="h-4 w-4 text-amber-600" />
           <h3 className="text-sm font-bold text-slate-900">주요 상대 전적</h3>
         </div>
@@ -196,8 +196,8 @@ export default function MemberProfilePage() {
       </section>
 
       {/* Recent Match History */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex items-center justify-between">
+      <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
           <div className="flex items-center gap-1.5">
             <History className="h-4 w-4 text-teal-700" />
             <h3 className="text-sm font-bold text-slate-900">최근 경기 기록</h3>

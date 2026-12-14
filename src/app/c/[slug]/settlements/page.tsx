@@ -96,7 +96,7 @@ function SettlementsContent() {
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-300/80 bg-white px-3.5 py-2.5 text-xs shadow-sm">
             <span className="text-slate-600">
               모임별 1/N 코트비 정산은 모임 일정에서 관리할 수 있습니다.
             </span>
@@ -110,7 +110,7 @@ function SettlementsContent() {
           </div>
 
           {!canViewMemberDetails ? (
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 text-center">
+            <section className="rounded-2xl border border-slate-300/80 bg-white p-5 text-center shadow-sm">
               <Lock className="mx-auto h-6 w-6 text-slate-400" />
               <h3 className="mt-2 text-sm font-bold text-slate-900">
                 정회원 전용 정기 회비 관리
@@ -141,7 +141,7 @@ function SettlementsContent() {
           )}
         </div>
       ) : !canViewMemberDetails ? (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 text-center">
+        <section className="rounded-2xl border border-slate-300/80 bg-white p-5 text-center shadow-sm">
           <Lock className="mx-auto h-6 w-6 text-slate-400" />
           <h3 className="mt-2 text-sm font-bold text-slate-900">
             정회원 전용 클럽 · 회원 관리

@@ -80,7 +80,7 @@ export default function RankingPage() {
 
       {/* Privacy Notice for Guests / Anonymous */}
       {!canViewMemberDetails && (
-        <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 text-xs text-slate-600">
+        <div className="flex items-center gap-2 rounded-2xl border border-slate-300/80 bg-white p-3.5 text-xs text-slate-600 shadow-sm">
           <Lock className="h-4 w-4 shrink-0 text-slate-500" />
           <span>
             비로그인 및 게스트 열람 중에는 회원 이름·NTRP·세부 전적이 마스킹 처리됩니다.
@@ -130,10 +130,10 @@ export default function RankingPage() {
                 key={member.id}
                 href={`/c/${slug}/members/${member.id}`}
                 className={cn(
-                  "block rounded-2xl border p-3 text-center transition hover:border-teal-300",
+                  "block rounded-2xl border p-3 text-center shadow-sm transition hover:border-teal-400",
                   member.rank === 1
                     ? "border-amber-300 bg-gradient-to-b from-amber-50 to-white"
-                    : "border-slate-200 bg-white"
+                    : "border-slate-300/80 bg-white"
                 )}
               >
                 {cardInner}
@@ -142,10 +142,10 @@ export default function RankingPage() {
               <div
                 key={member.id}
                 className={cn(
-                  "block rounded-2xl border p-3 text-center",
+                  "block rounded-2xl border p-3 text-center shadow-sm",
                   member.rank === 1
                     ? "border-amber-300 bg-gradient-to-b from-amber-50 to-white"
-                    : "border-slate-200 bg-white"
+                    : "border-slate-300/80 bg-white"
                 )}
               >
                 {cardInner}
@@ -156,7 +156,7 @@ export default function RankingPage() {
       )}
 
       {/* Full Leaderboard */}
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <section className="overflow-hidden rounded-2xl border border-slate-300/80 bg-white shadow-sm">
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
           <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
             <Medal className="h-4 w-4 text-teal-700" />

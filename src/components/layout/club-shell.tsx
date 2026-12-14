@@ -118,6 +118,17 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   const isLoading = loadingClubSlug === slug && !snapshot && !gateInfo;
   const isClubMissing = !isLoading && !snapshot && !gateInfo;
   const clubName = snapshot?.club.name ?? gateInfo?.name ?? (isClubMissing ? "클럽 없음" : slug);
+  const clubRegion = snapshot?.club.region || gateInfo?.region || "";
+  const clubIsRecruiting = Boolean(
+    snapshot?.club.isRecruitingMembers || gateInfo?.isRecruitingMembers
+  );
+  const clubDescription =
+    snapshot?.club.description || gateInfo?.description || "";
+  const clubIsPrivate = snapshot
+    ? !snapshot.club.isPublic
+    : gateInfo
+      ? !gateInfo.isPublic
+      : false;
   const isPrivateBlocked =
     mode === "live"
       ? Boolean(!snapshot && gateInfo && !gateInfo.isPublic && gateInfo.myStatus !== "active")
@@ -337,10 +348,10 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col bg-slate-50 shadow-xl shadow-slate-200/70">
+    <div className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col bg-slate-100 shadow-xl shadow-slate-300/60">
       <FirstLoginProfileModal />
       {/* Sticky Top Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 px-4 pt-3 pb-2.5 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white px-4 pt-3 pb-2.5 shadow-xs">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <Link
@@ -350,21 +361,16 @@ export function ClubShell({ slug, children }: ClubShellProps) {
             >
               <ChevronLeft className="h-4 w-4" />
             </Link>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="inline-block h-2 w-2 rounded-full bg-lime-400 ring-2 ring-teal-700" />
-                <span className="text-[11px] font-semibold tracking-tight text-teal-700">
-                  {siteConfig.name}
+            <div className="flex items-center gap-1.5">
+              <span className="inline-block h-2 w-2 rounded-full bg-lime-400 ring-2 ring-teal-700" />
+              <span className="text-xs font-bold tracking-tight text-teal-700">
+                {siteConfig.name}
+              </span>
+              {mode === "demo" && !isClubMissing && (
+                <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
+                  DEMO
                 </span>
-                {mode === "demo" && !isClubMissing && (
-                  <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
-                    DEMO
-                  </span>
-                )}
-              </div>
-              <h1 className="truncate text-base font-bold tracking-tight text-slate-900">
-                {clubName}
-              </h1>
+              )}
             </div>
           </div>
 
@@ -389,9 +395,40 @@ export function ClubShell({ slug, children }: ClubShellProps) {
           </div>
         </div>
 
+        {!isClubMissing && (
+          <div className="mt-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h1 className="truncate text-lg font-extrabold tracking-tight text-slate-900">
+                {clubName}
+              </h1>
+              {clubRegion && (
+                <span className="shrink-0 rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800 ring-1 ring-teal-200/80">
+                  {clubRegion}
+                </span>
+              )}
+              {clubIsRecruiting && (
+                <span className="shrink-0 rounded-md bg-lime-100 px-2 py-0.5 text-[11px] font-bold text-teal-900 ring-1 ring-lime-300">
+                  회원 모집중
+                </span>
+              )}
+              {clubIsPrivate && (
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-slate-200/80 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                  <Lock className="h-3 w-3" />
+                  비공개
+                </span>
+              )}
+            </div>
+            {clubDescription && (
+              <p className="mt-1 line-clamp-1 text-xs text-slate-500">
+                {clubDescription}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Live status bar OR Demo role switcher */}
         {isClubMissing ? null : mode === "live" ? (
-          <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-emerald-50/80 px-3 py-1.5 text-[11px]">
+          <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/80 px-3 py-1.5 text-[11px]">
             <div className="min-w-0 truncate font-medium text-emerald-900">
               {isPrivateBlocked ? (
                 <span className="inline-flex items-center gap-1 text-slate-700">
@@ -455,7 +492,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
             </div>
           </div>
         ) : (
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-slate-100 p-1">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-slate-200/80 bg-slate-100 p-1">
             <div className="flex items-center gap-1.5 pl-1.5">
               <span className="text-[11px] font-medium text-slate-500">시점 체험</span>
               <button
@@ -647,7 +684,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
         {mode === "live" && snapshot && user && !myMember && (
           <form
             onSubmit={handleJoinClubSubmit}
-            className="mb-4 space-y-2.5 rounded-2xl border border-teal-200 bg-white p-3.5 shadow-2xs"
+            className="mb-4 space-y-2.5 rounded-2xl border border-teal-300 bg-white p-4 shadow-sm"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-bold text-teal-900">
@@ -665,45 +702,65 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 닉네임 양식 안내: <strong>{snapshot.club.nicknameRule}</strong>
               </p>
             )}
-            <div className="grid grid-cols-[1fr_auto_auto] gap-1.5">
-              <input
-                type="text"
-                required
-                value={joinNickname}
-                onChange={(e) => setJoinNickname(e.target.value)}
-                placeholder="오픈채팅방에서 쓰는 닉네임 직접 입력 *"
-                className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
-              />
-              <select
-                value={joinGender}
-                onChange={(e) => setJoinGender(e.target.value as Gender)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold"
-              >
-                <option value="M">남</option>
-                <option value="F">여</option>
-              </select>
-              <input
-                type="number"
-                step="0.5"
-                min={1.0}
-                max={6.0}
-                value={joinNtrp}
-                onChange={(e) => setJoinNtrp(Number(e.target.value))}
-                aria-label="NTRP"
-                className="w-16 rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold"
-              />
+            <div className="grid grid-cols-[minmax(0,1fr)_68px_72px] gap-1.5">
+              <div className="min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  닉네임 *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={joinNickname}
+                  onChange={(e) => setJoinNickname(e.target.value)}
+                  placeholder="오픈채팅방 닉네임 *"
+                  className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                />
+              </div>
+              <div className="min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  성별
+                </label>
+                <select
+                  aria-label="성별"
+                  value={joinGender}
+                  onChange={(e) => setJoinGender(e.target.value as Gender)}
+                  className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold"
+                >
+                  <option value="M">남</option>
+                  <option value="F">여</option>
+                </select>
+              </div>
+              <div className="min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  NTRP
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min={1.0}
+                  max={6.0}
+                  value={joinNtrp}
+                  onChange={(e) => setJoinNtrp(Number(e.target.value))}
+                  aria-label="NTRP"
+                  placeholder="3.0"
+                  className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold outline-none focus:border-teal-600"
+                />
+              </div>
             </div>
             <NtrpGuideHelper
               currentNtrp={joinNtrp}
               onSelect={(val) => setJoinNtrp(val)}
             />
             <div>
+              <label className="block text-[11px] font-semibold text-slate-600">
+                실명 / 입금자명
+              </label>
               <input
                 type="text"
                 value={joinDepositorName}
                 onChange={(e) => setJoinDepositorName(e.target.value)}
                 placeholder="실명 / 입금자명 (정산 확인 · 클럽 설정에 따라 공개)"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
               />
             </div>
             {joinError && (
@@ -724,7 +781,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
         )}
 
         {isLoading ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+          <div className="rounded-2xl border border-slate-300/80 bg-white p-8 text-center text-xs text-slate-500 shadow-sm">
             클럽 데이터를 불러오는 중...
           </div>
         ) : isPrivateBlocked ? (
@@ -807,7 +864,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
               </section>
             )}
 
-            <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <section className="space-y-3 rounded-2xl border border-slate-300/80 bg-white p-5 shadow-sm">
               <div className="flex items-start justify-between gap-2 text-sm font-bold text-slate-900">
                 <div className="flex items-center gap-2">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
@@ -908,41 +965,67 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                     </p>
                   )}
                 </div>
-                <div className="grid grid-cols-[1fr_auto_auto] gap-1.5">
+                <div className="grid grid-cols-[minmax(0,1fr)_68px_72px] gap-1.5">
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-semibold text-slate-600">
+                      닉네임 *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={joinNickname}
+                      onChange={(e) => setJoinNickname(e.target.value)}
+                      placeholder="오픈채팅방 닉네임 *"
+                      className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-semibold text-slate-600">
+                      성별
+                    </label>
+                    <select
+                      aria-label="성별"
+                      value={joinGender}
+                      onChange={(e) => setJoinGender(e.target.value as Gender)}
+                      className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold"
+                    >
+                      <option value="M">남</option>
+                      <option value="F">여</option>
+                    </select>
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-semibold text-slate-600">
+                      NTRP
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={1.0}
+                      max={6.0}
+                      value={joinNtrp}
+                      onChange={(e) => setJoinNtrp(Number(e.target.value))}
+                      aria-label="NTRP"
+                      placeholder="3.0"
+                      className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold outline-none focus:border-teal-600"
+                    />
+                  </div>
+                </div>
+                <NtrpGuideHelper
+                  currentNtrp={joinNtrp}
+                  onSelect={(val) => setJoinNtrp(val)}
+                />
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    실명 / 입금자명
+                  </label>
                   <input
                     type="text"
-                    required
-                    value={joinNickname}
-                    onChange={(e) => setJoinNickname(e.target.value)}
-                    placeholder="오픈채팅방 닉네임 직접 입력 *"
-                    className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
-                  />
-                  <select
-                    value={joinGender}
-                    onChange={(e) => setJoinGender(e.target.value as Gender)}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold"
-                  >
-                    <option value="M">남</option>
-                    <option value="F">여</option>
-                  </select>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min={1.0}
-                    max={6.0}
-                    value={joinNtrp}
-                    onChange={(e) => setJoinNtrp(Number(e.target.value))}
-                    aria-label="NTRP"
-                    className="w-16 rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold"
+                    value={joinDepositorName}
+                    onChange={(e) => setJoinDepositorName(e.target.value)}
+                    placeholder="실명 / 입금자명 (정산 확인 · 클럽 설정에 따라 공개)"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
                   />
                 </div>
-                <input
-                  type="text"
-                  value={joinDepositorName}
-                  onChange={(e) => setJoinDepositorName(e.target.value)}
-                  placeholder="실명 / 입금자명 (정산 확인 · 클럽 설정에 따라 공개)"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
-                />
                 {joinError && (
                   <p className="text-[11px] font-semibold text-rose-600">{joinError}</p>
                 )}
@@ -972,7 +1055,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
       {!isPrivateBlocked && !isClubMissing && (
         <nav
           aria-label="클럽 하단 메뉴"
-          className="pb-safe fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-slate-200 bg-white/95 px-2 pt-1.5 backdrop-blur-md"
+          className="pb-safe fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-slate-200 bg-white/95 px-2 pt-1.5 shadow-[0_-2px_10px_rgba(15,23,42,0.05)] backdrop-blur-md"
         >
           <ul className="grid grid-cols-5 gap-1">
             {tabs.map((tab) => {
