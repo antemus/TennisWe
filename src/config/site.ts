@@ -10,7 +10,8 @@ export const siteConfig = {
   description:
     "번개 모집 공지 복사, 선착순·대기열 관리, 자동 대진표(KDK·한울·밸런스), 랭킹/ELO, 1/N 정산까지 한 링크로 끝내세요.",
   defaultClubSlug: "gangnam-rally",
-  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://tenniswe.app",
+  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://tenniswe.irunda.co.kr",
+  contactEmail: process.env.NEXT_PUBLIC_CONTACT_EMAIL || "support@irunda.co.kr",
   themeColor: "#0F766E",
   backgroundColor: "#F8FAFC",
 } as const;

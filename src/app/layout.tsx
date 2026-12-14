@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { AuthProvider } from "@/components/providers/auth-provider";
 import { DemoProvider } from "@/components/providers/demo-provider";
+import { PwaRegister } from "@/components/pwa/pwa-register";
 import { siteConfig } from "@/config/site";
 import "./globals.css";
 
@@ -13,8 +14,18 @@ export const metadata: Metadata = {
   description: siteConfig.description,
   applicationName: siteConfig.name,
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [
+      { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
+  appleWebApp: {
+    capable: true,
+    title: siteConfig.name,
+    statusBarStyle: "default",
   },
   openGraph: {
     type: "website",
@@ -45,6 +56,7 @@ export default function RootLayout({
   return (
     <html lang="ko">
       <body className="font-sans antialiased">
+        <PwaRegister />
         <AuthProvider>
           <DemoProvider>{children}</DemoProvider>
         </AuthProvider>

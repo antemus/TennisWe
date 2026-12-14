@@ -967,6 +967,25 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             })}
           </div>
         </section>
+
+        <footer className="border-t border-slate-200/80 pt-4 pb-2 text-center text-[11px] text-slate-500">
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link href="/privacy" className="font-semibold hover:text-slate-800 hover:underline">
+              개인정보처리방침
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/terms" className="hover:text-slate-800 hover:underline">
+              이용약관
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/account-deletion" className="hover:text-slate-800 hover:underline">
+              계정 삭제 안내
+            </Link>
+          </div>
+          <p className="mt-1.5 text-[10px] text-slate-400">
+            © {siteConfig.name} · {siteConfig.contactEmail}
+          </p>
+        </footer>
       </div>
     </div>
   );
