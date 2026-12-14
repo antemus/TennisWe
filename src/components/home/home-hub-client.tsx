@@ -762,6 +762,15 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
               </section>
             ) : (
               <>
+                {/* My Activity Card (Inline Tabs) */}
+                <MyActivityBoard
+                  embedded
+                  activity={resolvedMyActivity}
+                  supabaseConfigured={supabaseConfigured}
+                  loading={loadingMyActivity}
+                  onRefresh={supabaseConfigured ? loadMyActivity : undefined}
+                />
+
                 {/* My Joined Clubs */}
                 {supabaseConfigured && (
                   <section className="rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm">
@@ -824,15 +833,6 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                     </div>
                   </section>
                 )}
-
-                {/* My Activity Card (Inline Tabs) */}
-                <MyActivityBoard
-                  embedded
-                  activity={resolvedMyActivity}
-                  supabaseConfigured={supabaseConfigured}
-                  loading={loadingMyActivity}
-                  onRefresh={supabaseConfigured ? loadMyActivity : undefined}
-                />
               </>
             )}
           </div>
