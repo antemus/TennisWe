@@ -294,3 +294,92 @@ export interface ClubSnapshot {
   notices?: ClubNotice[];
   sessionComments?: SessionComment[];
 }
+
+export interface MyMembershipActivity {
+  memberId: number;
+  clubId: number;
+  clubSlug: string;
+  clubName: string;
+  clubRegion: string;
+  clubIsPublic: boolean;
+  nickname: string;
+  role: ClubRole;
+  ntrp: number;
+  eloRating: number;
+  status: "active" | "pending" | "inactive";
+  joinedAt: string;
+}
+
+export interface MyGuestRequestActivity {
+  id: number;
+  clubId: number;
+  clubSlug: string;
+  clubName: string;
+  sessionId: number;
+  sessionTitle: string;
+  sessionStartsAt: string;
+  sessionEndsAt: string;
+  sessionLocation: string;
+  sessionStatus: SessionStatus;
+  name: string;
+  status: GuestRequestStatus;
+  note: string;
+  createdAt: string;
+}
+
+export interface MyParticipationActivity {
+  participantId: number;
+  sessionId: number;
+  clubId: number;
+  clubSlug: string;
+  clubName: string;
+  sessionType: SessionType;
+  sessionTitle: string;
+  startsAt: string;
+  endsAt: string;
+  location: string;
+  courtInfo: string;
+  capacity: number;
+  sessionStatus: SessionStatus;
+  participantStatus: ParticipantStatus;
+  waitlistOrder?: number | null;
+  isGuest: boolean;
+  displayName: string;
+}
+
+export interface MySettlementActivity {
+  itemId: number;
+  settlementId: number;
+  sessionId: number;
+  clubId: number;
+  clubSlug: string;
+  clubName: string;
+  sessionTitle: string;
+  startsAt: string;
+  amount: number;
+  isPaid: boolean;
+  paymentRequested: boolean;
+  bankInfo: string;
+  isGuest: boolean;
+}
+
+export interface MyDueActivity {
+  dueId: number;
+  clubId: number;
+  clubSlug: string;
+  clubName: string;
+  periodKey: string;
+  amount: number;
+  isPaid: boolean;
+  paymentRequested: boolean;
+  note: string;
+  bankInfo: string;
+}
+
+export interface MyActivitySummary {
+  memberships: MyMembershipActivity[];
+  guestRequests: MyGuestRequestActivity[];
+  participations: MyParticipationActivity[];
+  settlementItems: MySettlementActivity[];
+  membershipDues: MyDueActivity[];
+}

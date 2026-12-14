@@ -18,7 +18,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
 import { FirstLoginProfileModal } from "@/components/profile/first-login-profile-modal";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -32,10 +32,16 @@ import {
   sortDirectoryClubs,
 } from "@/lib/club-directory";
 import {
+  EMPTY_MY_ACTIVITY,
+  summarizeMyActivityCounts,
+} from "@/lib/my-activity";
+import {
   fetchClubGateInfoLive,
   fetchGuestRecruitSessionsLive,
 } from "@/lib/supabase/club-repository";
+import { fetchMyActivityLive } from "@/lib/supabase/my-activity-repository";
 import {
+  cn,
   formatSessionDate,
   formatSessionFeeSummary,
   formatSessionTypeLabel,
@@ -43,7 +49,7 @@ import {
   getErrorMessage,
   KOREA_REGIONS,
 } from "@/lib/utils";
-import type { Club, GuestRecruitSessionItem } from "@/types/domain";
+import type { Club, GuestRecruitSessionItem, MyActivitySummary } from "@/types/domain";
 
 interface HomeHubClientProps {
   supabaseConfigured: boolean;
@@ -118,6 +124,24 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [guestRegionSource, setGuestRegionSource] = useState<
     "none" | "profile" | "club" | "manual"
   >("none");
+  const [myActivity, setMyActivity] = useState<MyActivitySummary>(EMPTY_MY_ACTIVITY);
+  const [loadingMyActivity, setLoadingMyActivity] = useState(false);
+
+  const loadMyActivity = useCallback(async () => {
+    if (!supabaseConfigured || !user?.id) {
+      setMyActivity(EMPTY_MY_ACTIVITY);
+      return;
+    }
+    setLoadingMyActivity(true);
+    try {
+      const result = await fetchMyActivityLive(user.id);
+      setMyActivity(result);
+    } catch {
+      // Keep Home Hub usable even if My Activity fetch fails
+    } finally {
+      setLoadingMyActivity(false);
+    }
+  }, [supabaseConfigured, user?.id]);
 
   async function loadGuestSessions() {
     if (!supabaseConfigured) return;
@@ -147,6 +171,10 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
     void loadGuestSessions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supabaseConfigured]);
+
+  useEffect(() => {
+    void loadMyActivity();
+  }, [loadMyActivity]);
 
   useEffect(() => {
     setGuestRegionManual(false);
@@ -568,6 +596,91 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             </form>
           ))}
 
+        {/* My Activity Summary Card */}
+        {((supabaseConfigured && user) || !supabaseConfigured) &&
+          (() => {
+            const activityCounts = summarizeMyActivityCounts(myActivity);
+            return (
+              <section className="rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                  <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-teal-900">
+                    <span className="h-2 w-2 rounded-full bg-teal-600" />
+                    내 활동 모아보기
+                  </h2>
+                  <Link
+                    href="/my"
+                    className="inline-flex items-center gap-0.5 text-[11px] font-bold text-teal-700 hover:underline"
+                  >
+                    전체 보기
+                    <ArrowRight className="h-3 w-3" />
+                  </Link>
+                </div>
+
+                {!supabaseConfigured ? (
+                  <Link
+                    href="/my"
+                    className="mt-2.5 flex items-center justify-between rounded-xl border border-teal-200/80 bg-teal-50/50 px-3 py-2.5 text-xs font-bold text-teal-900 transition hover:bg-teal-50"
+                  >
+                    <span>내 참여 모임 · 정산 · 신청 현황 한눈에 보기</span>
+                    <ArrowRight className="h-3.5 w-3.5 text-teal-700" />
+                  </Link>
+                ) : loadingMyActivity ? (
+                  <p className="mt-2.5 py-2 text-center text-[11px] text-slate-500">
+                    내 활동 내역을 불러오는 중...
+                  </p>
+                ) : (
+                  <div className="mt-2.5 grid grid-cols-3 gap-2">
+                    <Link
+                      href="/my?tab=sessions"
+                      className="rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-center transition hover:border-teal-300 hover:bg-teal-50/40"
+                    >
+                      <p className="text-[10px] font-semibold text-slate-500">
+                        예정 모임
+                      </p>
+                      <p className="mt-0.5 text-sm font-extrabold text-teal-800">
+                        {activityCounts.upcomingParticipationCount}건
+                      </p>
+                    </Link>
+                    <Link
+                      href="/my?tab=payments"
+                      className={cn(
+                        "rounded-xl border px-2.5 py-2 text-center transition",
+                        activityCounts.totalUnpaidCount > 0
+                          ? "border-amber-300 bg-amber-50/70 hover:bg-amber-50"
+                          : "border-slate-200 bg-slate-50/80 hover:border-teal-300"
+                      )}
+                    >
+                      <p className="text-[10px] font-semibold text-slate-500">
+                        미입금·미납
+                      </p>
+                      <p
+                        className={cn(
+                          "mt-0.5 text-sm font-extrabold",
+                          activityCounts.totalUnpaidCount > 0
+                            ? "text-amber-700"
+                            : "text-emerald-700"
+                        )}
+                      >
+                        {activityCounts.totalUnpaidCount}건
+                      </p>
+                    </Link>
+                    <Link
+                      href="/my?tab=applications"
+                      className="rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-center transition hover:border-teal-300 hover:bg-teal-50/40"
+                    >
+                      <p className="text-[10px] font-semibold text-slate-500">
+                        신청 대기
+                      </p>
+                      <p className="mt-0.5 text-sm font-extrabold text-slate-900">
+                        {activityCounts.pendingApplicationCount}건
+                      </p>
+                    </Link>
+                  </div>
+                )}
+              </section>
+            );
+          })()}
+
         {/* My Joined Clubs (when signed in) */}
         {supabaseConfigured &&
           user &&
@@ -851,6 +964,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                     onClick={() => {
                       void refreshLiveClubs();
                       void loadGuestSessions();
+                      void loadMyActivity();
                     }}
                     className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
                   >
