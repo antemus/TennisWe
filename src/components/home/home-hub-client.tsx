@@ -55,6 +55,8 @@ interface HomeHubClientProps {
   supabaseConfigured: boolean;
 }
 
+type HomeTab = "my" | "guests" | "clubs";
+
 const FEATURES = [
   {
     icon: CalendarCheck2,
@@ -126,6 +128,8 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   >("none");
   const [myActivity, setMyActivity] = useState<MyActivitySummary>(EMPTY_MY_ACTIVITY);
   const [loadingMyActivity, setLoadingMyActivity] = useState(false);
+  const [activeTab, setActiveTab] = useState<HomeTab>("clubs");
+  const [tabManuallySet, setTabManuallySet] = useState(false);
 
   const loadMyActivity = useCallback(async () => {
     if (!supabaseConfigured || !user?.id) {
@@ -165,7 +169,17 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
     if (params.get("create") === "1") {
       setShowCreate(true);
     }
+    const tabParam = params.get("tab");
+    if (tabParam === "my" || tabParam === "guests" || tabParam === "clubs") {
+      setActiveTab(tabParam);
+      setTabManuallySet(true);
+    }
   }, []);
+
+  useEffect(() => {
+    if (tabManuallySet) return;
+    setActiveTab(supabaseConfigured && user ? "my" : "clubs");
+  }, [supabaseConfigured, tabManuallySet, user]);
 
   useEffect(() => {
     void loadGuestSessions();
@@ -301,54 +315,171 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
     setInviteError("일치하는 초대코드 또는 클럽을 찾을 수 없습니다. 코드를 다시 확인해 주세요.");
   }
 
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const visibleDirectoryClubs = sortDirectoryClubs(
+    liveClubs.filter((club) => !isClubDirectoryHidden(club))
+  );
+  const myJoinedClubs = liveClubs.filter(
+    (c) => c.myMemberStatus === "active" || c.myMemberStatus === "pending"
+  );
+  const activityCounts = summarizeMyActivityCounts(myActivity);
+  const myAttentionCount =
+    activityCounts.totalUnpaidCount + activityCounts.pendingApplicationCount;
+
+  const filteredGuestSessions = guestSessions.filter((item) => {
+    if (guestRegionFilter !== "all" && item.clubRegion !== guestRegionFilter) {
+      return false;
+    }
+    if (trimmedQuery) {
+      const hay = `${item.clubName} ${item.clubRegion} ${item.title} ${item.location}`.toLowerCase();
+      if (!hay.includes(trimmedQuery)) return false;
+    }
+    return true;
+  });
+
+  const filteredClubs = visibleDirectoryClubs.filter((club) => {
+    if (visibilityFilter === "public" && !club.isPublic) return false;
+    if (recruitingOnly && !club.isRecruitingMembers) return false;
+    if (regionFilter !== "all" && (club.region || "") !== regionFilter) {
+      return false;
+    }
+    if (trimmedQuery) {
+      const haystack = `${club.name} ${club.region ?? ""} ${club.description} ${club.recruitmentNote ?? ""}`.toLowerCase();
+      if (!haystack.includes(trimmedQuery)) return false;
+    }
+    return true;
+  });
+
+  function selectTab(nextTab: HomeTab) {
+    setActiveTab(nextTab);
+    setTabManuallySet(true);
+  }
+
   return (
     <div className="mx-auto min-h-dvh w-full max-w-[480px] bg-slate-100 shadow-xl shadow-slate-300/60">
       <FirstLoginProfileModal />
-      {/* Hero */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-teal-900 via-teal-800 to-emerald-800 px-5 pt-6 pb-7 text-white">
-        <div className="absolute -top-10 -right-10 h-40 w-40 rounded-full bg-lime-300/15 blur-2xl" />
+      {/* Compact Hero */}
+      <section className="relative overflow-hidden bg-gradient-to-br from-teal-900 via-teal-800 to-emerald-800 px-4 pt-3.5 pb-4 text-white">
+        <div className="absolute -top-10 -right-10 h-32 w-32 rounded-full bg-lime-300/15 blur-2xl" />
         <div className="relative flex items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium backdrop-blur-xs">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold backdrop-blur-xs">
             <span className="h-2 w-2 rounded-full bg-lime-300" />
             <span>{siteConfig.name}</span>
           </div>
           <KakaoLoginButton compact nextPath="/" />
         </div>
 
-        <h1 className="mt-4 text-2xl leading-snug font-bold tracking-tight">
-          테니스We
-          <span className="mt-0.5 block text-base font-semibold text-lime-300">
-            테니스 클럽 · 오픈채팅방 운영 플랫폼
-          </span>
-        </h1>
-        <p className="mt-2 text-xs leading-relaxed text-teal-50/90">
-          모임 모집 · 자동 대진표 · 랭킹 · 1/N 정산을 한 링크로 간편하게 관리하세요.
-        </p>
+        <div className="relative mt-2.5">
+          <h1 className="flex flex-wrap items-baseline gap-x-2 text-lg leading-tight font-extrabold tracking-tight">
+            <span>테니스We</span>
+            <span className="text-xs font-semibold text-lime-300">
+              테니스 클럽 · 오픈채팅방 운영 플랫폼
+            </span>
+          </h1>
+          {!user && (
+            <p className="mt-1 text-[11px] leading-relaxed text-teal-50/90">
+              모임 모집 · 자동 대진표 · 랭킹 · 1/N 정산을 한 링크로 간편하게 관리하세요.
+            </p>
+          )}
+        </div>
 
-        <div className="mt-5 flex flex-col gap-2.5">
+        <div className="relative mt-3 grid grid-cols-2 gap-2">
           <Link
             href={`/c/${siteConfig.defaultClubSlug}`}
-            className="flex items-center justify-between rounded-2xl bg-lime-300 px-4 py-3.5 text-sm font-bold text-teal-950 shadow-md shadow-teal-950/20 transition hover:bg-lime-200 active:scale-[0.99]"
+            className="flex items-center justify-center gap-1.5 rounded-xl bg-lime-300 px-3 py-2.5 text-xs font-bold text-teal-950 shadow-sm shadow-teal-950/20 transition hover:bg-lime-200 active:scale-[0.99]"
           >
-            <span className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4" />
-              데모 클럽 체험하기 (강남 랠리방)
-            </span>
-            <ArrowRight className="h-4 w-4" />
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">데모 클럽 체험</span>
           </Link>
 
           <button
             type="button"
             onClick={() => setShowCreate((prev) => !prev)}
-            className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/25 bg-white/10 px-4 py-3 text-sm font-semibold text-white backdrop-blur-xs transition hover:bg-white/15"
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/15"
           >
-            <Plus className="h-4 w-4" />
-            새 클럽 / 오픈채팅방 만들기
+            <Plus className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">새 클럽 만들기</span>
           </button>
         </div>
       </section>
 
-      <div className="space-y-5 px-4 py-5">
+      {/* Sticky 3-Tab Navigation */}
+      <nav
+        aria-label="홈 메뉴"
+        className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 px-3 py-2 shadow-2xs backdrop-blur-md"
+      >
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+          <button
+            type="button"
+            onClick={() => selectTab("my")}
+            className={cn(
+              "inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition",
+              activeTab === "my"
+                ? "bg-white text-teal-800 shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            )}
+          >
+            <span className="truncate">내 활동·클럽</span>
+            {supabaseConfigured && user && myAttentionCount > 0 && (
+              <span className="rounded-full bg-amber-100 px-1.5 py-0.2 text-[10px] font-extrabold text-amber-800">
+                {myAttentionCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectTab("guests")}
+            className={cn(
+              "inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition",
+              activeTab === "guests"
+                ? "bg-white text-teal-800 shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            )}
+          >
+            <span className="truncate">게스트 모집</span>
+            {supabaseConfigured && guestSessions.length > 0 && (
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-0.2 text-[10px] font-bold",
+                  activeTab === "guests"
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-slate-200/80 text-slate-600"
+                )}
+              >
+                {guestSessions.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectTab("clubs")}
+            className={cn(
+              "inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition",
+              activeTab === "clubs"
+                ? "bg-white text-teal-800 shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            )}
+          >
+            <span className="truncate">클럽 찾기</span>
+            {supabaseConfigured && visibleDirectoryClubs.length > 0 && (
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-0.2 text-[10px] font-bold",
+                  activeTab === "clubs"
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-slate-200/80 text-slate-600"
+                )}
+              >
+                {visibleDirectoryClubs.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </nav>
+
+      <div className="space-y-4 px-4 py-4">
         {authError && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900">
             <div className="flex items-center gap-1.5 font-bold">
@@ -596,139 +727,173 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             </form>
           ))}
 
-        {/* My Activity Summary Card */}
-        {((supabaseConfigured && user) || !supabaseConfigured) &&
-          (() => {
-            const activityCounts = summarizeMyActivityCounts(myActivity);
-            return (
-              <section className="rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                  <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-teal-900">
-                    <span className="h-2 w-2 rounded-full bg-teal-600" />
-                    내 활동 모아보기
-                  </h2>
-                  <Link
-                    href="/my"
-                    className="inline-flex items-center gap-0.5 text-[11px] font-bold text-teal-700 hover:underline"
-                  >
-                    전체 보기
-                    <ArrowRight className="h-3 w-3" />
-                  </Link>
+        {/* TAB 1: My Activity & Joined Clubs */}
+        {activeTab === "my" && (
+          <div className="space-y-4">
+            {supabaseConfigured && !user ? (
+              <section className="space-y-3 rounded-2xl border border-slate-300/80 bg-white p-5 text-center shadow-sm">
+                <h2 className="text-sm font-bold text-slate-900">
+                  카카오 로그인 후 내 활동 · 클럽을 모아보세요
+                </h2>
+                <p className="text-xs leading-relaxed text-slate-600">
+                  가입한 클럽 바로가기, 참여 예정 모임, 미입금 정산·회비, 게스트
+                  신청 현황을 한눈에 확인할 수 있습니다.
+                </p>
+                <div className="pt-1">
+                  <KakaoLoginButton nextPath="/?tab=my" />
                 </div>
-
-                {!supabaseConfigured ? (
-                  <Link
-                    href="/my"
-                    className="mt-2.5 flex items-center justify-between rounded-xl border border-teal-200/80 bg-teal-50/50 px-3 py-2.5 text-xs font-bold text-teal-900 transition hover:bg-teal-50"
-                  >
-                    <span>내 참여 모임 · 정산 · 신청 현황 한눈에 보기</span>
-                    <ArrowRight className="h-3.5 w-3.5 text-teal-700" />
-                  </Link>
-                ) : loadingMyActivity ? (
-                  <p className="mt-2.5 py-2 text-center text-[11px] text-slate-500">
-                    내 활동 내역을 불러오는 중...
-                  </p>
-                ) : (
-                  <div className="mt-2.5 grid grid-cols-3 gap-2">
+              </section>
+            ) : (
+              <>
+                {/* My Activity Summary Card */}
+                <section className="rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-teal-900">
+                      <span className="h-2 w-2 rounded-full bg-teal-600" />
+                      내 활동 모아보기
+                    </h2>
                     <Link
-                      href="/my?tab=sessions"
-                      className="rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-center transition hover:border-teal-300 hover:bg-teal-50/40"
+                      href="/my"
+                      className="inline-flex items-center gap-0.5 text-[11px] font-bold text-teal-700 hover:underline"
                     >
-                      <p className="text-[10px] font-semibold text-slate-500">
-                        예정 모임
-                      </p>
-                      <p className="mt-0.5 text-sm font-extrabold text-teal-800">
-                        {activityCounts.upcomingParticipationCount}건
-                      </p>
-                    </Link>
-                    <Link
-                      href="/my?tab=payments"
-                      className={cn(
-                        "rounded-xl border px-2.5 py-2 text-center transition",
-                        activityCounts.totalUnpaidCount > 0
-                          ? "border-amber-300 bg-amber-50/70 hover:bg-amber-50"
-                          : "border-slate-200 bg-slate-50/80 hover:border-teal-300"
-                      )}
-                    >
-                      <p className="text-[10px] font-semibold text-slate-500">
-                        미입금·미납
-                      </p>
-                      <p
-                        className={cn(
-                          "mt-0.5 text-sm font-extrabold",
-                          activityCounts.totalUnpaidCount > 0
-                            ? "text-amber-700"
-                            : "text-emerald-700"
-                        )}
-                      >
-                        {activityCounts.totalUnpaidCount}건
-                      </p>
-                    </Link>
-                    <Link
-                      href="/my?tab=applications"
-                      className="rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-center transition hover:border-teal-300 hover:bg-teal-50/40"
-                    >
-                      <p className="text-[10px] font-semibold text-slate-500">
-                        신청 대기
-                      </p>
-                      <p className="mt-0.5 text-sm font-extrabold text-slate-900">
-                        {activityCounts.pendingApplicationCount}건
-                      </p>
+                      전체 보기
+                      <ArrowRight className="h-3 w-3" />
                     </Link>
                   </div>
+
+                  {!supabaseConfigured ? (
+                    <Link
+                      href="/my"
+                      className="mt-2.5 flex items-center justify-between rounded-xl border border-teal-200/80 bg-teal-50/50 px-3 py-2.5 text-xs font-bold text-teal-900 transition hover:bg-teal-50"
+                    >
+                      <span>내 참여 모임 · 정산 · 신청 현황 한눈에 보기</span>
+                      <ArrowRight className="h-3.5 w-3.5 text-teal-700" />
+                    </Link>
+                  ) : loadingMyActivity ? (
+                    <p className="mt-2.5 py-2 text-center text-[11px] text-slate-500">
+                      내 활동 내역을 불러오는 중...
+                    </p>
+                  ) : (
+                    <div className="mt-2.5 grid grid-cols-3 gap-2">
+                      <Link
+                        href="/my?tab=sessions"
+                        className="rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-center transition hover:border-teal-300 hover:bg-teal-50/40"
+                      >
+                        <p className="text-[10px] font-semibold text-slate-500">
+                          예정 모임
+                        </p>
+                        <p className="mt-0.5 text-sm font-extrabold text-teal-800">
+                          {activityCounts.upcomingParticipationCount}건
+                        </p>
+                      </Link>
+                      <Link
+                        href="/my?tab=payments"
+                        className={cn(
+                          "rounded-xl border px-2.5 py-2 text-center transition",
+                          activityCounts.totalUnpaidCount > 0
+                            ? "border-amber-300 bg-amber-50/70 hover:bg-amber-50"
+                            : "border-slate-200 bg-slate-50/80 hover:border-teal-300"
+                        )}
+                      >
+                        <p className="text-[10px] font-semibold text-slate-500">
+                          미입금·미납
+                        </p>
+                        <p
+                          className={cn(
+                            "mt-0.5 text-sm font-extrabold",
+                            activityCounts.totalUnpaidCount > 0
+                              ? "text-amber-700"
+                              : "text-emerald-700"
+                          )}
+                        >
+                          {activityCounts.totalUnpaidCount}건
+                        </p>
+                      </Link>
+                      <Link
+                        href="/my?tab=applications"
+                        className="rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-center transition hover:border-teal-300 hover:bg-teal-50/40"
+                      >
+                        <p className="text-[10px] font-semibold text-slate-500">
+                          신청 대기
+                        </p>
+                        <p className="mt-0.5 text-sm font-extrabold text-slate-900">
+                          {activityCounts.pendingApplicationCount}건
+                        </p>
+                      </Link>
+                    </div>
+                  )}
+                </section>
+
+                {/* My Joined Clubs */}
+                {supabaseConfigured && (
+                  <section className="rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                      <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-teal-900">
+                        <span className="h-2 w-2 rounded-full bg-teal-600" />
+                        내 가입 클럽 ({myJoinedClubs.length})
+                      </h2>
+                    </div>
+                    {myJoinedClubs.length === 0 ? (
+                      <div className="mt-2.5 space-y-2.5 rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
+                        <p>아직 가입하거나 신청한 클럽이 없습니다.</p>
+                        <div className="flex flex-wrap justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => selectTab("clubs")}
+                            className="rounded-xl bg-teal-700 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-teal-800"
+                          >
+                            클럽 찾아보기
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowCreate(true)}
+                            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100"
+                          >
+                            새 클럽 만들기
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-2.5 space-y-2">
+                        {myJoinedClubs.map((club) => (
+                          <ClubDirectoryCard key={`my-${club.id}`} club={club} highlight />
+                        ))}
+                      </div>
+                    )}
+                  </section>
                 )}
-              </section>
-            );
-          })()}
 
-        {/* My Joined Clubs (when signed in) */}
-        {supabaseConfigured &&
-          user &&
-          liveClubs.some(
-            (c) => c.myMemberStatus === "active" || c.myMemberStatus === "pending"
-          ) && (
-            <section className="rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-teal-900">
-                  <span className="h-2 w-2 rounded-full bg-teal-600" />
-                  내 가입 클럽 (
-                  {
-                    liveClubs.filter(
-                      (c) =>
-                        c.myMemberStatus === "active" || c.myMemberStatus === "pending"
-                    ).length
-                  }
-                  )
-                </h2>
-              </div>
-              <div className="mt-2.5 space-y-2">
-                {liveClubs
-                  .filter(
-                    (c) =>
-                      c.myMemberStatus === "active" || c.myMemberStatus === "pending"
-                  )
-                  .map((club) => (
-                    <ClubDirectoryCard key={`my-${club.id}`} club={club} highlight />
-                  ))}
-              </div>
-            </section>
-          )}
+                {/* My Custom Clubs (local demo) */}
+                {customClubs.length > 0 && (
+                  <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+                    <h2 className="border-b border-slate-100 pb-2 text-xs font-bold tracking-wide text-slate-600 uppercase">
+                      로컬 데모 클럽
+                    </h2>
+                    <div className="mt-2.5 space-y-2">
+                      {customClubs.map((club) => (
+                        <Link
+                          key={club.slug}
+                          href={`/c/${club.slug}`}
+                          className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 transition hover:border-teal-200 hover:bg-teal-50/40"
+                        >
+                          <div>
+                            <p className="text-sm font-bold text-slate-900">{club.name}</p>
+                            <p className="text-xs text-slate-500">/c/{club.slug}</p>
+                          </div>
+                          <ArrowRight className="h-4 w-4 text-teal-700" />
+                        </Link>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
-        {/* Guest Recruiting Sessions Feed */}
-        {supabaseConfigured && (() => {
-          const filteredGuestSessions = guestSessions.filter((item) => {
-            if (guestRegionFilter !== "all" && item.clubRegion !== guestRegionFilter) {
-              return false;
-            }
-            const q = searchQuery.trim().toLowerCase();
-            if (q) {
-              const hay = `${item.clubName} ${item.clubRegion} ${item.title} ${item.location}`.toLowerCase();
-              if (!hay.includes(q)) return false;
-            }
-            return true;
-          });
-
-          return (
+        {/* TAB 2: Guest Recruiting Sessions Feed */}
+        {activeTab === "guests" &&
+          (supabaseConfigured ? (
             <section className="rounded-2xl border border-amber-300/80 bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between gap-2 border-b border-amber-100 pb-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -929,30 +1094,29 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                 </div>
               )}
             </section>
-          );
-        })()}
+          ) : (
+            <section className="rounded-2xl border border-amber-300/80 bg-white p-5 text-center shadow-sm">
+              <p className="text-sm font-bold text-slate-900">
+                실시간 게스트 모집 피드는 DB 연결 후 표시됩니다
+              </p>
+              <p className="mt-1 text-xs text-slate-600">
+                지금은 강남 랠리방 데모에서 게스트 모집 및 신청 흐름을 체험해 보실 수
+                있습니다.
+              </p>
+              <Link
+                href={`/c/${siteConfig.defaultClubSlug}/sessions`}
+                className="mt-3 inline-flex items-center gap-1 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-amber-700"
+              >
+                데모 클럽 모임 보러가기
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </section>
+          ))}
 
-        {/* Active Clubs Directory */}
-        {supabaseConfigured &&
-          (() => {
-            const q = searchQuery.trim().toLowerCase();
-            const visibleDirectoryClubs = sortDirectoryClubs(
-              liveClubs.filter((club) => !isClubDirectoryHidden(club))
-            );
-            const filteredClubs = visibleDirectoryClubs.filter((club) => {
-              if (visibilityFilter === "public" && !club.isPublic) return false;
-              if (recruitingOnly && !club.isRecruitingMembers) return false;
-              if (regionFilter !== "all" && (club.region || "") !== regionFilter) {
-                return false;
-              }
-              if (q) {
-                const haystack = `${club.name} ${club.region ?? ""} ${club.description} ${club.recruitmentNote ?? ""}`.toLowerCase();
-                if (!haystack.includes(q)) return false;
-              }
-              return true;
-            });
-
-            return (
+        {/* TAB 3: Active Clubs Directory & Invite Code */}
+        {activeTab === "clubs" && (
+          <div className="space-y-4">
+            {supabaseConfigured && (
               <section className="rounded-2xl border border-emerald-300/80 bg-white p-4 shadow-sm">
                 <div className="flex items-center justify-between border-b border-emerald-100 pb-2.5">
                   <h2 className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-emerald-800">
@@ -1056,93 +1220,125 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   </div>
                 )}
               </section>
-            );
-          })()}
+            )}
 
-        {/* My Custom Clubs (if created in local demo) */}
-        {customClubs.length > 0 && (
-          <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
-            <h2 className="border-b border-slate-100 pb-2 text-xs font-bold tracking-wide text-slate-600 uppercase">
-              로컬 데모 클럽
-            </h2>
-            <div className="mt-2.5 space-y-2">
-              {customClubs.map((club) => (
-                <Link
-                  key={club.slug}
-                  href={`/c/${club.slug}`}
-                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 transition hover:border-teal-200 hover:bg-teal-50/40"
+            {/* My Custom Clubs (if created in local demo) */}
+            {customClubs.length > 0 && (
+              <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+                <h2 className="border-b border-slate-100 pb-2 text-xs font-bold tracking-wide text-slate-600 uppercase">
+                  로컬 데모 클럽
+                </h2>
+                <div className="mt-2.5 space-y-2">
+                  {customClubs.map((club) => (
+                    <Link
+                      key={club.slug}
+                      href={`/c/${club.slug}`}
+                      className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 transition hover:border-teal-200 hover:bg-teal-50/40"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">{club.name}</p>
+                        <p className="text-xs text-slate-500">/c/{club.slug}</p>
+                      </div>
+                      <ArrowRight className="h-4 w-4 text-teal-700" />
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Invite code quick join */}
+            <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+              <h2 className="border-b border-slate-100 pb-2 text-sm font-bold text-slate-900">
+                초대 코드로 바로 이동
+              </h2>
+              <form onSubmit={handleInviteGo} className="mt-2.5 flex gap-2">
+                <input
+                  type="text"
+                  aria-label="초대 코드 또는 슬러그"
+                  value={inviteInput}
+                  onChange={(e) => {
+                    setInviteInput(e.target.value);
+                    if (inviteError) setInviteError(null);
+                  }}
+                  placeholder="예: GN-RALLY 또는 슬러그"
+                  className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600"
+                />
+                <button
+                  type="submit"
+                  disabled={inviteLoading}
+                  className="shrink-0 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
                 >
-                  <div>
-                    <p className="text-sm font-bold text-slate-900">{club.name}</p>
-                    <p className="text-xs text-slate-500">/c/{club.slug}</p>
+                  {inviteLoading ? "확인 중..." : "입장"}
+                </button>
+              </form>
+              {inviteError && (
+                <p
+                  role="alert"
+                  className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
+                >
+                  {inviteError}
+                </p>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* Core Features Grid (collapsible for signed-in returning users) */}
+        {user ? (
+          <details className="rounded-2xl border border-slate-300/80 bg-white shadow-sm">
+            <summary className="cursor-pointer px-4 py-3 text-xs font-bold text-slate-700 hover:text-teal-800">
+              TennisWe 주요 기능 안내 보기
+            </summary>
+            <div className="divide-y divide-slate-100 border-t border-slate-100 px-4 pb-3">
+              {FEATURES.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="flex items-start gap-3 py-3 last:pb-0.5"
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-teal-100">
+                      <Icon className="h-4.5 w-4.5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
+                      <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                        {item.desc}
+                      </p>
+                    </div>
                   </div>
-                  <ArrowRight className="h-4 w-4 text-teal-700" />
-                </Link>
-              ))}
+                );
+              })}
+            </div>
+          </details>
+        ) : (
+          <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+            <h2 className="border-b border-slate-100 pb-2.5 text-sm font-bold text-slate-900">
+              클럽·오픈채팅방 맞춤 4대 기능
+            </h2>
+            <div className="divide-y divide-slate-100">
+              {FEATURES.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="flex items-start gap-3 py-3 first:pt-3 last:pb-0.5"
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-teal-100">
+                      <Icon className="h-4.5 w-4.5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
+                      <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                        {item.desc}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}
-
-        {/* Invite code quick join */}
-        <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
-          <h2 className="border-b border-slate-100 pb-2 text-sm font-bold text-slate-900">
-            초대 코드로 바로 이동
-          </h2>
-          <form onSubmit={handleInviteGo} className="mt-2.5 flex gap-2">
-            <input
-              type="text"
-              aria-label="초대 코드 또는 슬러그"
-              value={inviteInput}
-              onChange={(e) => {
-                setInviteInput(e.target.value);
-                if (inviteError) setInviteError(null);
-              }}
-              placeholder="예: GN-RALLY 또는 슬러그"
-              className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600"
-            />
-            <button
-              type="submit"
-              disabled={inviteLoading}
-              className="shrink-0 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
-            >
-              {inviteLoading ? "확인 중..." : "입장"}
-            </button>
-          </form>
-          {inviteError && (
-            <p
-              role="alert"
-              className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
-            >
-              {inviteError}
-            </p>
-          )}
-        </section>
-
-        {/* Core Features Grid */}
-        <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
-          <h2 className="border-b border-slate-100 pb-2.5 text-sm font-bold text-slate-900">
-            클럽·오픈채팅방 맞춤 4대 기능
-          </h2>
-          <div className="divide-y divide-slate-100">
-            {FEATURES.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div
-                  key={item.title}
-                  className="flex items-start gap-3 py-3 first:pt-3 last:pb-0.5"
-                >
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-teal-100">
-                    <Icon className="h-4.5 w-4.5" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
-                    <p className="mt-0.5 text-xs leading-relaxed text-slate-600">{item.desc}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
 
         <footer className="border-t border-slate-200/80 pt-4 pb-2 text-center text-[11px] text-slate-500">
           <div className="flex flex-wrap items-center justify-center gap-3">
