@@ -2,11 +2,13 @@ import type {
   Club,
   ClubLedgerEntry,
   ClubMember,
+  ClubNotice,
   ClubSnapshot,
   GuestRequest,
   Match,
   MemberStats,
   MembershipDue,
+  SessionComment,
   SessionParticipant,
   Settlement,
   SettlementItem,
@@ -26,6 +28,9 @@ const demoClub: Club = {
   bankHolder: "김민수(총무)",
   nicknameRule: "오픈채팅방 닉네임 (예: 이름 또는 닉네임/구력)",
   requireJoinApproval: false,
+  allowJoinWithoutInvite: true,
+  isRecruitingMembers: true,
+  recruitmentNote: "NTRP 2.5~4.0 남녀 정회원 상시 모집 · 주말 정기모임",
   showRealName: false,
   scoringRules: { win: 3, draw: 1, loss: 0 },
 };
@@ -518,6 +523,69 @@ const demoLedgerEntries: ClubLedgerEntry[] = [
   },
 ];
 
+const demoNotices: ClubNotice[] = [
+  {
+    id: 1,
+    clubId: 1,
+    authorMemberId: 1,
+    authorName: "랠리킹",
+    title: "12월 정기모임 코트 이용 & 회비 입금 안내",
+    content:
+      "매주 토요일 오전 07:00 양재시민의숲 테니스장 1·2·3번 코트에서 진행됩니다. 정회원은 전월 말일까지 월 회비 입금 부탁드리며, 불참 시 모임 시작 12시간 전까지 취소해 주세요.",
+    isPinned: true,
+    createdAt: "2026-12-01T10:00:00+09:00",
+    updatedAt: "2026-12-01T10:00:00+09:00",
+  },
+  {
+    id: 2,
+    clubId: 1,
+    authorMemberId: 2,
+    authorName: "서브장인",
+    title: "신입·게스트 주차 및 시합구 안내",
+    content:
+      "공영주차장 3시간 할인 적용됩니다(매표소 확인). 시합구는 매주 총무가 윌슨 US오픈 새 캔으로 준비합니다.",
+    isPinned: false,
+    createdAt: "2026-12-06T18:30:00+09:00",
+    updatedAt: "2026-12-06T18:30:00+09:00",
+  },
+];
+
+const demoSessionComments: SessionComment[] = [
+  {
+    id: 1,
+    sessionId: 1,
+    clubId: 1,
+    authorMemberId: 2,
+    authorName: "서브장인",
+    isGuest: false,
+    isAdmin: true,
+    content: "모임 시작 10분 전까지 1번 코트 앞으로 모여주세요!",
+    createdAt: "2026-12-10T18:00:00+09:00",
+  },
+  {
+    id: 2,
+    sessionId: 1,
+    clubId: 1,
+    authorMemberId: null,
+    authorName: "나달팬",
+    isGuest: true,
+    isAdmin: false,
+    content: "혹시 야간 코트 주차장 만차일 때 근처 공영주차장 이용 가능할까요?",
+    createdAt: "2026-12-10T19:15:00+09:00",
+  },
+  {
+    id: 3,
+    sessionId: 1,
+    clubId: 1,
+    authorMemberId: 1,
+    authorName: "랠리킹",
+    isGuest: false,
+    isAdmin: true,
+    content: "네! 바로 옆 서초 공영주차장 이용하시면 도보 3분 거리입니다.",
+    createdAt: "2026-12-10T19:22:00+09:00",
+  },
+];
+
 export function getDemoClubSnapshot(slug: string): ClubSnapshot | null {
   if (slug !== demoClub.slug) {
     return null;
@@ -533,6 +601,8 @@ export function getDemoClubSnapshot(slug: string): ClubSnapshot | null {
     settlementItems: demoSettlementItems,
     membershipDues: demoMembershipDues,
     ledgerEntries: demoLedgerEntries,
+    notices: demoNotices,
+    sessionComments: demoSessionComments,
   };
 }
 
@@ -575,8 +645,44 @@ export function migrateLegacyDemoSnapshot(snapshot: ClubSnapshot): {
     return member;
   });
 
-  if (!changed) {
+  let clubChanged = false;
+  let migratedClub = snapshot.club;
+  if (
+    migratedClub.isRecruitingMembers === undefined ||
+    migratedClub.allowJoinWithoutInvite === undefined ||
+    migratedClub.recruitmentNote === undefined
+  ) {
+    migratedClub = {
+      ...migratedClub,
+      allowJoinWithoutInvite:
+        migratedClub.allowJoinWithoutInvite ?? demoClub.allowJoinWithoutInvite,
+      isRecruitingMembers:
+        migratedClub.isRecruitingMembers ?? demoClub.isRecruitingMembers,
+      recruitmentNote:
+        migratedClub.recruitmentNote ?? demoClub.recruitmentNote,
+    };
+    clubChanged = true;
+  }
+  const missingCommunity =
+    snapshot.notices === undefined || snapshot.sessionComments === undefined;
+
+  if (!changed && !clubChanged && !missingCommunity) {
     return { snapshot, changed: false };
+  }
+
+  const nextNotices = snapshot.notices ?? demoNotices;
+  const nextComments = snapshot.sessionComments ?? demoSessionComments;
+
+  if (!changed) {
+    return {
+      snapshot: {
+        ...snapshot,
+        club: migratedClub,
+        notices: nextNotices,
+        sessionComments: nextComments,
+      },
+      changed: true,
+    };
   }
 
   const memberIdByParticipantId = new Map<number, number>();
@@ -632,11 +738,14 @@ export function migrateLegacyDemoSnapshot(snapshot: ClubSnapshot): {
   return {
     snapshot: {
       ...snapshot,
+      club: migratedClub,
       members,
       participants,
       matches,
       settlementItems,
       membershipDues,
+      notices: nextNotices,
+      sessionComments: nextComments,
     },
     changed: true,
   };
@@ -676,6 +785,8 @@ export function buildEmptyClubSnapshot(
     settlementItems: [],
     membershipDues: [],
     ledgerEntries: [],
+    notices: [],
+    sessionComments: [],
   };
 }
 

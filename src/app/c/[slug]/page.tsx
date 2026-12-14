@@ -10,6 +10,7 @@ import {
   Medal,
   Users,
 } from "lucide-react";
+import { ClubNoticesSection } from "@/components/club/club-notices-section";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
@@ -182,6 +183,11 @@ export default function ClubHomePage() {
                   가입 승인제
                 </span>
               )}
+              {club.isRecruitingMembers && (
+                <span className="rounded-md bg-lime-100 px-2 py-0.5 font-bold text-teal-900 ring-1 ring-lime-300">
+                  회원 모집중
+                </span>
+              )}
               <span>
                 총무 계좌:{" "}
                 {canViewPrivateClub
@@ -189,6 +195,11 @@ export default function ClubHomePage() {
                   : "정회원 로그인 후 공개"}
               </span>
             </div>
+            {club.isRecruitingMembers && club.recruitmentNote && (
+              <p className="mt-1.5 rounded-xl bg-lime-50/80 px-2.5 py-1.5 text-[11px] font-medium text-teal-900 ring-1 ring-lime-200">
+                회원 모집 안내: {club.recruitmentNote}
+              </p>
+            )}
             {club.nicknameRule && (
               <p className="mt-1.5 text-[11px] font-medium text-teal-800">
                 닉네임 규칙: {club.nicknameRule}
@@ -205,6 +216,14 @@ export default function ClubHomePage() {
           )}
         </div>
       </section>
+
+      {/* Club Notices */}
+      <ClubNoticesSection
+        slug={slug}
+        club={club}
+        notices={snapshot.notices ?? []}
+        role={role}
+      />
 
       {/* Admin Action Alert */}
       {role === "admin" &&

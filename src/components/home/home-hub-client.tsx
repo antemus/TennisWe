@@ -89,6 +89,9 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [nicknameRule, setNicknameRule] = useState("");
   const [requireJoinApproval, setRequireJoinApproval] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
+  const [allowJoinWithoutInvite, setAllowJoinWithoutInvite] = useState(false);
+  const [isRecruitingMembers, setIsRecruitingMembers] = useState(false);
+  const [recruitmentNote, setRecruitmentNote] = useState("");
   const [showRealName, setShowRealName] = useState(false);
   const [clubDesc, setClubDesc] = useState("");
   const [bankAccount, setBankAccount] = useState("");
@@ -103,6 +106,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [regionFilter, setRegionFilter] = useState<string>("all");
   const [visibilityFilter, setVisibilityFilter] = useState<"all" | "public">("all");
+  const [recruitingOnly, setRecruitingOnly] = useState(false);
 
   // Guest recruitment feed
   const [guestSessions, setGuestSessions] = useState<GuestRecruitSessionItem[]>([]);
@@ -194,6 +198,9 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
         ownerNickname: ownerNickname.trim(),
         nicknameRule: nicknameRule.trim(),
         requireJoinApproval,
+        allowJoinWithoutInvite: isPrivate ? allowJoinWithoutInvite : false,
+        isRecruitingMembers,
+        recruitmentNote: isRecruitingMembers ? recruitmentNote.trim() : "",
         showRealName,
         bankAccount,
       });
@@ -203,6 +210,9 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
       setNicknameRule("");
       setRequireJoinApproval(false);
       setIsPrivate(false);
+      setAllowJoinWithoutInvite(false);
+      setIsRecruitingMembers(false);
+      setRecruitmentNote("");
       setShowRealName(false);
       setClubDesc("");
       setBankAccount("");
@@ -487,6 +497,42 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                     <strong>비공개 클럽</strong>으로 만들기 (회원 외 입장 불가 · 초대코드 가입)
                   </span>
                 </label>
+                {isPrivate && (
+                  <label className="ml-3 flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={allowJoinWithoutInvite}
+                      onChange={(e) => setAllowJoinWithoutInvite(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                    />
+                    <span>
+                      <strong>초대코드 없이 가입 신청 허용</strong> (운영진 승인 후 입장)
+                    </span>
+                  </label>
+                )}
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={isRecruitingMembers}
+                      onChange={(e) => setIsRecruitingMembers(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                    />
+                    <span>
+                      <strong>신규 회원 모집중</strong> 배지 표시 (홈 목록에 노출)
+                    </span>
+                  </label>
+                  {isRecruitingMembers && (
+                    <input
+                      type="text"
+                      aria-label="회원 모집 안내 문구"
+                      value={recruitmentNote}
+                      onChange={(e) => setRecruitmentNote(e.target.value)}
+                      placeholder="예: NTRP 2.5~4.0 남녀 환영 · 주말 오전 정기모임"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                    />
+                  )}
+                </div>
                 <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
                   <input
                     type="checkbox"
@@ -782,11 +828,12 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             );
             const filteredClubs = visibleDirectoryClubs.filter((club) => {
               if (visibilityFilter === "public" && !club.isPublic) return false;
+              if (recruitingOnly && !club.isRecruitingMembers) return false;
               if (regionFilter !== "all" && (club.region || "") !== regionFilter) {
                 return false;
               }
               if (q) {
-                const haystack = `${club.name} ${club.region ?? ""} ${club.description}`.toLowerCase();
+                const haystack = `${club.name} ${club.region ?? ""} ${club.description} ${club.recruitmentNote ?? ""}`.toLowerCase();
                 if (!haystack.includes(q)) return false;
               }
               return true;
@@ -863,6 +910,17 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                           공개만
                         </button>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setRecruitingOnly((v) => !v)}
+                        className={`shrink-0 rounded-xl px-2.5 py-1.5 text-[11px] font-bold ring-1 transition ${
+                          recruitingOnly
+                            ? "bg-lime-100 text-teal-900 ring-lime-300"
+                            : "bg-slate-50 text-slate-600 ring-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        회원 모집중
+                      </button>
                     </div>
                   </div>
                 )}
@@ -1034,6 +1092,11 @@ function ClubDirectoryCard({
               비공개
             </span>
           )}
+          {club.isRecruitingMembers && (
+            <span className="shrink-0 rounded bg-lime-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-900 ring-1 ring-lime-300">
+              회원 모집중
+            </span>
+          )}
           {directoryHidden && (
             <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 ring-1 ring-slate-200">
               홈 미노출
@@ -1048,7 +1111,9 @@ function ClubDirectoryCard({
           )}
         </div>
         <p className="mt-0.5 truncate text-xs text-slate-500">
-          {club.description || "오픈채팅방 테니스 클럽"}
+          {club.isRecruitingMembers && club.recruitmentNote
+            ? club.recruitmentNote
+            : club.description || "오픈채팅방 테니스 클럽"}
           {typeof club.memberCount === "number" && club.memberCount > 0
             ? ` · 회원 ${club.memberCount}명`
             : ""}

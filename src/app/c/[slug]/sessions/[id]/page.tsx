@@ -22,6 +22,7 @@ import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
+import { SessionCommentsSection } from "@/components/session/session-comments-section";
 import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
@@ -1358,6 +1359,19 @@ export default function SessionDetailPage() {
           embedded
         />
       </div>
+
+      {/* Session Comments Section */}
+      <SessionCommentsSection
+        slug={slug}
+        sessionId={session.id}
+        comments={(snapshot.sessionComments ?? []).filter(
+          (c) => c.sessionId === session.id
+        )}
+        role={role}
+        mode={mode}
+        currentUserId={user?.id}
+        canViewNames={canViewThisSession}
+      />
 
       {/* Cross Link */}
       <Link

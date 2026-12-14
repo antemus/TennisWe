@@ -3,6 +3,7 @@ import { getDemoClubSnapshot } from "@/lib/demo-data";
 import {
   formatAllUnpaidDuesNotice,
   formatBracketNotice,
+  formatClubNoticeShare,
   formatDuesNotice,
   formatSessionNotice,
   formatSettlementNotice,
@@ -106,5 +107,21 @@ describe("kakao-template", () => {
     expect(notice).toContain("[강남 랠리방] 전체 누적 회비 미납 안내");
     expect(notice).toContain("미납 인원 3명 · 총 3건 (90,000원)");
     expect(notice).toContain("드롭샷빈: 2026-12 (30,000원)");
+  });
+
+  it("formats pinned club notice share message", () => {
+    const snapshot = getDemoClubSnapshot("gangnam-rally");
+    expect(snapshot).not.toBeNull();
+    if (!snapshot || !snapshot.notices?.length) return;
+
+    const text = formatClubNoticeShare(
+      snapshot.club,
+      snapshot.notices[0],
+      "https://tenniswe.irunda.co.kr"
+    );
+
+    expect(text).toContain("📢 [강남 랠리방] [고정 공지]");
+    expect(text).toContain(snapshot.notices[0].title);
+    expect(text).toContain("https://tenniswe.irunda.co.kr/c/gangnam-rally");
   });
 });

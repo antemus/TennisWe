@@ -29,6 +29,9 @@ export interface Club {
   bankHolder: string;
   nicknameRule?: string;
   requireJoinApproval?: boolean;
+  allowJoinWithoutInvite?: boolean;
+  isRecruitingMembers?: boolean;
+  recruitmentNote?: string;
   showRealName?: boolean;
   memberCount?: number;
   myRole?: ClubRole | null;
@@ -251,6 +254,32 @@ export interface MemberStats extends ClubMember {
   rank: number;
 }
 
+export interface ClubNotice {
+  id: number;
+  clubId: number;
+  authorUserId?: string | null;
+  authorMemberId?: number | null;
+  authorName: string;
+  title: string;
+  content: string;
+  isPinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SessionComment {
+  id: number;
+  sessionId: number;
+  clubId: number;
+  authorUserId?: string | null;
+  authorMemberId?: number | null;
+  authorName: string;
+  isGuest: boolean;
+  isAdmin: boolean;
+  content: string;
+  createdAt: string;
+}
+
 export interface ClubSnapshot {
   club: Club;
   members: ClubMember[];
@@ -262,4 +291,6 @@ export interface ClubSnapshot {
   settlementItems: SettlementItem[];
   membershipDues: MembershipDue[];
   ledgerEntries?: ClubLedgerEntry[];
+  notices?: ClubNotice[];
+  sessionComments?: SessionComment[];
 }

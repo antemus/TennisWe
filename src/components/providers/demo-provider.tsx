@@ -18,6 +18,13 @@ import {
   type BracketPlayerInput,
 } from "@/lib/bracket/generator";
 import {
+  addSessionCommentInSnapshot,
+  createClubNoticeInSnapshot,
+  deleteClubNoticeInSnapshot,
+  deleteSessionCommentInSnapshot,
+  updateClubNoticeInSnapshot,
+} from "@/lib/community";
+import {
   buildEmptyClubSnapshot,
   getDemoClubSnapshot,
   migrateLegacyDemoSnapshot,
@@ -71,17 +78,21 @@ import {
   addClubLedgerEntryDb,
   addMatchDb,
   addMemberToDuesPeriodDb,
+  addSessionCommentDb,
   adminCancelParticipantDb,
   applyDepositMatchesDb,
   applyDuesDepositMatchesDb,
   bulkUpdatePeriodDuesAmountDb,
   cancelSelfSessionDb,
   createClubLive,
+  createClubNoticeDb,
   createMembershipDuesPeriodDb,
   createSessionDb,
   deleteClubLedgerEntryDb,
   deleteClubLive,
+  deleteClubNoticeDb,
   deleteMatchDb,
+  deleteSessionCommentDb,
   fetchClubGateInfoLive,
   fetchClubSnapshotLive,
   fetchClubsLive,
@@ -101,6 +112,7 @@ import {
   toggleMembershipDueDb,
   toggleSettlementItemPaidDb,
   transferClubOwnerDb,
+  updateClubNoticeDb,
   updateClubSettingsDb,
   updateMatchDb,
   updateMemberProfileDb,
@@ -136,6 +148,9 @@ export interface CreateClubInput {
   ownerNickname?: string;
   nicknameRule?: string;
   requireJoinApproval?: boolean;
+  allowJoinWithoutInvite?: boolean;
+  isRecruitingMembers?: boolean;
+  recruitmentNote?: string;
   showRealName?: boolean;
   bankName?: string;
   bankAccount?: string;
@@ -171,6 +186,9 @@ export interface UpdateClubSettingsInput {
   bankHolder: string;
   nicknameRule: string;
   requireJoinApproval: boolean;
+  allowJoinWithoutInvite?: boolean;
+  isRecruitingMembers?: boolean;
+  recruitmentNote?: string;
   showRealName?: boolean;
 }
 
@@ -343,13 +361,25 @@ interface DemoContextValue {
     inputs: CreateLedgerEntryInput[]
   ) => Promise<number>;
   deleteClubLedgerEntry: (slug: string, entryId: number) => Promise<void>;
+  createClubNotice: (
+    slug: string,
+    input: { title: string; content: string; isPinned?: boolean }
+  ) => Promise<void>;
+  updateClubNotice: (
+    slug: string,
+    noticeId: number,
+    input: { title?: string; content?: string; isPinned?: boolean }
+  ) => Promise<void>;
+  deleteClubNotice: (slug: string, noticeId: number) => Promise<void>;
+  addSessionComment: (slug: string, sessionId: number, content: string) => Promise<void>;
+  deleteSessionComment: (slug: string, commentId: number) => Promise<void>;
   resetClubSnapshot: (slug: string) => void;
 }
 
 const DemoContext = createContext<DemoContextValue | null>(null);
 
 export function DemoProvider({ children }: { children: ReactNode }) {
-  const { user, displayName: authDisplayName, isLiveAuth } = useAuth();
+  const { user, displayName: authDisplayName, isLiveAuth, userProfile } = useAuth();
 
   const [role, setRoleState] = useState<DemoRole>("admin");
   const [activeMemberId, setActiveMemberIdState] = useState<number>(2);
@@ -629,6 +659,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         bankHolder: input.bankHolder?.trim() || "총무",
         nicknameRule: input.nicknameRule?.trim() || "",
         requireJoinApproval: Boolean(input.requireJoinApproval),
+        allowJoinWithoutInvite: Boolean(input.allowJoinWithoutInvite),
+        isRecruitingMembers: Boolean(input.isRecruitingMembers),
+        recruitmentNote: input.recruitmentNote?.trim() || "",
         showRealName: Boolean(input.showRealName),
         scoringRules: { win: 3, draw: 1, loss: 0 },
       };
@@ -767,6 +800,18 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         bankHolder: input.bankHolder.trim(),
         nicknameRule: input.nicknameRule.trim(),
         requireJoinApproval: input.requireJoinApproval,
+        allowJoinWithoutInvite:
+          input.allowJoinWithoutInvite ??
+          current.club.allowJoinWithoutInvite ??
+          false,
+        isRecruitingMembers:
+          input.isRecruitingMembers ??
+          current.club.isRecruitingMembers ??
+          false,
+        recruitmentNote:
+          input.recruitmentNote !== undefined
+            ? input.recruitmentNote.trim()
+            : current.club.recruitmentNote ?? "",
         showRealName: input.showRealName ?? current.club.showRealName ?? false,
       };
       const updated: ClubSnapshot = {
@@ -1880,6 +1925,186 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
   );
 
+  const createClubNotice = useCallback(
+    async (
+      slug: string,
+      input: { title: string; content: string; isPinned?: boolean }
+    ) => {
+      if (getEffectiveRole(slug) !== "admin") {
+        throw new Error("공지사항은 운영진만 작성할 수 있습니다.");
+      }
+      const current = requireSnapshot(slug);
+      if (getClubMode(slug) === "live") {
+        const myMember = liveMyMembers[slug];
+        await createClubNoticeDb(current.club.id, {
+          ...input,
+          authorName: myMember?.nickname || authDisplayName || "운영진",
+          authorMemberId: myMember?.id ?? null,
+          authorUserId: user?.id ?? null,
+        });
+        await refreshClub(slug);
+        return;
+      }
+      const author =
+        current.members.find((m) => m.id === activeMemberId) ??
+        current.members.find((m) => m.role === "owner" || m.role === "admin");
+      const { snapshot } = createClubNoticeInSnapshot(current, {
+        ...input,
+        authorName: author?.nickname || "운영진",
+        authorMemberId: author?.id ?? null,
+      });
+      persistSnapshots({ ...snapshots, [slug]: snapshot });
+    },
+    [
+      getEffectiveRole,
+      requireSnapshot,
+      getClubMode,
+      liveMyMembers,
+      authDisplayName,
+      user?.id,
+      refreshClub,
+      activeMemberId,
+      snapshots,
+      persistSnapshots,
+    ]
+  );
+
+  const updateClubNotice = useCallback(
+    async (
+      slug: string,
+      noticeId: number,
+      input: { title?: string; content?: string; isPinned?: boolean }
+    ) => {
+      if (getEffectiveRole(slug) !== "admin") {
+        throw new Error("공지사항은 운영진만 수정할 수 있습니다.");
+      }
+      const current = requireSnapshot(slug);
+      if (getClubMode(slug) === "live") {
+        await updateClubNoticeDb(noticeId, input);
+        await refreshClub(slug);
+        return;
+      }
+      const updated = updateClubNoticeInSnapshot(current, noticeId, input);
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [getEffectiveRole, requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
+  const deleteClubNotice = useCallback(
+    async (slug: string, noticeId: number) => {
+      if (getEffectiveRole(slug) !== "admin") {
+        throw new Error("공지사항은 운영진만 삭제할 수 있습니다.");
+      }
+      const current = requireSnapshot(slug);
+      if (getClubMode(slug) === "live") {
+        await deleteClubNoticeDb(noticeId);
+        await refreshClub(slug);
+        return;
+      }
+      const updated = deleteClubNoticeInSnapshot(current, noticeId);
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [getEffectiveRole, requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
+  const addSessionComment = useCallback(
+    async (slug: string, sessionId: number, content: string) => {
+      const effectiveRole = getEffectiveRole(slug);
+      if (effectiveRole === "anonymous") {
+        throw new Error("댓글을 작성하려면 먼저 로그인해 주세요.");
+      }
+      const current = requireSnapshot(slug);
+      if (getClubMode(slug) === "live") {
+        if (!user) {
+          throw new Error("댓글을 작성하려면 먼저 카카오 로그인을 해주세요.");
+        }
+        const myMember = liveMyMembers[slug];
+        const isActiveMember = Boolean(myMember && myMember.status === "active");
+        const isAdmin = Boolean(
+          isActiveMember && (myMember?.role === "owner" || myMember?.role === "admin")
+        );
+        const myGuestRequest = current.guestRequests.find(
+          (g) => g.sessionId === sessionId && g.userId === user.id
+        );
+        const authorName = isActiveMember
+          ? myMember?.nickname || authDisplayName || "회원"
+          : myGuestRequest?.name ||
+            userProfile.nickname.trim() ||
+            authDisplayName ||
+            "게스트";
+
+        await addSessionCommentDb(current.club.id, sessionId, {
+          content,
+          authorName,
+          authorMemberId: isActiveMember ? myMember?.id ?? null : null,
+          authorUserId: user.id,
+          isGuest: !isActiveMember,
+          isAdmin,
+        });
+        await refreshClub(slug);
+        return;
+      }
+
+      const activeDemoMember =
+        effectiveRole === "guest"
+          ? null
+          : current.members.find((m) => m.id === activeMemberId) ??
+            current.members.find((m) => m.status === "active") ??
+            null;
+      const authorName =
+        effectiveRole === "guest"
+          ? "게스트 체험"
+          : activeDemoMember?.nickname || "회원";
+
+      const { snapshot } = addSessionCommentInSnapshot(current, {
+        sessionId,
+        content,
+        authorName,
+        authorMemberId: activeDemoMember?.id ?? null,
+        authorUserId: `demo:${effectiveRole}`,
+        isGuest: effectiveRole === "guest",
+        isAdmin: effectiveRole === "admin",
+      });
+      persistSnapshots({ ...snapshots, [slug]: snapshot });
+    },
+    [
+      getEffectiveRole,
+      requireSnapshot,
+      getClubMode,
+      user,
+      liveMyMembers,
+      authDisplayName,
+      userProfile.nickname,
+      refreshClub,
+      activeMemberId,
+      snapshots,
+      persistSnapshots,
+    ]
+  );
+
+  const deleteSessionComment = useCallback(
+    async (slug: string, commentId: number) => {
+      const effectiveRole = getEffectiveRole(slug);
+      const current = requireSnapshot(slug);
+      if (getClubMode(slug) === "live") {
+        await deleteSessionCommentDb(commentId);
+        await refreshClub(slug);
+        return;
+      }
+      const target = (current.sessionComments ?? []).find((c) => c.id === commentId);
+      if (!target) return;
+      const canDelete =
+        effectiveRole === "admin" ||
+        target.authorUserId === `demo:${effectiveRole}`;
+      if (!canDelete) {
+        throw new Error("본인이 작성한 댓글만 삭제할 수 있습니다.");
+      }
+      const updated = deleteSessionCommentInSnapshot(current, commentId);
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [getEffectiveRole, requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
   const resetClubSnapshot = useCallback(
     (slug: string) => {
       const next = { ...snapshots };
@@ -1943,6 +2168,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       addClubLedgerEntry,
       addClubLedgerEntriesBulk,
       deleteClubLedgerEntry,
+      createClubNotice,
+      updateClubNotice,
+      deleteClubNotice,
+      addSessionComment,
+      deleteSessionComment,
       resetClubSnapshot,
     }),
     [
@@ -1998,6 +2228,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       addClubLedgerEntry,
       addClubLedgerEntriesBulk,
       deleteClubLedgerEntry,
+      createClubNotice,
+      updateClubNotice,
+      deleteClubNotice,
+      addSessionComment,
+      deleteSessionComment,
       resetClubSnapshot,
     ]
   );

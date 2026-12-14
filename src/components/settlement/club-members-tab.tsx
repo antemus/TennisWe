@@ -55,6 +55,9 @@ export function ClubMembersTab({
   const [nicknameRuleInput, setNicknameRuleInput] = useState("");
   const [requireApprovalInput, setRequireApprovalInput] = useState(false);
   const [isPublicInput, setIsPublicInput] = useState(true);
+  const [allowJoinWithoutInviteInput, setAllowJoinWithoutInviteInput] = useState(false);
+  const [isRecruitingMembersInput, setIsRecruitingMembersInput] = useState(false);
+  const [recruitmentNoteInput, setRecruitmentNoteInput] = useState("");
   const [showRealNameInput, setShowRealNameInput] = useState(false);
   const [savingClubSettings, setSavingClubSettings] = useState(false);
   const [editingMemberId, setEditingMemberId] = useState<number | null>(null);
@@ -83,6 +86,9 @@ export function ClubMembersTab({
     setNicknameRuleInput(club.nicknameRule ?? "");
     setRequireApprovalInput(Boolean(club.requireJoinApproval));
     setIsPublicInput(club.isPublic);
+    setAllowJoinWithoutInviteInput(Boolean(club.allowJoinWithoutInvite));
+    setIsRecruitingMembersInput(Boolean(club.isRecruitingMembers));
+    setRecruitmentNoteInput(club.recruitmentNote ?? "");
     setShowRealNameInput(Boolean(club.showRealName));
   }, [
     club.id,
@@ -95,6 +101,9 @@ export function ClubMembersTab({
     club.bankHolder,
     club.nicknameRule,
     club.requireJoinApproval,
+    club.allowJoinWithoutInvite,
+    club.isRecruitingMembers,
+    club.recruitmentNote,
     club.showRealName,
   ]);
 
@@ -113,6 +122,9 @@ export function ClubMembersTab({
         bankHolder: bankHolderInput.trim(),
         nicknameRule: nicknameRuleInput.trim(),
         requireJoinApproval: requireApprovalInput,
+        allowJoinWithoutInvite: !isPublicInput ? allowJoinWithoutInviteInput : false,
+        isRecruitingMembers: isRecruitingMembersInput,
+        recruitmentNote: isRecruitingMembersInput ? recruitmentNoteInput.trim() : "",
         showRealName: showRealNameInput,
       });
       setMemberFeedback("✅ 클럽 정보 및 운영 설정이 저장되었습니다.");
@@ -403,6 +415,42 @@ export function ClubMembersTab({
               <strong>비공개 클럽</strong>으로 전환 (회원 외 입장 불가 · 초대코드로만 가입)
             </span>
           </label>
+          {!isPublicInput && (
+            <label className="ml-3 flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={allowJoinWithoutInviteInput}
+                onChange={(e) => setAllowJoinWithoutInviteInput(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-teal-700"
+              />
+              <span>
+                <strong>초대코드 없이 가입 신청 허용</strong> (운영진 승인 후 입장)
+              </span>
+            </label>
+          )}
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={isRecruitingMembersInput}
+                onChange={(e) => setIsRecruitingMembersInput(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-teal-700"
+              />
+              <span>
+                <strong>신규 회원 모집중</strong> 배지 표시 (홈 클럽 목록에 표시)
+              </span>
+            </label>
+            {isRecruitingMembersInput && (
+              <input
+                aria-label="회원 모집 안내 문구"
+                type="text"
+                value={recruitmentNoteInput}
+                onChange={(e) => setRecruitmentNoteInput(e.target.value)}
+                placeholder="예: NTRP 2.5~4.0 남녀 정회원 모집 · 매주 토요일 오전"
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+              />
+            )}
+          </div>
           <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
             <input
               type="checkbox"

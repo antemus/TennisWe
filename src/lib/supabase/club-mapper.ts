@@ -1,8 +1,10 @@
+import { sortClubNotices } from "@/lib/community";
 import { resolveAutoSessionStatus } from "@/lib/session-engine";
 import type {
   Club,
   ClubLedgerEntry,
   ClubMember,
+  ClubNotice,
   ClubRole,
   ClubSnapshot,
   Gender,
@@ -17,6 +19,7 @@ import type {
   MembershipDue,
   ParticipantStatus,
   ScoringRules,
+  SessionComment,
   SessionFeeType,
   SessionParticipant,
   SessionSettlementConfig,
@@ -41,6 +44,9 @@ export interface DbClubRow {
   bank_holder: string | null;
   nickname_rule?: string | null;
   require_join_approval?: boolean | null;
+  allow_join_without_invite?: boolean | null;
+  is_recruiting_members?: boolean | null;
+  recruitment_note?: string | null;
   show_real_name?: boolean | null;
   scoring_rules: Partial<ScoringRules> | null;
 }
@@ -179,6 +185,32 @@ export interface DbClubLedgerEntryRow {
   created_at: string;
 }
 
+export interface DbClubNoticeRow {
+  id: number;
+  club_id: number;
+  author_user_id?: string | null;
+  author_member_id?: number | null;
+  author_name: string;
+  title: string;
+  content: string;
+  is_pinned: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbSessionCommentRow {
+  id: number;
+  session_id: number;
+  club_id: number;
+  author_user_id?: string | null;
+  author_member_id?: number | null;
+  author_name: string;
+  is_guest: boolean;
+  is_admin: boolean;
+  content: string;
+  created_at: string;
+}
+
 export interface RawClubBundle {
   club: DbClubRow;
   members: DbClubMemberRow[];
@@ -190,6 +222,8 @@ export interface RawClubBundle {
   settlementItems: DbSettlementItemRow[];
   membershipDues: DbMembershipDueRow[];
   ledgerEntries?: DbClubLedgerEntryRow[];
+  notices?: DbClubNoticeRow[];
+  sessionComments?: DbSessionCommentRow[];
 }
 
 export function mapDbClub(row: DbClubRow): Club {
@@ -207,6 +241,9 @@ export function mapDbClub(row: DbClubRow): Club {
     bankHolder: row.bank_holder ?? "",
     nicknameRule: row.nickname_rule ?? "",
     requireJoinApproval: Boolean(row.require_join_approval),
+    allowJoinWithoutInvite: Boolean(row.allow_join_without_invite),
+    isRecruitingMembers: Boolean(row.is_recruiting_members),
+    recruitmentNote: row.recruitment_note ?? "",
     showRealName: Boolean(row.show_real_name),
     scoringRules: {
       win: typeof rules.win === "number" ? rules.win : 3,
@@ -432,6 +469,36 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
     createdAt: row.created_at,
   }));
 
+  const notices: ClubNotice[] = sortClubNotices(
+    (bundle.notices ?? []).map((row) => ({
+      id: row.id,
+      clubId: row.club_id,
+      authorUserId: row.author_user_id ?? null,
+      authorMemberId: row.author_member_id ?? null,
+      authorName: row.author_name,
+      title: row.title,
+      content: row.content,
+      isPinned: Boolean(row.is_pinned),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }))
+  );
+
+  const sessionComments: SessionComment[] = (bundle.sessionComments ?? []).map(
+    (row) => ({
+      id: row.id,
+      sessionId: row.session_id,
+      clubId: row.club_id,
+      authorUserId: row.author_user_id ?? null,
+      authorMemberId: row.author_member_id ?? null,
+      authorName: row.author_name,
+      isGuest: Boolean(row.is_guest),
+      isAdmin: Boolean(row.is_admin),
+      content: row.content,
+      createdAt: row.created_at,
+    })
+  );
+
   return {
     club,
     members,
@@ -443,5 +510,7 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
     settlementItems,
     membershipDues,
     ledgerEntries,
+    notices,
+    sessionComments,
   };
 }

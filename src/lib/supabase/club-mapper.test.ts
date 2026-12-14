@@ -16,6 +16,9 @@ describe("club-mapper", () => {
         bank_holder: "김총무",
         nickname_rule: "이름/출생연도",
         require_join_approval: true,
+        allow_join_without_invite: true,
+        is_recruiting_members: true,
+        recruitment_note: "주말 오전 회원 모집",
         scoring_rules: { win: 3, draw: 1, loss: 0 },
       },
       members: [
@@ -145,11 +148,38 @@ describe("club-mapper", () => {
           is_paid: false,
         },
       ],
+      notices: [
+        {
+          id: 701,
+          club_id: 10,
+          author_name: "박방장",
+          title: "정기모임 안내",
+          content: "매주 토요일 오전",
+          is_pinned: true,
+          created_at: "2026-12-10T09:00:00Z",
+          updated_at: "2026-12-10T09:00:00Z",
+        },
+      ],
+      sessionComments: [
+        {
+          id: 801,
+          session_id: 100,
+          club_id: 10,
+          author_name: "김회원",
+          is_guest: false,
+          is_admin: false,
+          content: "참석합니다!",
+          created_at: "2026-12-11T10:00:00Z",
+        },
+      ],
     });
 
     expect(snapshot.club.slug).toBe("seocho-club");
     expect(snapshot.club.nicknameRule).toBe("이름/출생연도");
     expect(snapshot.club.requireJoinApproval).toBe(true);
+    expect(snapshot.club.allowJoinWithoutInvite).toBe(true);
+    expect(snapshot.club.isRecruitingMembers).toBe(true);
+    expect(snapshot.club.recruitmentNote).toBe("주말 오전 회원 모집");
     expect(snapshot.members[0].depositorName).toBe("박준영");
     expect(snapshot.members[1].status).toBe("pending");
     expect(snapshot.members[0].wins).toBe(1);
@@ -158,6 +188,8 @@ describe("club-mapper", () => {
     expect(snapshot.matches[0].players[0].displayName).toBe("박방장");
     expect(snapshot.membershipDues[0].memberName).toBe("김회원");
     expect(snapshot.settlementItems[0].weight).toBe(1);
+    expect(snapshot.notices?.[0].title).toBe("정기모임 안내");
+    expect(snapshot.sessionComments?.[0].content).toBe("참석합니다!");
   });
 
   it("preserves viewer identity while safely mapping sanitized RPC rows without real names or other user_ids", () => {

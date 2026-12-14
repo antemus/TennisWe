@@ -19,10 +19,12 @@ import {
   mapDbSnapshot,
   type DbClubLedgerEntryRow,
   type DbClubMemberRow,
+  type DbClubNoticeRow,
   type DbClubRow,
   type DbGuestRequestRow,
   type DbMatchRow,
   type DbMembershipDueRow,
+  type DbSessionCommentRow,
   type DbSessionParticipantRow,
   type DbSessionRow,
   type DbSettlementItemRow,
@@ -62,6 +64,14 @@ export {
   updateMembershipDueDb,
 } from "@/lib/supabase/dues-repository";
 
+export {
+  addSessionCommentDb,
+  createClubNoticeDb,
+  deleteClubNoticeDb,
+  deleteSessionCommentDb,
+  updateClubNoticeDb,
+} from "@/lib/supabase/community-repository";
+
 const getClientOrThrow = getSupabaseClientOrThrow;
 
 interface DirectoryClubRow {
@@ -72,6 +82,9 @@ interface DirectoryClubRow {
   region: string | null;
   is_public: boolean;
   require_join_approval: boolean;
+  allow_join_without_invite?: boolean;
+  is_recruiting_members?: boolean;
+  recruitment_note?: string | null;
   member_count: number;
   my_role: ClubRole | null;
   my_status: "active" | "pending" | "inactive" | null;
@@ -100,6 +113,9 @@ export async function fetchClubsLive(): Promise<Club[]> {
       bankAccount: "",
       bankHolder: "",
       requireJoinApproval: Boolean(row.require_join_approval),
+      allowJoinWithoutInvite: Boolean(row.allow_join_without_invite),
+      isRecruitingMembers: Boolean(row.is_recruiting_members),
+      recruitmentNote: row.recruitment_note ?? "",
       memberCount: row.member_count ?? 0,
       myRole: row.my_role ?? null,
       myMemberStatus: row.my_status ?? null,
@@ -243,41 +259,55 @@ export async function fetchClubSnapshotLive(
     // Ignore if 202612130011_auto_session_status.sql is not yet applied
   }
 
-  const [memberRows, sessionsRes, duesRes, settlementsRes, guestRows, ledgerRes] =
-    await Promise.all([
-      fetchClubMemberRows(supabase, club.id),
-      supabase
-        .from("sessions")
-        .select("*")
-        .eq("club_id", club.id)
-        .order("starts_at", { ascending: false }),
-      supabase
-        .from("membership_dues")
-        .select("*")
-        .eq("club_id", club.id)
-        .order("period_key", { ascending: false }),
-      supabase
-        .from("settlements")
-        .select("*")
-        .eq("club_id", club.id)
-        .order("id", { ascending: false }),
-      fetchClubGuestRequestRows(supabase, club.id),
-      supabase
-        .from("club_ledger_entries")
-        .select("*")
-        .eq("club_id", club.id)
-        .order("occurred_on", { ascending: false })
-        .order("id", { ascending: false }),
-    ]);
+  const [
+    memberRows,
+    sessionsRes,
+    duesRes,
+    settlementsRes,
+    guestRows,
+    ledgerRes,
+    noticesRes,
+  ] = await Promise.all([
+    fetchClubMemberRows(supabase, club.id),
+    supabase
+      .from("sessions")
+      .select("*")
+      .eq("club_id", club.id)
+      .order("starts_at", { ascending: false }),
+    supabase
+      .from("membership_dues")
+      .select("*")
+      .eq("club_id", club.id)
+      .order("period_key", { ascending: false }),
+    supabase
+      .from("settlements")
+      .select("*")
+      .eq("club_id", club.id)
+      .order("id", { ascending: false }),
+    fetchClubGuestRequestRows(supabase, club.id),
+    supabase
+      .from("club_ledger_entries")
+      .select("*")
+      .eq("club_id", club.id)
+      .order("occurred_on", { ascending: false })
+      .order("id", { ascending: false }),
+    supabase
+      .from("club_notices")
+      .select("*")
+      .eq("club_id", club.id)
+      .order("is_pinned", { ascending: false })
+      .order("created_at", { ascending: false }),
+  ]);
 
   const sessionRows = (sessionsRes.data ?? []) as DbSessionRow[];
   const sessionIds = sessionRows.map((s) => s.id);
 
   let participantRows: DbSessionParticipantRow[] = [];
   let matchRows: DbMatchRow[] = [];
+  let commentRows: DbSessionCommentRow[] = [];
 
   if (sessionIds.length > 0) {
-    const [partRes, matchRes] = await Promise.all([
+    const [partRes, matchRes, commentsRes] = await Promise.all([
       supabase
         .from("session_participants")
         .select("*")
@@ -289,9 +319,17 @@ export async function fetchClubSnapshotLive(
         .in("session_id", sessionIds)
         .order("round_no", { ascending: true })
         .order("court_no", { ascending: true }),
+      supabase
+        .from("session_comments")
+        .select("*")
+        .in("session_id", sessionIds)
+        .order("created_at", { ascending: true }),
     ]);
     participantRows = (partRes.data ?? []) as DbSessionParticipantRow[];
     matchRows = (matchRes.data ?? []) as DbMatchRow[];
+    commentRows = commentsRes.error
+      ? []
+      : ((commentsRes.data ?? []) as DbSessionCommentRow[]);
   }
 
   const settlementRows = (settlementsRes.data ?? []) as DbSettlementRow[];
@@ -319,6 +357,10 @@ export async function fetchClubSnapshotLive(
     ledgerEntries: ledgerRes.error
       ? []
       : ((ledgerRes.data ?? []) as DbClubLedgerEntryRow[]),
+    notices: noticesRes.error
+      ? []
+      : ((noticesRes.data ?? []) as DbClubNoticeRow[]),
+    sessionComments: commentRows,
   });
 
   const myMember = currentUserId
@@ -357,9 +399,14 @@ export interface ClubGateInfo {
   id: number;
   slug: string;
   name: string;
+  description: string;
+  region: string;
   isPublic: boolean;
   nicknameRule: string;
   requireJoinApproval: boolean;
+  allowJoinWithoutInvite: boolean;
+  isRecruitingMembers: boolean;
+  recruitmentNote: string;
   myStatus: "none" | "pending" | "active" | "inactive";
 }
 
@@ -382,9 +429,14 @@ export async function fetchClubGateInfoLive(
     id?: number;
     slug?: string;
     name?: string;
+    description?: string;
+    region?: string;
     is_public?: boolean;
     nickname_rule?: string;
     require_join_approval?: boolean;
+    allow_join_without_invite?: boolean;
+    is_recruiting_members?: boolean;
+    recruitment_note?: string;
     my_status?: string;
   };
   if (!raw.id || !raw.slug || !raw.name) return null;
@@ -398,9 +450,14 @@ export async function fetchClubGateInfoLive(
     id: raw.id,
     slug: raw.slug,
     name: raw.name,
+    description: raw.description ?? "",
+    region: raw.region ?? "",
     isPublic: Boolean(raw.is_public),
     nicknameRule: raw.nickname_rule ?? "",
     requireJoinApproval: Boolean(raw.require_join_approval),
+    allowJoinWithoutInvite: Boolean(raw.allow_join_without_invite),
+    isRecruitingMembers: Boolean(raw.is_recruiting_members),
+    recruitmentNote: raw.recruitment_note ?? "",
     myStatus: status,
   };
 }
@@ -416,6 +473,9 @@ export async function createClubLive(
     bankHolder?: string;
     nicknameRule?: string;
     requireJoinApproval?: boolean;
+    allowJoinWithoutInvite?: boolean;
+    isRecruitingMembers?: boolean;
+    recruitmentNote?: string;
     showRealName?: boolean;
   },
   userId: string,
@@ -444,26 +504,48 @@ export async function createClubLive(
   const cleanOwnerNickname = ownerNickname.trim() || "방장";
   const cleanDepositor = ownerDepositorName?.trim() || null;
 
-  const { data: clubData, error: clubErr } = await supabase
+  const baseInsertPayload = {
+    slug,
+    name: input.name.trim(),
+    description:
+      input.description.trim() || "오픈채팅방에서 함께 치는 즐거운 테니스 클럽",
+    region: input.region?.trim() || "",
+    invite_code: inviteCode,
+    is_public: input.isPublic ?? true,
+    bank_name: input.bankName?.trim() || "카카오뱅크",
+    bank_account: input.bankAccount?.trim() || "",
+    bank_holder: input.bankHolder?.trim() || cleanDepositor || cleanOwnerNickname,
+    nickname_rule: input.nicknameRule?.trim() || "",
+    require_join_approval: Boolean(input.requireJoinApproval),
+    show_real_name: Boolean(input.showRealName),
+    created_by: userId,
+  };
+
+  let { data: clubData, error: clubErr } = await supabase
     .from("clubs")
     .insert({
-      slug,
-      name: input.name.trim(),
-      description:
-        input.description.trim() || "오픈채팅방에서 함께 치는 즐거운 테니스 클럽",
-      region: input.region?.trim() || "",
-      invite_code: inviteCode,
-      is_public: input.isPublic ?? true,
-      bank_name: input.bankName?.trim() || "카카오뱅크",
-      bank_account: input.bankAccount?.trim() || "",
-      bank_holder: input.bankHolder?.trim() || cleanDepositor || cleanOwnerNickname,
-      nickname_rule: input.nicknameRule?.trim() || "",
-      require_join_approval: Boolean(input.requireJoinApproval),
-      show_real_name: Boolean(input.showRealName),
-      created_by: userId,
+      ...baseInsertPayload,
+      allow_join_without_invite: Boolean(input.allowJoinWithoutInvite),
+      is_recruiting_members: Boolean(input.isRecruitingMembers),
+      recruitment_note: input.recruitmentNote?.trim() || "",
     })
     .select("*")
     .single();
+
+  if (
+    clubErr &&
+    (isMissingSchemaError(clubErr, "allow_join_without_invite") ||
+      isMissingSchemaError(clubErr, "is_recruiting_members") ||
+      isMissingSchemaError(clubErr, "recruitment_note"))
+  ) {
+    const retryRes = await supabase
+      .from("clubs")
+      .insert(baseInsertPayload)
+      .select("*")
+      .single();
+    clubData = retryRes.data;
+    clubErr = retryRes.error;
+  }
 
   if (clubErr || !clubData) {
     const msg = clubErr?.message ?? "클럽 생성에 실패했습니다.";
@@ -579,6 +661,9 @@ export async function updateClubSettingsDb(
     bankHolder: string;
     nicknameRule: string;
     requireJoinApproval: boolean;
+    allowJoinWithoutInvite?: boolean;
+    isRecruitingMembers?: boolean;
+    recruitmentNote?: string;
     showRealName?: boolean;
   }
 ): Promise<void> {
@@ -588,22 +673,42 @@ export async function updateClubSettingsDb(
     throw new Error("클럽 이름은 비워둘 수 없습니다.");
   }
 
-  const { error } = await supabase
+  const basePatch = {
+    name: cleanName,
+    description: input.description.trim(),
+    region: input.region?.trim() ?? "",
+    is_public: input.isPublic ?? true,
+    bank_name: input.bankName.trim(),
+    bank_account: input.bankAccount.trim(),
+    bank_holder: input.bankHolder.trim(),
+    nickname_rule: input.nicknameRule.trim(),
+    require_join_approval: input.requireJoinApproval,
+    show_real_name: Boolean(input.showRealName),
+    updated_at: new Date().toISOString(),
+  };
+
+  let { error } = await supabase
     .from("clubs")
     .update({
-      name: cleanName,
-      description: input.description.trim(),
-      region: input.region?.trim() ?? "",
-      is_public: input.isPublic ?? true,
-      bank_name: input.bankName.trim(),
-      bank_account: input.bankAccount.trim(),
-      bank_holder: input.bankHolder.trim(),
-      nickname_rule: input.nicknameRule.trim(),
-      require_join_approval: input.requireJoinApproval,
-      show_real_name: Boolean(input.showRealName),
-      updated_at: new Date().toISOString(),
+      ...basePatch,
+      allow_join_without_invite: Boolean(input.allowJoinWithoutInvite),
+      is_recruiting_members: Boolean(input.isRecruitingMembers),
+      recruitment_note: input.recruitmentNote?.trim() ?? "",
     })
     .eq("id", clubId);
+
+  if (
+    error &&
+    (isMissingSchemaError(error, "allow_join_without_invite") ||
+      isMissingSchemaError(error, "is_recruiting_members") ||
+      isMissingSchemaError(error, "recruitment_note"))
+  ) {
+    const retryRes = await supabase
+      .from("clubs")
+      .update(basePatch)
+      .eq("id", clubId);
+    error = retryRes.error;
+  }
   if (error) {
     if (error.message.includes("show_real_name")) {
       throw new Error(

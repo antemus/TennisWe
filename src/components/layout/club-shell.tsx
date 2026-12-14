@@ -26,6 +26,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { GuestApplyForm } from "@/components/session/guest-apply-form";
 import { siteConfig } from "@/config/site";
+import { buildClubInviteShareUrl } from "@/lib/community";
 import { fetchPublicGuestSessionLive } from "@/lib/supabase/club-repository";
 import {
   cn,
@@ -78,6 +79,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     getClubMode,
     getClubGateInfo,
     getMyMember,
+    getEffectiveRole,
     loadingClubSlug,
     joinClub,
     updateMemberProfile,
@@ -89,6 +91,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   // Join club inline form state for live clubs (never auto-fill Kakao name as open-chat nickname)
   const [joinNickname, setJoinNickname] = useState("");
   const [joinInviteCode, setJoinInviteCode] = useState("");
+  const [inviteCodePrefilled, setInviteCodePrefilled] = useState(false);
   const [joinDepositorName, setJoinDepositorName] = useState("");
   const [joinGender, setJoinGender] = useState<Gender>("M");
   const [joinNtrp, setJoinNtrp] = useState(3.0);
@@ -159,6 +162,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     const codeParam = new URLSearchParams(window.location.search).get("code");
     if (codeParam) {
       setJoinInviteCode(codeParam);
+      setInviteCodePrefilled(true);
     }
   }, [slug]);
 
@@ -229,10 +233,20 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   ];
 
   async function handleShareLink() {
-    const shareUrl =
-      typeof window !== "undefined"
-        ? `${window.location.origin}/c/${slug}`
-        : `${siteConfig.siteUrl}/c/${slug}`;
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : siteConfig.siteUrl;
+    const effectiveRole = snapshot ? getEffectiveRole(slug) : role;
+    const includeCode = Boolean(
+      snapshot &&
+        !snapshot.club.isPublic &&
+        (effectiveRole === "admin" || effectiveRole === "member")
+    );
+    const shareUrl = buildClubInviteShareUrl(
+      origin,
+      slug,
+      snapshot?.club.inviteCode,
+      includeCode
+    );
 
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -245,7 +259,8 @@ export function ClubShell({ slug, children }: ClubShellProps) {
 
   async function handleJoinClubSubmit(e: FormEvent) {
     e.preventDefault();
-    if (isPrivateBlocked && !joinInviteCode.trim()) {
+    const canJoinWithoutCode = Boolean(gateInfo?.allowJoinWithoutInvite);
+    if (isPrivateBlocked && !canJoinWithoutCode && !joinInviteCode.trim()) {
       setJoinError("비공개 클럽 초대코드를 입력해 주세요.");
       return;
     }
@@ -793,17 +808,43 @@ export function ClubShell({ slug, children }: ClubShellProps) {
             )}
 
             <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
-                  <Lock className="h-4 w-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">비공개 클럽입니다</h2>
-                  <p className="text-[11px] font-normal text-slate-500">
-                    회원 외에는 클럽 내용을 열람하거나 입장할 수 없습니다.
-                  </p>
+              <div className="flex items-start justify-between gap-2 text-sm font-bold text-slate-900">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                    <Lock className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h2 className="text-sm font-bold text-slate-900">비공개 클럽입니다</h2>
+                      {gateInfo?.region && (
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                          {gateInfo.region}
+                        </span>
+                      )}
+                      {gateInfo?.isRecruitingMembers && (
+                        <span className="rounded bg-lime-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-900 ring-1 ring-lime-300">
+                          회원 모집중
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] font-normal text-slate-500">
+                      {gateInfo?.allowJoinWithoutInvite
+                        ? "회원 외 열람이 제한되며, 초대코드 또는 운영진 승인 신청으로 입장할 수 있습니다."
+                        : "회원 외에는 클럽 내용을 열람하거나 입장할 수 없습니다."}
+                    </p>
+                  </div>
                 </div>
               </div>
+              {gateInfo?.description && (
+                <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
+                  {gateInfo.description}
+                </p>
+              )}
+              {gateInfo?.isRecruitingMembers && gateInfo.recruitmentNote && (
+                <p className="rounded-xl bg-lime-50/80 px-3 py-2 text-xs font-medium text-teal-900 ring-1 ring-lime-200">
+                  모집 안내: {gateInfo.recruitmentNote}
+                </p>
+              )}
 
             {mode === "demo" ? (
               <p className="rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
@@ -814,10 +855,17 @@ export function ClubShell({ slug, children }: ClubShellProps) {
             ) : !user ? (
               <div className="space-y-3 pt-1">
                 <p className="text-xs leading-relaxed text-slate-600">
-                  이미 클럽 회원이거나 초대코드를 받으셨다면 먼저{" "}
-                  <strong>카카오 로그인</strong>을 진행해 주세요.
+                  {gateInfo?.allowJoinWithoutInvite
+                    ? "이미 클럽 회원이거나 가입 신청을 하려면 먼저 카카오 로그인을 진행해 주세요."
+                    : "이미 클럽 회원이거나 초대코드를 받으셨다면 먼저 카카오 로그인을 진행해 주세요."}
                 </p>
-                <KakaoLoginButton nextPath={pathname || `/c/${slug}`} />
+                <KakaoLoginButton
+                  nextPath={
+                    joinInviteCode.trim()
+                      ? `${pathname || `/c/${slug}`}?code=${encodeURIComponent(joinInviteCode.trim())}`
+                      : pathname || `/c/${slug}`
+                  }
+                />
               </div>
             ) : gateInfo?.myStatus === "pending" ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
@@ -835,16 +883,30 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 )}
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700">
-                    초대코드 *
+                    {gateInfo?.allowJoinWithoutInvite
+                      ? "초대코드 (선택 · 없으면 운영진 승인 후 입장)"
+                      : "초대코드 *"}
                   </label>
                   <input aria-label="초대코드"
                     type="text"
-                    required
+                    required={!gateInfo?.allowJoinWithoutInvite}
                     value={joinInviteCode}
-                    onChange={(e) => setJoinInviteCode(e.target.value)}
-                    placeholder="운영진에게 받은 초대코드 입력 (예: CLUB-JW8B)"
+                    onChange={(e) => {
+                      setJoinInviteCode(e.target.value);
+                      if (inviteCodePrefilled) setInviteCodePrefilled(false);
+                    }}
+                    placeholder={
+                      gateInfo?.allowJoinWithoutInvite
+                        ? "초대코드가 없으면 비워두고 가입 신청 가능"
+                        : "운영진에게 받은 초대코드 입력 (예: CLUB-JW8B)"
+                    }
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs uppercase outline-none focus:border-teal-600"
                   />
+                  {inviteCodePrefilled && joinInviteCode.trim() && (
+                    <p className="mt-1 text-[11px] font-medium text-teal-700">
+                      초대 링크에서 코드가 자동 입력되었습니다.
+                    </p>
+                  )}
                 </div>
                 <div className="grid grid-cols-[1fr_auto_auto] gap-1.5">
                   <input
@@ -891,9 +953,11 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 >
                   {joiningClub
                     ? "가입 확인 중..."
-                    : gateInfo?.requireJoinApproval
-                      ? "초대코드 확인 · 가입 신청"
-                      : "초대코드 확인 · 클럽 입장"}
+                    : gateInfo?.allowJoinWithoutInvite && !joinInviteCode.trim()
+                      ? "초대코드 없이 가입 신청하기 (승인 필요)"
+                      : gateInfo?.requireJoinApproval
+                        ? "초대코드 확인 · 가입 신청"
+                        : "초대코드 확인 · 클럽 입장"}
                 </button>
               </form>
             )}

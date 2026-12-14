@@ -12,6 +12,7 @@ import {
 } from "@/lib/utils";
 import type {
   Club,
+  ClubNotice,
   Match,
   MembershipDue,
   SessionParticipant,
@@ -216,4 +217,19 @@ export function formatAllUnpaidDuesNotice(
   }
 
   return lines.join("\n");
+}
+
+export function formatClubNoticeShare(
+  club: Club,
+  notice: ClubNotice,
+  baseUrl = siteConfig.siteUrl
+): string {
+  const prefix = notice.isPinned ? "[고정 공지] " : "공지: ";
+  return [
+    `📢 [${club.name}] ${prefix}${notice.title}`,
+    "",
+    notice.content,
+    "",
+    `👉 클럽 바로가기: ${baseUrl}/c/${club.slug}`,
+  ].join("\n");
 }
