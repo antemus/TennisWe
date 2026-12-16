@@ -4,9 +4,8 @@ import { useState } from "react";
 import { ChevronDown, ChevronUp, Clock, RefreshCw, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type {
-  AttendanceNoticeKind,
   SessionParticipant,
-  UpdateParticipantAttendanceInput,
+  SetParticipantAttendanceNoticeInput,
 } from "@/types/domain";
 
 export interface AttendancePanelPlayerRow {
@@ -18,21 +17,16 @@ interface BracketAttendancePanelProps {
   players: AttendancePanelPlayerRow[];
   rounds: number;
   canManageBracket: boolean;
+  isBeforeSessionStart: boolean;
   hasMatches: boolean;
   hasScoredMatches: boolean;
   generating: boolean;
-  onUpdateAttendance: (
+  onSetAttendanceNotice: (
     participantId: number,
-    input: UpdateParticipantAttendanceInput
+    input: SetParticipantAttendanceNoticeInput
   ) => Promise<void>;
   onRegenerateWithAttendance: () => void;
 }
-
-const NOTICE_OPTIONS: { value: AttendanceNoticeKind; label: string }[] = [
-  { value: "none", label: "없음" },
-  { value: "pre", label: "사전" },
-  { value: "post", label: "사후" },
-];
 
 export function formatParticipantAttendanceTags(
   p: Pick<
@@ -68,10 +62,11 @@ export function BracketAttendancePanel({
   players,
   rounds,
   canManageBracket,
+  isBeforeSessionStart,
   hasMatches,
   hasScoredMatches,
   generating,
-  onUpdateAttendance,
+  onSetAttendanceNotice,
   onRegenerateWithAttendance,
 }: BracketAttendancePanelProps) {
   const [expanded, setExpanded] = useState(false);
@@ -102,12 +97,12 @@ export function BracketAttendancePanel({
 
   async function commitUpdate(
     participantId: number,
-    next: UpdateParticipantAttendanceInput
+    next: SetParticipantAttendanceNoticeInput
   ) {
     setErrorMsg(null);
     setSavingId(participantId);
     try {
-      await onUpdateAttendance(participantId, next);
+      await onSetAttendanceNotice(participantId, next);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "출결 상태를 저장하지 못했습니다."
@@ -117,79 +112,77 @@ export function BracketAttendancePanel({
     }
   }
 
-  function handleChangeLateKind(
-    p: SessionParticipant,
-    kind: AttendanceNoticeKind
-  ) {
-    const earlyKind = p.earlyLeaveStatus ?? "none";
-    let nextFrom: number | null =
-      kind === "none" ? null : p.availableFromRound ?? Math.min(2, normalizedRounds);
-    const nextUntil: number | null =
-      earlyKind === "none" ? null : p.availableUntilRound ?? Math.max(1, normalizedRounds - 1);
+  function handleToggleLate(p: SessionParticipant) {
+    const isCurrentlyLate = (p.lateStatus ?? "none") !== "none";
+    const isEarlyLeave = (p.earlyLeaveStatus ?? "none") !== "none";
+    const nextIsLate = !isCurrentlyLate;
+    let nextFrom: number | null = nextIsLate
+      ? p.availableFromRound ?? Math.min(2, normalizedRounds)
+      : null;
+    const nextUntil: number | null = isEarlyLeave
+      ? p.availableUntilRound ?? Math.max(1, normalizedRounds - 1)
+      : null;
 
     if (nextFrom != null && nextUntil != null && nextFrom > nextUntil) {
       nextFrom = nextUntil;
     }
 
     void commitUpdate(p.id, {
-      lateStatus: kind,
-      earlyLeaveStatus: earlyKind,
+      isLate: nextIsLate,
+      isEarlyLeave,
       availableFromRound: nextFrom,
       availableUntilRound: nextUntil,
     });
   }
 
-  function handleChangeEarlyKind(
-    p: SessionParticipant,
-    kind: AttendanceNoticeKind
-  ) {
-    const lateKind = p.lateStatus ?? "none";
-    const nextFrom: number | null =
-      lateKind === "none" ? null : p.availableFromRound ?? Math.min(2, normalizedRounds);
-    let nextUntil: number | null =
-      kind === "none"
-        ? null
-        : p.availableUntilRound ?? Math.max(1, normalizedRounds - 1);
+  function handleToggleEarlyLeave(p: SessionParticipant) {
+    const isLate = (p.lateStatus ?? "none") !== "none";
+    const isCurrentlyEarly = (p.earlyLeaveStatus ?? "none") !== "none";
+    const nextIsEarly = !isCurrentlyEarly;
+    const nextFrom: number | null = isLate
+      ? p.availableFromRound ?? Math.min(2, normalizedRounds)
+      : null;
+    let nextUntil: number | null = nextIsEarly
+      ? p.availableUntilRound ?? Math.max(1, normalizedRounds - 1)
+      : null;
 
     if (nextFrom != null && nextUntil != null && nextUntil < nextFrom) {
       nextUntil = nextFrom;
     }
 
     void commitUpdate(p.id, {
-      lateStatus: lateKind,
-      earlyLeaveStatus: kind,
+      isLate,
+      isEarlyLeave: nextIsEarly,
       availableFromRound: nextFrom,
       availableUntilRound: nextUntil,
     });
   }
 
   function handleChangeFromRound(p: SessionParticipant, fromRound: number) {
-    const earlyKind = p.earlyLeaveStatus ?? "none";
+    const isEarlyLeave = (p.earlyLeaveStatus ?? "none") !== "none";
     const curUntil = p.availableUntilRound ?? null;
     const nextUntil =
-      earlyKind !== "none" && curUntil != null && curUntil < fromRound
+      isEarlyLeave && curUntil != null && curUntil < fromRound
         ? fromRound
         : curUntil;
 
     void commitUpdate(p.id, {
-      lateStatus: p.lateStatus ?? "pre",
-      earlyLeaveStatus: earlyKind,
+      isLate: true,
+      isEarlyLeave,
       availableFromRound: fromRound,
       availableUntilRound: nextUntil,
     });
   }
 
   function handleChangeUntilRound(p: SessionParticipant, untilRound: number) {
-    const lateKind = p.lateStatus ?? "none";
+    const isLate = (p.lateStatus ?? "none") !== "none";
     const curFrom = p.availableFromRound ?? null;
     const nextFrom =
-      lateKind !== "none" && curFrom != null && curFrom > untilRound
-        ? untilRound
-        : curFrom;
+      isLate && curFrom != null && curFrom > untilRound ? untilRound : curFrom;
 
     void commitUpdate(p.id, {
-      lateStatus: lateKind,
-      earlyLeaveStatus: p.earlyLeaveStatus ?? "pre",
+      isLate,
+      isEarlyLeave: true,
       availableFromRound: nextFrom,
       availableUntilRound: untilRound,
     });
@@ -241,7 +234,7 @@ export function BracketAttendancePanel({
                   <span
                     key={tag.key}
                     className={cn(
-                      "rounded px-1 py-0.2 text-[10px] font-bold",
+                      "whitespace-nowrap rounded px-1 py-0.2 text-[10px] font-bold",
                       tag.isPost
                         ? "bg-rose-100 text-rose-800"
                         : "bg-sky-100 text-sky-800"
@@ -258,11 +251,20 @@ export function BracketAttendancePanel({
 
       {expanded && (
         <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-2.5">
-          <p className="text-[11px] leading-relaxed text-slate-500">
-            <strong>사전</strong>(미리 연락한 지참/조퇴)과{" "}
-            <strong>사후</strong>(당일·연락 없는 지참/조퇴)를 구분해 기록하며,
-            참여 가능 라운드에 맞춰 대진표에 반영됩니다. 회원 이력에는{" "}
-            <strong>사후 지참·조퇴</strong> 횟수가 집계됩니다.
+          <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
+            {isBeforeSessionStart ? (
+              <>
+                <strong className="text-sky-800">모임 시작 전</strong>입니다. 대진표에서
+                지참·조퇴를 체크하거나 참여자가 모임 상세에서 미리 예정을 등록하면{" "}
+                <strong>사전</strong>으로 자동 구분됩니다.
+              </>
+            ) : (
+              <>
+                <strong className="text-rose-700">모임 시작 후</strong>입니다. 신규
+                지참·조퇴 체크 시 <strong>사후</strong>로 자동 기록되며, 모임 시작 전
+                미리 등록된 일정은 <strong>사전</strong>으로 유지됩니다.
+              </>
+            )}
           </p>
 
           {errorMsg && (
@@ -275,6 +277,8 @@ export function BracketAttendancePanel({
             {players.map(({ participant, label }) => {
               const lateKind = participant.lateStatus ?? "none";
               const earlyKind = participant.earlyLeaveStatus ?? "none";
+              const isLate = lateKind !== "none";
+              const isEarlyLeave = earlyKind !== "none";
               const tags = formatParticipantAttendanceTags(participant);
               const isSaving = savingId === participant.id;
 
@@ -307,7 +311,7 @@ export function BracketAttendancePanel({
                     </div>
                     <div className="flex flex-wrap items-center gap-1">
                       {tags.length === 0 ? (
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                        <span className="whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
                           정상 출석
                         </span>
                       ) : (
@@ -329,107 +333,83 @@ export function BracketAttendancePanel({
                   </div>
 
                   {canManageBracket && (
-                    <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
-                      {/* Late arrival controls */}
-                      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-slate-50 px-2.5 py-1.5">
-                        <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-slate-600">
-                          지참
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {NOTICE_OPTIONS.map((opt) => (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              disabled={isSaving}
-                              onClick={() =>
-                                handleChangeLateKind(participant, opt.value)
-                              }
-                              className={cn(
-                                "whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold transition",
-                                lateKind === opt.value
-                                  ? opt.value === "post"
-                                    ? "bg-rose-600 text-white"
-                                    : opt.value === "pre"
-                                      ? "bg-sky-600 text-white"
-                                      : "bg-slate-800 text-white"
-                                  : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
-                              )}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                          {lateKind !== "none" && (
-                            <select
-                              aria-label={`${label} 지참 참여 시작 라운드`}
-                              disabled={isSaving}
-                              value={currentFrom}
-                              onChange={(e) =>
-                                handleChangeFromRound(
-                                  participant,
-                                  Number(e.target.value)
-                                )
-                              }
-                              className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-800 outline-none"
-                            >
-                              {fromOptions.map((r) => (
-                                <option key={r} value={r}>
-                                  {r}R부터
-                                </option>
-                              ))}
-                            </select>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {/* Late arrival toggle + round */}
+                      <div className="flex items-center gap-1.5 rounded-xl bg-slate-50 px-2 py-1">
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => handleToggleLate(participant)}
+                          className={cn(
+                            "whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
+                            isLate
+                              ? lateKind === "post"
+                                ? "bg-rose-600 text-white"
+                                : "bg-sky-600 text-white"
+                              : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
                           )}
-                        </div>
+                        >
+                          {isLate ? "✓ 지참" : "지참"}
+                        </button>
+                        {isLate && (
+                          <select
+                            aria-label={`${label} 지참 참여 시작 라운드`}
+                            disabled={isSaving}
+                            value={currentFrom}
+                            onChange={(e) =>
+                              handleChangeFromRound(
+                                participant,
+                                Number(e.target.value)
+                              )
+                            }
+                            className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-800 outline-none"
+                          >
+                            {fromOptions.map((r) => (
+                              <option key={r} value={r}>
+                                {r}R부터
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </div>
 
-                      {/* Early leave controls */}
-                      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-slate-50 px-2.5 py-1.5">
-                        <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-slate-600">
-                          조퇴
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {NOTICE_OPTIONS.map((opt) => (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              disabled={isSaving}
-                              onClick={() =>
-                                handleChangeEarlyKind(participant, opt.value)
-                              }
-                              className={cn(
-                                "whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold transition",
-                                earlyKind === opt.value
-                                  ? opt.value === "post"
-                                    ? "bg-rose-600 text-white"
-                                    : opt.value === "pre"
-                                      ? "bg-sky-600 text-white"
-                                      : "bg-slate-800 text-white"
-                                  : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
-                              )}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                          {earlyKind !== "none" && (
-                            <select
-                              aria-label={`${label} 조퇴 참여 종료 라운드`}
-                              disabled={isSaving}
-                              value={currentUntil}
-                              onChange={(e) =>
-                                handleChangeUntilRound(
-                                  participant,
-                                  Number(e.target.value)
-                                )
-                              }
-                              className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-800 outline-none"
-                            >
-                              {untilOptions.map((r) => (
-                                <option key={r} value={r}>
-                                  {r}R까지
-                                </option>
-                              ))}
-                            </select>
+                      {/* Early leave toggle + round */}
+                      <div className="flex items-center gap-1.5 rounded-xl bg-slate-50 px-2 py-1">
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => handleToggleEarlyLeave(participant)}
+                          className={cn(
+                            "whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
+                            isEarlyLeave
+                              ? earlyKind === "post"
+                                ? "bg-rose-600 text-white"
+                                : "bg-sky-600 text-white"
+                              : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
                           )}
-                        </div>
+                        >
+                          {isEarlyLeave ? "✓ 조퇴" : "조퇴"}
+                        </button>
+                        {isEarlyLeave && (
+                          <select
+                            aria-label={`${label} 조퇴 참여 종료 라운드`}
+                            disabled={isSaving}
+                            value={currentUntil}
+                            onChange={(e) =>
+                              handleChangeUntilRound(
+                                participant,
+                                Number(e.target.value)
+                              )
+                            }
+                            className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-800 outline-none"
+                          >
+                            {untilOptions.map((r) => (
+                              <option key={r} value={r}>
+                                {r}R까지
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </div>
                     </div>
                   )}

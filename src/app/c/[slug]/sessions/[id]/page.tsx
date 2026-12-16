@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
+import { formatParticipantAttendanceTags } from "@/components/bracket/attendance-panel";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
@@ -31,6 +32,7 @@ import { CareerStartInput } from "@/components/ui/career-start-input";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { NumericInput, NumericStringInput } from "@/components/ui/numeric-input";
 import { formatSessionNotice } from "@/lib/kakao-template";
+import { isBeforeSessionStart } from "@/lib/elo";
 import { extractRecentClubLocations } from "@/lib/map-utils";
 import { parseSessionTitle } from "@/lib/session-title-parser";
 import {
@@ -64,7 +66,14 @@ import {
   resolveEffectiveCareerMonths,
   sumSettlementConfigTotal,
 } from "@/lib/utils";
-import type { Gender, SessionFeeType, SessionStatus, SessionType } from "@/types/domain";
+import type {
+  Gender,
+  SessionFeeType,
+  SessionParticipant,
+  SessionStatus,
+  SessionType,
+  SetParticipantAttendanceNoticeInput,
+} from "@/types/domain";
 
 const STATUS_BUTTONS: { value: SessionStatus; label: string }[] = [
   { value: "open", label: "모집중" },
@@ -100,6 +109,7 @@ export default function SessionDetailPage() {
     cancelParticipation,
     submitGuestRequest,
     reviewGuestRequest,
+    setParticipantAttendanceNotice,
   } = useDemo();
   const role = getEffectiveRole(slug);
   const mode = getClubMode(slug);
@@ -109,6 +119,7 @@ export default function SessionDetailPage() {
   const [showGuestForm, setShowGuestForm] = useState(false);
   const [showEditForm, setShowEditForm] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [savingSelfAttendance, setSavingSelfAttendance] = useState(false);
   const [showCancelPrompt, setShowCancelPrompt] = useState(false);
   const [cancelReasonInput, setCancelReasonInput] = useState("");
 
@@ -273,6 +284,236 @@ export default function SessionDetailPage() {
     (role === "member" &&
       session.type === "flash" &&
       (mode === "demo" || (Boolean(user?.id) && session.createdBy === user?.id)));
+  const sessionBeforeStart = isBeforeSessionStart(session);
+  const myConfirmedGuestParticipant =
+    role === "guest"
+      ? confirmed.find(
+          (p) =>
+            p.isGuest &&
+            (mode === "live"
+              ? Boolean(
+                  myActiveGuestRequest &&
+                    p.guestRequestId === myActiveGuestRequest.id
+                )
+              : true)
+        )
+      : undefined;
+
+  async function handleSaveSelfAttendance(
+    target: SessionParticipant,
+    next: SetParticipantAttendanceNoticeInput
+  ) {
+    setSavingSelfAttendance(true);
+    try {
+      const resolved = await setParticipantAttendanceNotice(slug, target.id, next);
+      const tags = formatParticipantAttendanceTags({
+        lateStatus: resolved.lateStatus,
+        earlyLeaveStatus: resolved.earlyLeaveStatus,
+        availableFromRound: resolved.availableFromRound,
+        availableUntilRound: resolved.availableUntilRound,
+      });
+      setFeedback({
+        type: "info",
+        text:
+          tags.length === 0
+            ? "정상 출석 상태로 변경되었습니다."
+            : `✅ ${tags.map((t) => t.text).join(" · ")} 예정이 등록되어 대진표에 반영됩니다.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: getErrorMessage(err, "사전 지참·조퇴 예정 저장 중 오류가 발생했습니다."),
+      });
+    } finally {
+      setSavingSelfAttendance(false);
+    }
+  }
+
+  function renderSelfAttendanceBox(target: SessionParticipant) {
+    if (session?.status === "canceled") return null;
+    const lateKind = target.lateStatus ?? "none";
+    const earlyKind = target.earlyLeaveStatus ?? "none";
+    const isLate = lateKind !== "none";
+    const isEarlyLeave = earlyKind !== "none";
+    const tags = formatParticipantAttendanceTags(target);
+    const currentFrom = target.availableFromRound ?? 2;
+    const currentUntil = target.availableUntilRound ?? 3;
+
+    return (
+      <div className="mt-3 rounded-xl border border-slate-200/90 bg-slate-50/80 p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap font-bold text-slate-800">
+            <Clock className="h-3.5 w-3.5 shrink-0 text-teal-700" />
+            사전 지참 · 조퇴 예정
+          </span>
+          <div className="flex flex-wrap items-center gap-1">
+            {tags.length === 0 ? (
+              <span className="whitespace-nowrap rounded bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-500 ring-1 ring-slate-200">
+                정상 출석
+              </span>
+            ) : (
+              tags.map((tag) => (
+                <span
+                  key={tag.key}
+                  className={cn(
+                    "whitespace-nowrap rounded px-2 py-0.5 text-[10px] font-bold",
+                    tag.isPost
+                      ? "bg-rose-100 text-rose-800"
+                      : "bg-sky-100 text-sky-800"
+                  )}
+                >
+                  {tag.text}
+                </span>
+              ))
+            )}
+          </div>
+        </div>
+
+        {sessionBeforeStart ? (
+          <>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 rounded-xl bg-white px-2 py-1 ring-1 ring-slate-200">
+                <button
+                  type="button"
+                  disabled={savingSelfAttendance}
+                  onClick={() => {
+                    const nextLate = !isLate;
+                    let nextFrom: number | null = nextLate ? currentFrom : null;
+                    const nextUntil: number | null = isEarlyLeave
+                      ? currentUntil
+                      : null;
+                    if (
+                      nextFrom != null &&
+                      nextUntil != null &&
+                      nextFrom > nextUntil
+                    ) {
+                      nextFrom = nextUntil;
+                    }
+                    void handleSaveSelfAttendance(target, {
+                      isLate: nextLate,
+                      isEarlyLeave,
+                      availableFromRound: nextFrom,
+                      availableUntilRound: nextUntil,
+                    });
+                  }}
+                  className={cn(
+                    "whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
+                    isLate
+                      ? "bg-sky-600 text-white"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  )}
+                >
+                  {isLate ? "✓ 지참 예정" : "지참 예정"}
+                </button>
+                {isLate && (
+                  <select
+                    aria-label="사전 지참 참여 시작 라운드"
+                    disabled={savingSelfAttendance}
+                    value={currentFrom}
+                    onChange={(e) => {
+                      const nextFrom = Number(e.target.value);
+                      const nextUntil =
+                        isEarlyLeave && currentUntil < nextFrom
+                          ? nextFrom
+                          : isEarlyLeave
+                            ? currentUntil
+                            : null;
+                      void handleSaveSelfAttendance(target, {
+                        isLate: true,
+                        isEarlyLeave,
+                        availableFromRound: nextFrom,
+                        availableUntilRound: nextUntil,
+                      });
+                    }}
+                    className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-bold text-slate-800 outline-none"
+                  >
+                    {[2, 3, 4, 5, 6].map((r) => (
+                      <option key={r} value={r}>
+                        {r}R부터
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 rounded-xl bg-white px-2 py-1 ring-1 ring-slate-200">
+                <button
+                  type="button"
+                  disabled={savingSelfAttendance}
+                  onClick={() => {
+                    const nextEarly = !isEarlyLeave;
+                    const nextFrom: number | null = isLate ? currentFrom : null;
+                    let nextUntil: number | null = nextEarly
+                      ? currentUntil
+                      : null;
+                    if (
+                      nextFrom != null &&
+                      nextUntil != null &&
+                      nextUntil < nextFrom
+                    ) {
+                      nextUntil = nextFrom;
+                    }
+                    void handleSaveSelfAttendance(target, {
+                      isLate,
+                      isEarlyLeave: nextEarly,
+                      availableFromRound: nextFrom,
+                      availableUntilRound: nextUntil,
+                    });
+                  }}
+                  className={cn(
+                    "whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
+                    isEarlyLeave
+                      ? "bg-sky-600 text-white"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  )}
+                >
+                  {isEarlyLeave ? "✓ 조퇴 예정" : "조퇴 예정"}
+                </button>
+                {isEarlyLeave && (
+                  <select
+                    aria-label="사전 조퇴 참여 종료 라운드"
+                    disabled={savingSelfAttendance}
+                    value={currentUntil}
+                    onChange={(e) => {
+                      const nextUntil = Number(e.target.value);
+                      const nextFrom =
+                        isLate && currentFrom > nextUntil
+                          ? nextUntil
+                          : isLate
+                            ? currentFrom
+                            : null;
+                      void handleSaveSelfAttendance(target, {
+                        isLate,
+                        isEarlyLeave: true,
+                        availableFromRound: nextFrom,
+                        availableUntilRound: nextUntil,
+                      });
+                    }}
+                    className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-bold text-slate-800 outline-none"
+                  >
+                    {[1, 2, 3, 4, 5].map((r) => (
+                      <option key={r} value={r}>
+                        {r}R까지
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+              모임 시작 전에 등록하면 <strong>사전</strong>으로 처리되어 사후 지참/조퇴
+              이력에 포함되지 않으며, 대진표 편성에 자동 반영됩니다.
+            </p>
+          </>
+        ) : (
+          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+            모임 시작 후에는 사전 예정 등록이 마감되며, 대진표 화면에서 지참·조퇴 체크 시{" "}
+            <strong>사후</strong>로 자동 기록됩니다.
+          </p>
+        )}
+      </div>
+    );
+  }
 
   function openEditForm() {
     if (!session) return;
@@ -1197,6 +1438,9 @@ export default function SessionDetailPage() {
             )}
           </div>
 
+          {myParticipation?.status === "confirmed" &&
+            renderSelfAttendanceBox(myParticipation)}
+
           {!myParticipation &&
             ((session.minNtrp != null && selectedMember.ntrp < session.minNtrp) ||
               (session.maxNtrp != null && selectedMember.ntrp > session.maxNtrp)) && (
@@ -1274,6 +1518,12 @@ export default function SessionDetailPage() {
             <p className="mt-1 text-[11px] text-emerald-800">
               신청 닉네임: {myActiveGuestRequest.name} · 동일 계정으로 중복 신청할 수 없습니다.
             </p>
+            {myConfirmedGuestParticipant &&
+              renderSelfAttendanceBox(myConfirmedGuestParticipant)}
+          </div>
+        ) : myConfirmedGuestParticipant ? (
+          <div className="mt-2.5">
+            {renderSelfAttendanceBox(myConfirmedGuestParticipant)}
           </div>
         ) : !guestFormVisible ? (
           <p className="mt-1.5 text-xs text-slate-500">
@@ -1416,6 +1666,7 @@ export default function SessionDetailPage() {
               memberById,
               guestRequestById
             );
+            const attendanceTags = formatParticipantAttendanceTags(p);
             return (
             <div
               key={p.id}
@@ -1433,6 +1684,23 @@ export default function SessionDetailPage() {
                     ? `${formatGenderLabel(p.gender)} · NTRP ${formatNtrp(p.ntrp)}`
                     : "정보 비공개"}
                 </p>
+                {attendanceTags.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {attendanceTags.map((tag) => (
+                      <span
+                        key={tag.key}
+                        className={cn(
+                          "whitespace-nowrap rounded px-1.5 py-0.2 text-[10px] font-bold",
+                          tag.isPost
+                            ? "bg-rose-100 text-rose-800"
+                            : "bg-sky-100 text-sky-800"
+                        )}
+                      >
+                        {tag.text}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 {p.isGuest && (

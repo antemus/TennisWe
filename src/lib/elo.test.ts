@@ -14,6 +14,7 @@ import {
   ntrpToInitialElo,
   recordMatchScoreInSnapshot,
   replaceSessionMatchesInSnapshot,
+  setParticipantAttendanceNoticeInSnapshot,
   updateMatchInSnapshot,
   updateParticipantAttendanceInSnapshot,
 } from "@/lib/elo";
@@ -326,5 +327,72 @@ describe("elo engine", () => {
         availableUntilRound: 2,
       })
     ).toThrow("참 시작 라운드");
+  });
+
+  it("auto-classifies pre vs post late/early-leave by session start time and preserves existing tags on round updates", () => {
+    const initial = loadFixture();
+    const session1 = initial.sessions.find((s) => s.id === 1)!;
+    const sessionStartMs = Date.parse(session1.startsAt);
+    const beforeStartMs = sessionStartMs - 60 * 60 * 1000;
+    const afterStartMs = sessionStartMs + 30 * 60 * 1000;
+
+    // 1) Pre-registered before session starts -> tagged as 'pre'
+    const preReg = setParticipantAttendanceNoticeInSnapshot(
+      initial,
+      101,
+      {
+        isLate: true,
+        isEarlyLeave: false,
+        availableFromRound: 2,
+        availableUntilRound: null,
+      },
+      beforeStartMs
+    );
+    expect(preReg.resolved.lateStatus).toBe("pre");
+    expect(preReg.resolved.availableFromRound).toBe(2);
+
+    // 2) Updating rounds after session starts preserves existing 'pre' tag
+    const adjustedAfterStart = setParticipantAttendanceNoticeInSnapshot(
+      preReg.snapshot,
+      101,
+      {
+        isLate: true,
+        isEarlyLeave: true,
+        availableFromRound: 3,
+        availableUntilRound: 4,
+      },
+      afterStartMs
+    );
+    expect(adjustedAfterStart.resolved.lateStatus).toBe("pre");
+    // Newly toggled earlyLeave after start -> tagged as 'post'
+    expect(adjustedAfterStart.resolved.earlyLeaveStatus).toBe("post");
+
+    // 3) Unchecking resets to 'none'; re-checking after start becomes 'post'
+    const unchecked = setParticipantAttendanceNoticeInSnapshot(
+      adjustedAfterStart.snapshot,
+      101,
+      {
+        isLate: false,
+        isEarlyLeave: false,
+        availableFromRound: null,
+        availableUntilRound: null,
+      },
+      afterStartMs
+    );
+    expect(unchecked.resolved.lateStatus).toBe("none");
+    expect(unchecked.resolved.earlyLeaveStatus).toBe("none");
+
+    const recheckedAfterStart = setParticipantAttendanceNoticeInSnapshot(
+      unchecked.snapshot,
+      101,
+      {
+        isLate: true,
+        isEarlyLeave: false,
+        availableFromRound: 2,
+        availableUntilRound: null,
+      },
+      afterStartMs
+    );
+    expect(recheckedAfterStart.resolved.lateStatus).toBe("post");
   });
 });

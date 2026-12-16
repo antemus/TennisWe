@@ -36,6 +36,7 @@ import {
   canManageSessionBracket,
   computeSessionStandings,
   countSessionScoredMatches,
+  isBeforeSessionStart,
   isMatchScored,
   isMemberSessionParticipant,
   isSessionMemberBracketEditExpired,
@@ -94,7 +95,7 @@ export default function BracketPage() {
     addManualMatch,
     updateBracketMatch,
     deleteBracketMatch,
-    updateParticipantAttendance,
+    setParticipantAttendanceNotice,
   } = useDemo();
   const role = getEffectiveRole(slug);
   const mode = getClubMode(slug);
@@ -688,12 +689,13 @@ export default function BracketPage() {
           players={attendanceRows}
           rounds={rounds}
           canManageBracket={canManageBracket}
+          isBeforeSessionStart={isBeforeSessionStart(selectedSession)}
           hasMatches={matches.length > 0}
           hasScoredMatches={hasScoredMatches}
           generating={generating}
-          onUpdateAttendance={(participantId, input) =>
-            updateParticipantAttendance(slug, participantId, input)
-          }
+          onSetAttendanceNotice={async (participantId, input) => {
+            await setParticipantAttendanceNotice(slug, participantId, input);
+          }}
           onRegenerateWithAttendance={() => void handleGenerate(false)}
         />
       )}

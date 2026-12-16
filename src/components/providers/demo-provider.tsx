@@ -35,10 +35,12 @@ import {
   canManageSessionBracket,
   countSessionScoredMatches,
   deleteMatchInSnapshot,
+  isBeforeSessionStart,
   isSessionMemberBracketEditExpired,
   ntrpToInitialElo,
   recordMatchScoreInSnapshot,
   replaceSessionMatchesInSnapshot,
+  setParticipantAttendanceNoticeInSnapshot,
   updateMatchInSnapshot,
   updateParticipantAttendanceInSnapshot,
   type UpsertManualMatchInput,
@@ -110,6 +112,7 @@ import {
   reviewMemberJoinDb,
   setMemberRoleDb,
   setMemberStatusDb,
+  setParticipantAttendanceNoticeDb,
   submitGuestRequestDb,
   toggleMembershipDueDb,
   toggleSettlementItemPaidDb,
@@ -135,6 +138,7 @@ import type {
   Match,
   MatchFormat,
   SessionStatus,
+  SetParticipantAttendanceNoticeInput,
   TennisSession,
   UpdateParticipantAttendanceInput,
 } from "@/types/domain";
@@ -317,6 +321,11 @@ interface DemoContextValue {
     participantId: number,
     input: UpdateParticipantAttendanceInput
   ) => Promise<void>;
+  setParticipantAttendanceNotice: (
+    slug: string,
+    participantId: number,
+    input: SetParticipantAttendanceNoticeInput
+  ) => Promise<UpdateParticipantAttendanceInput>;
   upsertSettlement: (
     slug: string,
     input: UpsertSettlementInput
@@ -1724,6 +1733,86 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     ]
   );
 
+  const setParticipantAttendanceNotice = useCallback(
+    async (
+      slug: string,
+      participantId: number,
+      input: SetParticipantAttendanceNoticeInput
+    ): Promise<UpdateParticipantAttendanceInput> => {
+      const current = requireSnapshot(slug);
+      const participant = current.participants.find((p) => p.id === participantId);
+      if (!participant) {
+        throw new Error("참가자 정보를 찾을 수 없습니다.");
+      }
+      const session =
+        current.sessions.find((s) => s.id === participant.sessionId) ?? null;
+      if (!session) {
+        throw new Error("모임 정보를 찾을 수 없습니다.");
+      }
+      if (session.status === "canceled") {
+        throw new Error("취소된 모임은 지참·조퇴를 변경할 수 없습니다.");
+      }
+
+      const effectiveRole = getEffectiveRole(slug);
+      const mode = getClubMode(slug);
+      const myMemberId =
+        mode === "live" ? (liveMyMembers[slug]?.id ?? null) : activeMemberId;
+      const canManage = canManageSessionBracket({
+        role: effectiveRole,
+        participants: current.participants,
+        sessionId: session.id,
+        myMemberId,
+        session,
+      });
+
+      if (!canManage) {
+        const isConfirmedSelfMember =
+          participant.status === "confirmed" &&
+          participant.memberId != null &&
+          participant.memberId === myMemberId;
+        const guestReq =
+          participant.guestRequestId != null
+            ? current.guestRequests.find((g) => g.id === participant.guestRequestId)
+            : undefined;
+        const isConfirmedSelfGuest =
+          participant.status === "confirmed" &&
+          participant.isGuest &&
+          (mode === "demo"
+            ? effectiveRole === "guest"
+            : Boolean(user?.id && guestReq?.userId === user.id));
+
+        if (!(isConfirmedSelfMember || isConfirmedSelfGuest) || !isBeforeSessionStart(session)) {
+          throw new Error(
+            "모임 시작 전 본인만 사전 지참·조퇴 예정을 등록할 수 있습니다."
+          );
+        }
+      }
+
+      const { snapshot: updated, resolved } =
+        setParticipantAttendanceNoticeInSnapshot(current, participantId, input);
+
+      if (mode === "live") {
+        await setParticipantAttendanceNoticeDb(participantId, input, resolved);
+        await refreshClub(slug);
+        return resolved;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+      return resolved;
+    },
+    [
+      requireSnapshot,
+      getEffectiveRole,
+      getClubMode,
+      liveMyMembers,
+      activeMemberId,
+      user?.id,
+      refreshClub,
+      snapshots,
+      persistSnapshots,
+    ]
+  );
+
   const upsertSettlement = useCallback(
     async (slug: string, input: UpsertSettlementInput) => {
       const current = requireSnapshot(slug);
@@ -2256,6 +2345,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       updateBracketMatch,
       deleteBracketMatch,
       updateParticipantAttendance,
+      setParticipantAttendanceNotice,
       upsertSettlement,
       toggleSettlementItemPaid,
       requestSettlementPayment,
@@ -2317,6 +2407,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       updateBracketMatch,
       deleteBracketMatch,
       updateParticipantAttendance,
+      setParticipantAttendanceNotice,
       upsertSettlement,
       toggleSettlementItemPaid,
       requestSettlementPayment,

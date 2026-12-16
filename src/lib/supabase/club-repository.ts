@@ -46,6 +46,7 @@ import type {
   SessionFeeType,
   SessionStatus,
   SessionType,
+  SetParticipantAttendanceNoticeInput,
   Settlement,
   SettlementItem,
   UpdateParticipantAttendanceInput,
@@ -1851,6 +1852,33 @@ export async function updateParticipantAttendanceDb(
       );
     }
     throw new Error(fallbackErr.message);
+  }
+
+  throw new Error(error.message);
+}
+
+export async function setParticipantAttendanceNoticeDb(
+  participantId: number,
+  input: SetParticipantAttendanceNoticeInput,
+  fallbackResolved: UpdateParticipantAttendanceInput
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error } = await supabase.rpc("set_participant_attendance_notice", {
+    p_participant_id: participantId,
+    p_is_late: input.isLate,
+    p_is_early_leave: input.isEarlyLeave,
+    p_available_from_round: input.availableFromRound,
+    p_available_until_round: input.availableUntilRound,
+  });
+
+  if (!error) return;
+
+  if (
+    isMissingSchemaError(error, "set_participant_attendance_notice") ||
+    error.message.includes("Could not find the function")
+  ) {
+    await updateParticipantAttendanceDb(participantId, fallbackResolved);
+    return;
   }
 
   throw new Error(error.message);

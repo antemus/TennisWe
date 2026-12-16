@@ -172,6 +172,13 @@ export interface UpdateParticipantAttendanceInput {
   availableUntilRound: number | null;
 }
 
+export interface SetParticipantAttendanceNoticeInput {
+  isLate: boolean;
+  isEarlyLeave: boolean;
+  availableFromRound: number | null;
+  availableUntilRound: number | null;
+}
+
 export interface GuestRequest {
   id: number;
   clubId: number;

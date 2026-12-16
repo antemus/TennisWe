@@ -11,6 +11,7 @@ import type {
   MemberStats,
   SessionParticipant,
   SessionStatus,
+  SetParticipantAttendanceNoticeInput,
   TennisSession,
   UpdateParticipantAttendanceInput,
 } from "@/types/domain";
@@ -494,6 +495,82 @@ export function normalizeAttendanceInput(
     earlyLeaveStatus: input.earlyLeaveStatus,
     availableFromRound,
     availableUntilRound,
+  };
+}
+
+export function isBeforeSessionStart(
+  session: Pick<TennisSession, "startsAt"> | null | undefined,
+  nowMs = Date.now()
+): boolean {
+  if (!session?.startsAt) return false;
+  const startsMs = Date.parse(session.startsAt);
+  if (!Number.isFinite(startsMs)) return false;
+  return nowMs < startsMs;
+}
+
+export function resolveAttendanceStatusForToggle(
+  existing: AttendanceNoticeKind | undefined,
+  enabled: boolean,
+  beforeStart: boolean
+): AttendanceNoticeKind {
+  if (!enabled) return "none";
+  if (existing === "pre" || existing === "post") return existing;
+  return beforeStart ? "pre" : "post";
+}
+
+export function resolveParticipantAttendanceNotice(
+  participant: SessionParticipant,
+  session: Pick<TennisSession, "startsAt"> | null | undefined,
+  input: SetParticipantAttendanceNoticeInput,
+  nowMs = Date.now()
+): UpdateParticipantAttendanceInput {
+  const beforeStart = isBeforeSessionStart(session, nowMs);
+  return normalizeAttendanceInput({
+    lateStatus: resolveAttendanceStatusForToggle(
+      participant.lateStatus,
+      input.isLate,
+      beforeStart
+    ),
+    earlyLeaveStatus: resolveAttendanceStatusForToggle(
+      participant.earlyLeaveStatus,
+      input.isEarlyLeave,
+      beforeStart
+    ),
+    availableFromRound: input.isLate ? input.availableFromRound : null,
+    availableUntilRound: input.isEarlyLeave ? input.availableUntilRound : null,
+  });
+}
+
+export function setParticipantAttendanceNoticeInSnapshot(
+  snapshot: ClubSnapshot,
+  participantId: number,
+  input: SetParticipantAttendanceNoticeInput,
+  nowMs = Date.now()
+): { snapshot: ClubSnapshot; resolved: UpdateParticipantAttendanceInput } {
+  const participant = snapshot.participants.find((p) => p.id === participantId);
+  if (!participant) {
+    throw new Error("참가자 정보를 찾을 수 없습니다.");
+  }
+  const session = snapshot.sessions.find((s) => s.id === participant.sessionId);
+  if (!session) {
+    throw new Error("모임 정보를 찾을 수 없습니다.");
+  }
+  if (session.status === "canceled") {
+    throw new Error("취소된 모임은 지참·조퇴를 변경할 수 없습니다.");
+  }
+  const resolved = resolveParticipantAttendanceNotice(
+    participant,
+    session,
+    input,
+    nowMs
+  );
+  return {
+    snapshot: updateParticipantAttendanceInSnapshot(
+      snapshot,
+      participantId,
+      resolved
+    ),
+    resolved,
   };
 }
 
