@@ -41,6 +41,8 @@ export interface Club {
   sessionCount?: number;
   lastSessionAt?: string | null;
   isDirectoryHidden?: boolean;
+  preNoticeAmHours?: number;
+  preNoticePmHours?: number;
   scoringRules: ScoringRules;
 }
 

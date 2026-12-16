@@ -50,6 +50,8 @@ export interface DbClubRow {
   is_recruiting_members?: boolean | null;
   recruitment_note?: string | null;
   show_real_name?: boolean | null;
+  pre_notice_am_hours?: number | null;
+  pre_notice_pm_hours?: number | null;
   scoring_rules: Partial<ScoringRules> | null;
 }
 
@@ -258,6 +260,16 @@ export function mapDbClub(row: DbClubRow): Club {
     isRecruitingMembers: Boolean(row.is_recruiting_members),
     recruitmentNote: row.recruitment_note ?? "",
     showRealName: Boolean(row.show_real_name),
+    preNoticeAmHours:
+      typeof row.pre_notice_am_hours === "number" &&
+      Number.isFinite(row.pre_notice_am_hours)
+        ? Math.max(0, Math.min(48, Math.floor(row.pre_notice_am_hours)))
+        : 12,
+    preNoticePmHours:
+      typeof row.pre_notice_pm_hours === "number" &&
+      Number.isFinite(row.pre_notice_pm_hours)
+        ? Math.max(0, Math.min(48, Math.floor(row.pre_notice_pm_hours)))
+        : 2,
     scoringRules: {
       win: typeof rules.win === "number" ? rules.win : 3,
       draw: typeof rules.draw === "number" ? rules.draw : 1,

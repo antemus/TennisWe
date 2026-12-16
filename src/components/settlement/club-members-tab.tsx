@@ -7,7 +7,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { NumericInput } from "@/components/ui/numeric-input";
-import { computeClubAttendanceSummaryMap } from "@/lib/elo";
+import {
+  DEFAULT_PRE_NOTICE_AM_HOURS,
+  DEFAULT_PRE_NOTICE_PM_HOURS,
+  PRE_NOTICE_AM_HOUR_OPTIONS,
+  PRE_NOTICE_PM_HOUR_OPTIONS,
+  computeClubAttendanceSummaryMap,
+} from "@/lib/elo";
 import { formatMemberDisplayName } from "@/lib/privacy";
 import {
   KOREA_REGIONS,
@@ -63,6 +69,12 @@ export function ClubMembersTab({
   const [isRecruitingMembersInput, setIsRecruitingMembersInput] = useState(false);
   const [recruitmentNoteInput, setRecruitmentNoteInput] = useState("");
   const [showRealNameInput, setShowRealNameInput] = useState(false);
+  const [preNoticeAmHoursInput, setPreNoticeAmHoursInput] = useState<number>(
+    DEFAULT_PRE_NOTICE_AM_HOURS
+  );
+  const [preNoticePmHoursInput, setPreNoticePmHoursInput] = useState<number>(
+    DEFAULT_PRE_NOTICE_PM_HOURS
+  );
   const [savingClubSettings, setSavingClubSettings] = useState(false);
   const [editingMemberId, setEditingMemberId] = useState<number | null>(null);
   const [editMemberNickname, setEditMemberNickname] = useState("");
@@ -95,6 +107,8 @@ export function ClubMembersTab({
     setIsRecruitingMembersInput(Boolean(club.isRecruitingMembers));
     setRecruitmentNoteInput(club.recruitmentNote ?? "");
     setShowRealNameInput(Boolean(club.showRealName));
+    setPreNoticeAmHoursInput(club.preNoticeAmHours ?? DEFAULT_PRE_NOTICE_AM_HOURS);
+    setPreNoticePmHoursInput(club.preNoticePmHours ?? DEFAULT_PRE_NOTICE_PM_HOURS);
   }, [
     club.id,
     club.name,
@@ -110,6 +124,8 @@ export function ClubMembersTab({
     club.isRecruitingMembers,
     club.recruitmentNote,
     club.showRealName,
+    club.preNoticeAmHours,
+    club.preNoticePmHours,
   ]);
 
   async function handleSaveClubSettings(e: FormEvent) {
@@ -131,6 +147,8 @@ export function ClubMembersTab({
         isRecruitingMembers: isRecruitingMembersInput,
         recruitmentNote: isRecruitingMembersInput ? recruitmentNoteInput.trim() : "",
         showRealName: showRealNameInput,
+        preNoticeAmHours: preNoticeAmHoursInput,
+        preNoticePmHours: preNoticePmHoursInput,
       });
       setMemberFeedback("✅ 클럽 정보 및 운영 설정이 저장되었습니다.");
     } catch (err) {
@@ -471,6 +489,57 @@ export function ClubMembersTab({
               </span>
             </span>
           </label>
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
+            <p className="font-bold text-slate-900">사전 지참 · 조퇴 마감 기준</p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  오전 모임 (00:00~11:59)
+                </label>
+                <select
+                  aria-label="오전 모임 사전 지참 조퇴 마감 기준"
+                  value={preNoticeAmHoursInput}
+                  onChange={(e) => setPreNoticeAmHoursInput(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600"
+                >
+                  {Array.from(
+                    new Set([...PRE_NOTICE_AM_HOUR_OPTIONS, preNoticeAmHoursInput])
+                  )
+                    .sort((a, b) => a - b)
+                    .map((h) => (
+                      <option key={h} value={h}>
+                        {h === 0 ? "모임 시작 직전 (0시간 전)" : `시작 ${h}시간 전`}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  오후 모임 (12:00~23:59)
+                </label>
+                <select
+                  aria-label="오후 모임 사전 지참 조퇴 마감 기준"
+                  value={preNoticePmHoursInput}
+                  onChange={(e) => setPreNoticePmHoursInput(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600"
+                >
+                  {Array.from(
+                    new Set([...PRE_NOTICE_PM_HOUR_OPTIONS, preNoticePmHoursInput])
+                  )
+                    .sort((a, b) => a - b)
+                    .map((h) => (
+                      <option key={h} value={h}>
+                        {h === 0 ? "모임 시작 직전 (0시간 전)" : `시작 ${h}시간 전`}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              설정 시간 전에 등록·체크하면 <strong>사전</strong>으로, 이후에 새로 체크하면{" "}
+              <strong>사후</strong>로 자동 분류됩니다. (예: 오전 07:00 모임 12시간 전 → 전날 19:00)
+            </p>
+          </div>
           <button
             type="submit"
             disabled={savingClubSettings}

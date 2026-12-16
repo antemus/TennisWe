@@ -36,7 +36,8 @@ import {
   canManageSessionBracket,
   computeSessionStandings,
   countSessionScoredMatches,
-  isBeforeSessionStart,
+  getSessionPreNoticePolicy,
+  isBeforePreNoticeDeadline,
   isMatchScored,
   isMemberSessionParticipant,
   isSessionMemberBracketEditExpired,
@@ -684,21 +685,32 @@ export default function BracketPage() {
       )}
 
       {/* Participant Attendance (Late Arrival / Early Leave) */}
-      {selectedSession && confirmedParticipants.length > 0 && (
-        <BracketAttendancePanel
-          players={attendanceRows}
-          rounds={rounds}
-          canManageBracket={canManageBracket}
-          isBeforeSessionStart={isBeforeSessionStart(selectedSession)}
-          hasMatches={matches.length > 0}
-          hasScoredMatches={hasScoredMatches}
-          generating={generating}
-          onSetAttendanceNotice={async (participantId, input) => {
-            await setParticipantAttendanceNotice(slug, participantId, input);
-          }}
-          onRegenerateWithAttendance={() => void handleGenerate(false)}
-        />
-      )}
+      {selectedSession && confirmedParticipants.length > 0 && (() => {
+        const policy = getSessionPreNoticePolicy(selectedSession, club);
+        const summaryLabel = policy
+          ? `${policy.period === "am" ? "오전" : "오후"} · ${
+              policy.cutoffHours === 0
+                ? "시작 직전"
+                : `시작 ${policy.cutoffHours}시간 전`
+            } · ${policy.deadlineLabel}`
+          : null;
+        return (
+          <BracketAttendancePanel
+            players={attendanceRows}
+            rounds={rounds}
+            canManageBracket={canManageBracket}
+            isBeforePreNoticeDeadline={isBeforePreNoticeDeadline(selectedSession, club)}
+            preNoticeSummaryLabel={summaryLabel}
+            hasMatches={matches.length > 0}
+            hasScoredMatches={hasScoredMatches}
+            generating={generating}
+            onSetAttendanceNotice={async (participantId, input) => {
+              await setParticipantAttendanceNotice(slug, participantId, input);
+            }}
+            onRegenerateWithAttendance={() => void handleGenerate(false)}
+          />
+        );
+      })()}
 
       {/* Round Matches */}
       {roundsList.length === 0 ? (

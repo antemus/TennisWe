@@ -32,7 +32,10 @@ import { CareerStartInput } from "@/components/ui/career-start-input";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { NumericInput, NumericStringInput } from "@/components/ui/numeric-input";
 import { formatSessionNotice } from "@/lib/kakao-template";
-import { isBeforeSessionStart } from "@/lib/elo";
+import {
+  getSessionPreNoticePolicy,
+  isBeforePreNoticeDeadline,
+} from "@/lib/elo";
 import { extractRecentClubLocations } from "@/lib/map-utils";
 import { parseSessionTitle } from "@/lib/session-title-parser";
 import {
@@ -284,7 +287,8 @@ export default function SessionDetailPage() {
     (role === "member" &&
       session.type === "flash" &&
       (mode === "demo" || (Boolean(user?.id) && session.createdBy === user?.id)));
-  const sessionBeforeStart = isBeforeSessionStart(session);
+  const preNoticePolicy = getSessionPreNoticePolicy(session, club);
+  const sessionBeforePreDeadline = isBeforePreNoticeDeadline(session, club);
   const myConfirmedGuestParticipant =
     role === "guest"
       ? confirmed.find(
@@ -369,7 +373,7 @@ export default function SessionDetailPage() {
           </div>
         </div>
 
-        {sessionBeforeStart ? (
+        {sessionBeforePreDeadline ? (
           <>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5 rounded-xl bg-white px-2 py-1 ring-1 ring-slate-200">
@@ -501,13 +505,30 @@ export default function SessionDetailPage() {
               </div>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-              모임 시작 전에 등록하면 <strong>사전</strong>으로 처리되어 사후 지참/조퇴
-              이력에 포함되지 않으며, 대진표 편성에 자동 반영됩니다.
+              {preNoticePolicy ? (
+                <>
+                  <strong>
+                    {preNoticePolicy.period === "am" ? "오전 모임" : "오후 모임"} 기준{" "}
+                    {preNoticePolicy.cutoffHours === 0
+                      ? "시작 직전"
+                      : `시작 ${preNoticePolicy.cutoffHours}시간 전`}
+                  </strong>
+                  ({preNoticePolicy.deadlineLabel}까지) 등록하면 <strong>사전</strong>으로
+                  처리되어 사후 지참/조퇴 이력에 포함되지 않으며, 대진표 편성에 자동 반영됩니다.
+                </>
+              ) : (
+                <>
+                  마감 시간 전에 등록하면 <strong>사전</strong>으로 처리되어 사후 지참/조퇴
+                  이력에 포함되지 않으며, 대진표 편성에 자동 반영됩니다.
+                </>
+              )}
             </p>
           </>
         ) : (
           <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-            모임 시작 후에는 사전 예정 등록이 마감되며, 대진표 화면에서 지참·조퇴 체크 시{" "}
+            {preNoticePolicy
+              ? `사전 예정 마감(${preNoticePolicy.deadlineLabel}, 시작 ${preNoticePolicy.cutoffHours}시간 전)이 지나 사전 등록이 마감되었습니다. 대진표 화면에서 지참·조퇴 체크 시 `
+              : "사전 예정 등록이 마감되었습니다. 대진표 화면에서 지참·조퇴 체크 시 "}
             <strong>사후</strong>로 자동 기록됩니다.
           </p>
         )}

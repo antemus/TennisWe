@@ -9,6 +9,8 @@ import {
   computeSessionStandings,
   countSessionScoredMatches,
   deleteMatchInSnapshot,
+  getSessionPreNoticePolicy,
+  isBeforePreNoticeDeadline,
   isMatchScored,
   isMemberSessionParticipant,
   ntrpToInitialElo,
@@ -329,14 +331,15 @@ describe("elo engine", () => {
     ).toThrow("참 시작 라운드");
   });
 
-  it("auto-classifies pre vs post late/early-leave by session start time and preserves existing tags on round updates", () => {
+  it("auto-classifies pre vs post late/early-leave by AM/PM pre-notice cutoff hours and preserves existing tags on round updates", () => {
     const initial = loadFixture();
     const session1 = initial.sessions.find((s) => s.id === 1)!;
     const sessionStartMs = Date.parse(session1.startsAt);
-    const beforeStartMs = sessionStartMs - 60 * 60 * 1000;
-    const afterStartMs = sessionStartMs + 30 * 60 * 1000;
+    // Session 1 starts in the evening (PM -> default 2h cutoff)
+    const beforeDeadlineMs = sessionStartMs - 3 * 60 * 60 * 1000; // 3h before -> pre
+    const afterDeadlineBeforeStartMs = sessionStartMs - 60 * 60 * 1000; // 1h before -> post
 
-    // 1) Pre-registered before session starts -> tagged as 'pre'
+    // 1) Pre-registered before PM 2h deadline -> tagged as 'pre'
     const preReg = setParticipantAttendanceNoticeInSnapshot(
       initial,
       101,
@@ -346,13 +349,13 @@ describe("elo engine", () => {
         availableFromRound: 2,
         availableUntilRound: null,
       },
-      beforeStartMs
+      beforeDeadlineMs
     );
     expect(preReg.resolved.lateStatus).toBe("pre");
     expect(preReg.resolved.availableFromRound).toBe(2);
 
-    // 2) Updating rounds after session starts preserves existing 'pre' tag
-    const adjustedAfterStart = setParticipantAttendanceNoticeInSnapshot(
+    // 2) Updating rounds after deadline preserves existing 'pre' tag; new toggle becomes 'post'
+    const adjustedAfterDeadline = setParticipantAttendanceNoticeInSnapshot(
       preReg.snapshot,
       101,
       {
@@ -361,15 +364,14 @@ describe("elo engine", () => {
         availableFromRound: 3,
         availableUntilRound: 4,
       },
-      afterStartMs
+      afterDeadlineBeforeStartMs
     );
-    expect(adjustedAfterStart.resolved.lateStatus).toBe("pre");
-    // Newly toggled earlyLeave after start -> tagged as 'post'
-    expect(adjustedAfterStart.resolved.earlyLeaveStatus).toBe("post");
+    expect(adjustedAfterDeadline.resolved.lateStatus).toBe("pre");
+    expect(adjustedAfterDeadline.resolved.earlyLeaveStatus).toBe("post");
 
-    // 3) Unchecking resets to 'none'; re-checking after start becomes 'post'
+    // 3) Unchecking resets to 'none'; re-checking after deadline becomes 'post'
     const unchecked = setParticipantAttendanceNoticeInSnapshot(
-      adjustedAfterStart.snapshot,
+      adjustedAfterDeadline.snapshot,
       101,
       {
         isLate: false,
@@ -377,12 +379,12 @@ describe("elo engine", () => {
         availableFromRound: null,
         availableUntilRound: null,
       },
-      afterStartMs
+      afterDeadlineBeforeStartMs
     );
     expect(unchecked.resolved.lateStatus).toBe("none");
     expect(unchecked.resolved.earlyLeaveStatus).toBe("none");
 
-    const recheckedAfterStart = setParticipantAttendanceNoticeInSnapshot(
+    const recheckedAfterDeadline = setParticipantAttendanceNoticeInSnapshot(
       unchecked.snapshot,
       101,
       {
@@ -391,8 +393,34 @@ describe("elo engine", () => {
         availableFromRound: 2,
         availableUntilRound: null,
       },
-      afterStartMs
+      afterDeadlineBeforeStartMs
     );
-    expect(recheckedAfterStart.resolved.lateStatus).toBe("post");
+    expect(recheckedAfterDeadline.resolved.lateStatus).toBe("post");
+
+    // 4) Morning (AM < 12:00 KST) uses preNoticeAmHours (default 12h) and supports custom club config
+    const amSession = { startsAt: "2026-12-20T07:00:00+09:00" };
+    const amStartMs = Date.parse(amSession.startsAt);
+    const defaultAmPolicy = getSessionPreNoticePolicy(amSession, initial.club)!;
+    expect(defaultAmPolicy.period).toBe("am");
+    expect(defaultAmPolicy.cutoffHours).toBe(12);
+    expect(defaultAmPolicy.deadlineLabel).toBe("12. 19. (토) 19:00");
+    expect(
+      isBeforePreNoticeDeadline(amSession, initial.club, amStartMs - 13 * 3600_000)
+    ).toBe(true);
+    expect(
+      isBeforePreNoticeDeadline(amSession, initial.club, amStartMs - 5 * 3600_000)
+    ).toBe(false);
+
+    // Custom club override (AM 18h, PM 3h)
+    const customClub = { preNoticeAmHours: 18, preNoticePmHours: 3 };
+    const customAmPolicy = getSessionPreNoticePolicy(amSession, customClub)!;
+    expect(customAmPolicy.cutoffHours).toBe(18);
+    expect(customAmPolicy.deadlineLabel).toBe("12. 19. (토) 13:00");
+    expect(
+      isBeforePreNoticeDeadline(session1, customClub, sessionStartMs - 2.5 * 3600_000)
+    ).toBe(false);
+    expect(
+      isBeforePreNoticeDeadline(session1, customClub, sessionStartMs - 4 * 3600_000)
+    ).toBe(true);
   });
 });

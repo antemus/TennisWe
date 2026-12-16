@@ -671,6 +671,8 @@ export async function updateClubSettingsDb(
     isRecruitingMembers?: boolean;
     recruitmentNote?: string;
     showRealName?: boolean;
+    preNoticeAmHours?: number;
+    preNoticePmHours?: number;
   }
 ): Promise<void> {
   const supabase = getClientOrThrow();
@@ -693,15 +695,44 @@ export async function updateClubSettingsDb(
     updated_at: new Date().toISOString(),
   };
 
+  const amHours =
+    typeof input.preNoticeAmHours === "number" &&
+    Number.isFinite(input.preNoticeAmHours)
+      ? Math.max(0, Math.min(48, Math.floor(input.preNoticeAmHours)))
+      : 12;
+  const pmHours =
+    typeof input.preNoticePmHours === "number" &&
+    Number.isFinite(input.preNoticePmHours)
+      ? Math.max(0, Math.min(48, Math.floor(input.preNoticePmHours)))
+      : 2;
+
+  const extendedWithoutPreNotice = {
+    ...basePatch,
+    allow_join_without_invite: Boolean(input.allowJoinWithoutInvite),
+    is_recruiting_members: Boolean(input.isRecruitingMembers),
+    recruitment_note: input.recruitmentNote?.trim() ?? "",
+  };
+
   let { error } = await supabase
     .from("clubs")
     .update({
-      ...basePatch,
-      allow_join_without_invite: Boolean(input.allowJoinWithoutInvite),
-      is_recruiting_members: Boolean(input.isRecruitingMembers),
-      recruitment_note: input.recruitmentNote?.trim() ?? "",
+      ...extendedWithoutPreNotice,
+      pre_notice_am_hours: amHours,
+      pre_notice_pm_hours: pmHours,
     })
     .eq("id", clubId);
+
+  if (
+    error &&
+    (isMissingSchemaError(error, "pre_notice_am_hours") ||
+      isMissingSchemaError(error, "pre_notice_pm_hours"))
+  ) {
+    const retryRes = await supabase
+      .from("clubs")
+      .update(extendedWithoutPreNotice)
+      .eq("id", clubId);
+    error = retryRes.error;
+  }
 
   if (
     error &&

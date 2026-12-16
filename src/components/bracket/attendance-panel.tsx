@@ -17,7 +17,8 @@ interface BracketAttendancePanelProps {
   players: AttendancePanelPlayerRow[];
   rounds: number;
   canManageBracket: boolean;
-  isBeforeSessionStart: boolean;
+  isBeforePreNoticeDeadline: boolean;
+  preNoticeSummaryLabel?: string | null;
   hasMatches: boolean;
   hasScoredMatches: boolean;
   generating: boolean;
@@ -62,7 +63,8 @@ export function BracketAttendancePanel({
   players,
   rounds,
   canManageBracket,
-  isBeforeSessionStart,
+  isBeforePreNoticeDeadline,
+  preNoticeSummaryLabel,
   hasMatches,
   hasScoredMatches,
   generating,
@@ -252,17 +254,23 @@ export function BracketAttendancePanel({
       {expanded && (
         <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-2.5">
           <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
-            {isBeforeSessionStart ? (
+            {isBeforePreNoticeDeadline ? (
               <>
-                <strong className="text-sky-800">모임 시작 전</strong>입니다. 대진표에서
-                지참·조퇴를 체크하거나 참여자가 모임 상세에서 미리 예정을 등록하면{" "}
-                <strong>사전</strong>으로 자동 구분됩니다.
+                <strong className="text-sky-800">
+                  사전 마감 전
+                  {preNoticeSummaryLabel ? ` (${preNoticeSummaryLabel})` : ""}
+                </strong>
+                입니다. 지참·조퇴를 체크하거나 참여자가 모임 상세에서 예정을 등록하면{" "}
+                <strong>사전</strong>으로 자동 기록됩니다.
               </>
             ) : (
               <>
-                <strong className="text-rose-700">모임 시작 후</strong>입니다. 신규
-                지참·조퇴 체크 시 <strong>사후</strong>로 자동 기록되며, 모임 시작 전
-                미리 등록된 일정은 <strong>사전</strong>으로 유지됩니다.
+                <strong className="text-rose-700">
+                  사전 마감 이후
+                  {preNoticeSummaryLabel ? ` (${preNoticeSummaryLabel})` : ""}
+                </strong>
+                입니다. 신규 지참·조퇴 체크 시 <strong>사후</strong>로 자동 기록되며, 마감
+                전 미리 등록된 일정은 <strong>사전</strong>으로 유지됩니다.
               </>
             )}
           </p>

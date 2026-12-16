@@ -35,7 +35,7 @@ import {
   canManageSessionBracket,
   countSessionScoredMatches,
   deleteMatchInSnapshot,
-  isBeforeSessionStart,
+  isBeforePreNoticeDeadline,
   isSessionMemberBracketEditExpired,
   ntrpToInitialElo,
   recordMatchScoreInSnapshot,
@@ -199,6 +199,8 @@ export interface UpdateClubSettingsInput {
   isRecruitingMembers?: boolean;
   recruitmentNote?: string;
   showRealName?: boolean;
+  preNoticeAmHours?: number;
+  preNoticePmHours?: number;
 }
 
 interface DemoContextValue {
@@ -845,6 +847,14 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             ? input.recruitmentNote.trim()
             : current.club.recruitmentNote ?? "",
         showRealName: input.showRealName ?? current.club.showRealName ?? false,
+        preNoticeAmHours:
+          input.preNoticeAmHours !== undefined
+            ? Math.max(0, Math.min(48, Math.floor(input.preNoticeAmHours)))
+            : current.club.preNoticeAmHours ?? 12,
+        preNoticePmHours:
+          input.preNoticePmHours !== undefined
+            ? Math.max(0, Math.min(48, Math.floor(input.preNoticePmHours)))
+            : current.club.preNoticePmHours ?? 2,
       };
       const updated: ClubSnapshot = {
         ...current,
@@ -1781,9 +1791,12 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             ? effectiveRole === "guest"
             : Boolean(user?.id && guestReq?.userId === user.id));
 
-        if (!(isConfirmedSelfMember || isConfirmedSelfGuest) || !isBeforeSessionStart(session)) {
+        if (
+          !(isConfirmedSelfMember || isConfirmedSelfGuest) ||
+          !isBeforePreNoticeDeadline(session, current.club)
+        ) {
           throw new Error(
-            "모임 시작 전 본인만 사전 지참·조퇴 예정을 등록할 수 있습니다."
+            "사전 지참·조퇴 마감 시간 전 본인만 예정을 등록할 수 있습니다."
           );
         }
       }

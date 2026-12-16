@@ -1,6 +1,7 @@
 import { computeMemberRankings } from "@/lib/demo-data";
 import type {
   AttendanceNoticeKind,
+  Club,
   ClubMember,
   ClubSnapshot,
   DemoRole,
@@ -498,6 +499,70 @@ export function normalizeAttendanceInput(
   };
 }
 
+export const DEFAULT_PRE_NOTICE_AM_HOURS = 12;
+export const DEFAULT_PRE_NOTICE_PM_HOURS = 2;
+export const PRE_NOTICE_AM_HOUR_OPTIONS = [0, 1, 2, 3, 6, 12, 18, 24] as const;
+export const PRE_NOTICE_PM_HOUR_OPTIONS = [0, 1, 2, 3, 4, 6, 12, 24] as const;
+
+export interface SessionPreNoticePolicy {
+  period: "am" | "pm";
+  cutoffHours: number;
+  deadlineMs: number;
+  deadlineLabel: string;
+}
+
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const KST_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
+
+function clampPreNoticeHours(raw: number | null | undefined, fallback: number): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return fallback;
+  return Math.max(0, Math.min(48, Math.floor(raw)));
+}
+
+function formatKstDeadlineLabel(ms: number): string {
+  const kst = new Date(ms + KST_OFFSET_MS);
+  const month = kst.getUTCMonth() + 1;
+  const day = kst.getUTCDate();
+  const weekday = KST_WEEKDAYS[kst.getUTCDay()];
+  const hh = String(kst.getUTCHours()).padStart(2, "0");
+  const mm = String(kst.getUTCMinutes()).padStart(2, "0");
+  return `${month}. ${day}. (${weekday}) ${hh}:${mm}`;
+}
+
+export function getSessionPreNoticePolicy(
+  session: Pick<TennisSession, "startsAt"> | null | undefined,
+  club?: Pick<Club, "preNoticeAmHours" | "preNoticePmHours"> | null
+): SessionPreNoticePolicy | null {
+  if (!session?.startsAt) return null;
+  const startsMs = Date.parse(session.startsAt);
+  if (!Number.isFinite(startsMs)) return null;
+
+  const kstHour = new Date(startsMs + KST_OFFSET_MS).getUTCHours();
+  const period: "am" | "pm" = kstHour < 12 ? "am" : "pm";
+  const cutoffHours =
+    period === "am"
+      ? clampPreNoticeHours(club?.preNoticeAmHours, DEFAULT_PRE_NOTICE_AM_HOURS)
+      : clampPreNoticeHours(club?.preNoticePmHours, DEFAULT_PRE_NOTICE_PM_HOURS);
+  const deadlineMs = startsMs - cutoffHours * 60 * 60 * 1000;
+
+  return {
+    period,
+    cutoffHours,
+    deadlineMs,
+    deadlineLabel: formatKstDeadlineLabel(deadlineMs),
+  };
+}
+
+export function isBeforePreNoticeDeadline(
+  session: Pick<TennisSession, "startsAt"> | null | undefined,
+  club?: Pick<Club, "preNoticeAmHours" | "preNoticePmHours"> | null,
+  nowMs = Date.now()
+): boolean {
+  const policy = getSessionPreNoticePolicy(session, club);
+  if (!policy) return false;
+  return nowMs < policy.deadlineMs;
+}
+
 export function isBeforeSessionStart(
   session: Pick<TennisSession, "startsAt"> | null | undefined,
   nowMs = Date.now()
@@ -511,30 +576,31 @@ export function isBeforeSessionStart(
 export function resolveAttendanceStatusForToggle(
   existing: AttendanceNoticeKind | undefined,
   enabled: boolean,
-  beforeStart: boolean
+  beforeDeadline: boolean
 ): AttendanceNoticeKind {
   if (!enabled) return "none";
   if (existing === "pre" || existing === "post") return existing;
-  return beforeStart ? "pre" : "post";
+  return beforeDeadline ? "pre" : "post";
 }
 
 export function resolveParticipantAttendanceNotice(
   participant: SessionParticipant,
   session: Pick<TennisSession, "startsAt"> | null | undefined,
   input: SetParticipantAttendanceNoticeInput,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  club?: Pick<Club, "preNoticeAmHours" | "preNoticePmHours"> | null
 ): UpdateParticipantAttendanceInput {
-  const beforeStart = isBeforeSessionStart(session, nowMs);
+  const beforeDeadline = isBeforePreNoticeDeadline(session, club, nowMs);
   return normalizeAttendanceInput({
     lateStatus: resolveAttendanceStatusForToggle(
       participant.lateStatus,
       input.isLate,
-      beforeStart
+      beforeDeadline
     ),
     earlyLeaveStatus: resolveAttendanceStatusForToggle(
       participant.earlyLeaveStatus,
       input.isEarlyLeave,
-      beforeStart
+      beforeDeadline
     ),
     availableFromRound: input.isLate ? input.availableFromRound : null,
     availableUntilRound: input.isEarlyLeave ? input.availableUntilRound : null,
@@ -562,7 +628,8 @@ export function setParticipantAttendanceNoticeInSnapshot(
     participant,
     session,
     input,
-    nowMs
+    nowMs,
+    snapshot.club
   );
   return {
     snapshot: updateParticipantAttendanceInSnapshot(

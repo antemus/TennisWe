@@ -19,6 +19,8 @@ describe("club-mapper", () => {
         allow_join_without_invite: true,
         is_recruiting_members: true,
         recruitment_note: "주말 오전 회원 모집",
+        pre_notice_am_hours: 18,
+        pre_notice_pm_hours: 3,
         scoring_rules: { win: 3, draw: 1, loss: 0 },
       },
       members: [
@@ -184,6 +186,8 @@ describe("club-mapper", () => {
     expect(snapshot.club.allowJoinWithoutInvite).toBe(true);
     expect(snapshot.club.isRecruitingMembers).toBe(true);
     expect(snapshot.club.recruitmentNote).toBe("주말 오전 회원 모집");
+    expect(snapshot.club.preNoticeAmHours).toBe(18);
+    expect(snapshot.club.preNoticePmHours).toBe(3);
     expect(snapshot.members[0].depositorName).toBe("박준영");
     expect(snapshot.members[1].status).toBe("pending");
     expect(snapshot.members[0].wins).toBe(1);
@@ -259,5 +263,7 @@ describe("club-mapper", () => {
     expect(snapshot.members[0].depositorName).toBe("");
     expect(snapshot.members[1].userId).toBe("self-uid");
     expect(snapshot.members[1].depositorName).toBe("조영진");
+    expect(snapshot.club.preNoticeAmHours).toBe(12);
+    expect(snapshot.club.preNoticePmHours).toBe(2);
   });
 });
