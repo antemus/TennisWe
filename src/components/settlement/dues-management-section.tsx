@@ -11,6 +11,7 @@ import { useState, type FormEvent } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
 import { CopyButton } from "@/components/ui/copy-button";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
+import { NumericInput } from "@/components/ui/numeric-input";
 import {
   formatAllUnpaidDuesNotice,
   formatDuesNotice,
@@ -476,13 +477,11 @@ export function DuesManagementSection({
               <label className="block text-[10px] font-semibold text-slate-600">
                 회비(원)
               </label>
-              <input
+              <NumericInput
                 aria-label="회비(원)"
-                type="number"
                 min={0}
-                step={10}
                 value={newPeriodAmount}
-                onChange={(e) => setNewPeriodAmount(Number(e.target.value))}
+                onValueChange={setNewPeriodAmount}
                 className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
               />
             </div>
@@ -505,13 +504,11 @@ export function DuesManagementSection({
                 <label className="block text-[10px] font-semibold text-slate-600">
                   {currentPeriodKey} 회비 금액 일괄 변경(원)
                 </label>
-                <input
+                <NumericInput
                   aria-label="일괄 회비 금액(원)"
-                  type="number"
                   min={0}
-                  step={10}
                   value={bulkAmountInput}
-                  onChange={(e) => setBulkAmountInput(Number(e.target.value))}
+                  onValueChange={setBulkAmountInput}
                   className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none"
                 />
               </div>
@@ -567,13 +564,11 @@ export function DuesManagementSection({
                   <label className="block text-[10px] font-semibold text-slate-600">
                     금액(원)
                   </label>
-                  <input
+                  <NumericInput
                     aria-label="추가 회원 회비 금액(원)"
-                    type="number"
                     min={0}
-                    step={10}
                     value={addDueAmount}
-                    onChange={(e) => setAddDueAmount(Number(e.target.value))}
+                    onValueChange={setAddDueAmount}
                     className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
                   />
                 </div>
@@ -869,13 +864,11 @@ export function DuesManagementSection({
                             <label className="block text-[10px] font-semibold text-slate-600">
                               금액(원)
                             </label>
-                            <input
+                            <NumericInput
                               aria-label="개별 회비 금액(원)"
-                              type="number"
                               min={0}
-                              step={10}
                               value={editDueAmount}
-                              onChange={(e) => setEditDueAmount(Number(e.target.value))}
+                              onValueChange={setEditDueAmount}
                               className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs outline-none"
                             />
                           </div>

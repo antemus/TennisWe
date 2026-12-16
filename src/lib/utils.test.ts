@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  careerMonthsToStartYm,
+  careerStartYmToMonths,
   formatClubBankInfo,
   formatClubRoleLabel,
   formatKRW,
   formatLoginIdentity,
   formatSessionFeeSummary,
   getErrorMessage,
+  isValidCareerStartYm,
+  resolveDefaultSessionBankInfo,
+  resolveEffectiveCareerMonths,
   sumSettlementConfigTotal,
 } from "@/lib/utils";
 
@@ -57,5 +62,47 @@ describe("shared utils", () => {
     expect(
       formatSessionFeeSummary({ feeType: "split_n", memberFee: 0, guestFee: 15000 })
     ).toBe("1/N 정산 · 게스트 15,000원");
+    expect(
+      formatSessionFeeSummary(
+        { feeType: "split_n", memberFee: 0, guestFee: 15000 },
+        " · ",
+        { mode: "equal", guestFixedFee: 0 }
+      )
+    ).toBe("1/N 사후 정산");
+    expect(
+      formatSessionFeeSummary(
+        { feeType: "fixed", memberFee: 10000, guestFee: 15000 },
+        " · ",
+        { mode: "guest_fixed", guestFixedFee: 18000 }
+      )
+    ).toBe("1/N 정산 · 게스트 18,000원");
+  });
+
+  it("converts career start YYYY-MM, computes effective months, and resolves session default bank info", () => {
+    const refDate = new Date("2026-12-16T12:00:00+09:00");
+    expect(isValidCareerStartYm("2024-06")).toBe(true);
+    expect(isValidCareerStartYm("2024-13")).toBe(false);
+    expect(isValidCareerStartYm("invalid")).toBe(false);
+
+    expect(careerStartYmToMonths("2024-12", refDate)).toBe(24);
+    expect(careerStartYmToMonths("2026-12", refDate)).toBe(0);
+    expect(careerMonthsToStartYm(24, refDate)).toBe("2024-12");
+    expect(resolveEffectiveCareerMonths(10, "2024-12", refDate)).toBe(24);
+    expect(resolveEffectiveCareerMonths(15, null, refDate)).toBe(15);
+
+    const club = {
+      bankName: "카카오뱅크",
+      bankAccount: "3333-01-111",
+      bankHolder: "김총무",
+    };
+    expect(
+      resolveDefaultSessionBankInfo("regular", club, "신한 110-123 박등록")
+    ).toBe("카카오뱅크 3333-01-111 김총무");
+    expect(
+      resolveDefaultSessionBankInfo("flash", club, "신한 110-123 박등록")
+    ).toBe("신한 110-123 박등록");
+    expect(
+      resolveDefaultSessionBankInfo("friendly", club, "  ")
+    ).toBe("");
   });
 });

@@ -8,6 +8,7 @@ import type {
   SessionFeeType,
   SessionSettlementConfig,
   SessionType,
+  Settlement,
 } from "@/types/domain";
 
 export const KOREA_REGIONS = [
@@ -33,8 +34,20 @@ export const KOREA_REGIONS = [
 
 export function formatSessionFeeSummary(
   session: { feeType?: SessionFeeType; memberFee: number; guestFee: number },
-  separator = " · "
+  separator = " · ",
+  settlement?: Pick<Settlement, "mode" | "guestFixedFee"> | null
 ): string {
+  if (settlement) {
+    if (settlement.mode === "equal") {
+      return "1/N 사후 정산";
+    }
+    if (settlement.mode === "guest_fixed") {
+      const fixedGuest = Math.max(0, Math.floor(settlement.guestFixedFee ?? 0));
+      return fixedGuest > 0
+        ? `1/N 정산${separator}게스트 ${formatKRW(fixedGuest)}`
+        : "1/N 사후 정산";
+    }
+  }
   const feeType = session.feeType ?? "fixed";
   if (feeType === "free") {
     return "비용 없음 (무료)";
@@ -84,9 +97,52 @@ export function formatNtrp(ntrp: number): string {
   return ntrp.toFixed(1);
 }
 
+const CAREER_YM_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export function isValidCareerStartYm(value: string | null | undefined): boolean {
+  if (!value) return false;
+  return CAREER_YM_REGEX.test(value.trim());
+}
+
+export function careerStartYmToMonths(
+  startYm: string | null | undefined,
+  now = new Date()
+): number | null {
+  if (!startYm || !isValidCareerStartYm(startYm)) return null;
+  const [yStr, mStr] = startYm.trim().split("-");
+  const startYear = Number(yStr);
+  const startMonth = Number(mStr);
+  const nowYear = now.getFullYear();
+  const nowMonth = now.getMonth() + 1;
+  return Math.max(0, (nowYear - startYear) * 12 + (nowMonth - startMonth));
+}
+
+export function careerMonthsToStartYm(
+  months: number | null | undefined,
+  now = new Date()
+): string {
+  const safeMonths = Math.max(0, Math.floor(months ?? 0));
+  const totalNowMonths = now.getFullYear() * 12 + now.getMonth();
+  const targetTotal = Math.max(1980 * 12, totalNowMonths - safeMonths);
+  const year = Math.floor(targetTotal / 12);
+  const month = (targetTotal % 12) + 1;
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+
+export function resolveEffectiveCareerMonths(
+  careerMonths: number | null | undefined,
+  careerStartYm?: string | null,
+  now = new Date()
+): number {
+  const fromYm = careerStartYmToMonths(careerStartYm, now);
+  if (fromYm !== null) return fromYm;
+  return Math.max(0, Math.floor(careerMonths ?? 0));
+}
+
 export function formatCareer(months: number): string {
-  const years = Math.floor(months / 12);
-  const rem = months % 12;
+  const safe = Math.max(0, Math.floor(months || 0));
+  const years = Math.floor(safe / 12);
+  const rem = safe % 12;
   if (years === 0) return `${rem}개월`;
   if (rem === 0) return `${years}년`;
   return `${years}년 ${rem}개월`;
@@ -177,6 +233,17 @@ export function formatClubBankInfo(
     .map((part) => part.trim())
     .filter(Boolean)
     .join(" ");
+}
+
+export function resolveDefaultSessionBankInfo(
+  sessionType: SessionType,
+  club: Pick<Club, "bankName" | "bankAccount" | "bankHolder">,
+  creatorBankInfo?: string | null
+): string {
+  if (sessionType === "regular") {
+    return formatClubBankInfo(club);
+  }
+  return (creatorBankInfo ?? "").trim();
 }
 
 export function formatClubRoleLabel(role: ClubRole): string {

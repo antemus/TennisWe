@@ -31,7 +31,7 @@ import {
   type DbSettlementRow,
 } from "@/lib/supabase/club-mapper";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { slugifyClubName } from "@/lib/utils";
+import { resolveEffectiveCareerMonths, slugifyClubName } from "@/lib/utils";
 import type {
   Club,
   ClubMember,
@@ -384,7 +384,11 @@ function mapDbMemberRow(row: DbClubMemberRow): ClubMember {
     role: row.role,
     gender: row.gender,
     ntrp: Number(row.ntrp),
-    careerMonths: row.career_months,
+    careerMonths: resolveEffectiveCareerMonths(
+      row.career_months,
+      row.career_start_ym
+    ),
+    careerStartYm: row.career_start_ym ?? null,
     hand: row.hand,
     eloRating: row.elo_rating,
     status: row.status,
@@ -729,6 +733,7 @@ export async function updateMemberProfileDb(
     gender?: Gender;
     ntrp?: number;
     careerMonths?: number;
+    careerStartYm?: string | null;
     hand?: Hand;
   }
 ): Promise<ClubMember> {
@@ -738,7 +743,7 @@ export async function updateMemberProfileDb(
     throw new Error("닉네임은 비워둘 수 없습니다.");
   }
 
-  const { data, error } = await supabase.rpc("update_club_member_profile", {
+  const baseRpcArgs = {
     p_member_id: memberId,
     p_nickname: cleanNickname,
     p_depositor_name: input.depositorName?.trim() || null,
@@ -747,7 +752,20 @@ export async function updateMemberProfileDb(
     p_career_months:
       input.careerMonths != null ? Math.max(0, Math.floor(input.careerMonths)) : null,
     p_hand: input.hand ?? null,
+  };
+
+  let { data, error } = await supabase.rpc("update_club_member_profile", {
+    ...baseRpcArgs,
+    ...(input.careerStartYm !== undefined
+      ? { p_career_start_ym: input.careerStartYm || null }
+      : {}),
   });
+
+  if (error && isMissingSchemaError(error, "update_club_member_profile")) {
+    const retry = await supabase.rpc("update_club_member_profile", baseRpcArgs);
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error || !data) {
     throw new Error(
@@ -1021,13 +1039,26 @@ export async function fetchPublicGuestSessionLive(
 
 export async function updateSessionStatusDb(
   sessionId: number,
-  status: SessionStatus
+  status: SessionStatus,
+  cancelReason?: string
 ): Promise<void> {
   const supabase = getClientOrThrow();
-  const { error } = await supabase
+  const nextReason = status === "canceled" ? (cancelReason ?? "").trim() : "";
+  const updatedAt = new Date().toISOString();
+
+  let { error } = await supabase
     .from("sessions")
-    .update({ status, updated_at: new Date().toISOString() })
+    .update({ status, cancel_reason: nextReason, updated_at: updatedAt })
     .eq("id", sessionId);
+
+  if (error && isMissingSchemaError(error, "cancel_reason")) {
+    const retry = await supabase
+      .from("sessions")
+      .update({ status, updated_at: updatedAt })
+      .eq("id", sessionId);
+    error = retry.error;
+  }
+
   if (error) throw new Error(error.message);
 }
 
@@ -1169,23 +1200,56 @@ export async function submitGuestRequestDb(
     throw new Error("로그인 후 게스트 신청이 가능합니다.");
   }
 
+  const { data: existingReqs } = await supabase
+    .from("guest_requests")
+    .select("id, status")
+    .eq("session_id", input.sessionId)
+    .eq("user_id", user.id)
+    .in("status", ["pending", "approved"])
+    .limit(1);
+
+  const existingReq = existingReqs?.[0] as
+    | { id: number; status: "pending" | "approved" }
+    | undefined;
+  if (existingReq) {
+    throw new Error(
+      existingReq.status === "approved"
+        ? "이미 이 모임에 게스트로 승인되었습니다."
+        : "이미 이 모임에 게스트 신청을 제출했습니다. 운영진 승인을 기다려 주세요."
+    );
+  }
+
   const basePayload = {
     club_id: clubId,
     session_id: input.sessionId,
     name: input.name.trim(),
     gender: input.gender,
     ntrp: input.ntrp,
-    career_months: input.careerMonths,
+    career_months: resolveEffectiveCareerMonths(
+      input.careerMonths,
+      input.careerStartYm
+    ),
     phone_last4: input.phoneLast4,
     note: input.note,
   };
   const cleanDepositor = input.depositorName?.trim() || null;
+  const cleanCareerStartYm = input.careerStartYm?.trim() || null;
 
   let { error } = await supabase.from("guest_requests").insert({
     ...basePayload,
     depositor_name: cleanDepositor,
+    career_start_ym: cleanCareerStartYm,
     user_id: user.id,
   });
+
+  if (error && isMissingSchemaError(error, "career_start_ym")) {
+    const retry = await supabase.from("guest_requests").insert({
+      ...basePayload,
+      depositor_name: cleanDepositor,
+      user_id: user.id,
+    });
+    error = retry.error;
+  }
 
   if (error && isMissingSchemaError(error, "depositor_name")) {
     const retry = await supabase.from("guest_requests").insert({
@@ -1594,18 +1658,37 @@ export async function upsertSettlementDb(
     if (iErr) throw new Error(iErr.message);
   }
 
-  await supabase
+  const resolvedGuestFee =
+    settlement.mode === "guest_fixed"
+      ? Math.max(0, Math.floor(settlement.guestFixedFee ?? 0))
+      : 0;
+  const sessionSyncUpdatedAt = new Date().toISOString();
+
+  const { error: sessionSyncErr } = await supabase
     .from("sessions")
     .update({
-      guest_fee:
-        settlement.mode === "guest_fixed"
-          ? Math.max(0, Math.floor(settlement.guestFixedFee ?? 0))
-          : 0,
+      fee_type: "split_n",
+      member_fee: 0,
+      guest_fee: resolvedGuestFee,
       settlement_config: {},
-      updated_at: new Date().toISOString(),
+      updated_at: sessionSyncUpdatedAt,
     })
-    .eq("id", settlement.sessionId)
-    .eq("fee_type", "split_n");
+    .eq("id", settlement.sessionId);
+
+  if (
+    sessionSyncErr &&
+    (isMissingSchemaError(sessionSyncErr, "fee_type") ||
+      isMissingSchemaError(sessionSyncErr, "settlement_config"))
+  ) {
+    await supabase
+      .from("sessions")
+      .update({
+        member_fee: 0,
+        guest_fee: resolvedGuestFee,
+        updated_at: sessionSyncUpdatedAt,
+      })
+      .eq("id", settlement.sessionId);
+  }
 }
 
 export async function toggleSettlementItemPaidDb(

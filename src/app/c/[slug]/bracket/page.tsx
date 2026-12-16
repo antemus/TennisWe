@@ -31,6 +31,8 @@ import {
   computeSessionStandings,
   countSessionScoredMatches,
   isMatchScored,
+  isMemberSessionParticipant,
+  isSessionMemberBracketEditExpired,
   ntrpToInitialElo,
   type UpsertManualMatchInput,
 } from "@/lib/elo";
@@ -101,6 +103,8 @@ export default function BracketPage() {
   const [selectedSessionId, setSelectedSessionId] = useState<number>(
     defaultSession?.id ?? 0
   );
+  const [requestedSessionId, setRequestedSessionId] = useState<number | null>(null);
+  const [appliedRequestedSession, setAppliedRequestedSession] = useState(false);
   const [selectedFormat, setSelectedFormat] = useState<MatchFormat>("kdk");
   const [rounds, setRounds] = useState<number>(4);
   const [courtCount, setCourtCount] = useState<number>(defaultSession?.courtCount ?? 2);
@@ -118,7 +122,25 @@ export default function BracketPage() {
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get("sessionId");
+    const parsed = raw ? Number(raw) : NaN;
+    if (Number.isInteger(parsed) && parsed > 0) {
+      setRequestedSessionId(parsed);
+      setAppliedRequestedSession(false);
+    }
+  }, [slug]);
+
+  useEffect(() => {
     if (!snapshot) return;
+    if (requestedSessionId && !appliedRequestedSession) {
+      const requested = snapshot.sessions.find((s) => s.id === requestedSessionId);
+      if (requested) {
+        setSelectedSessionId(requested.id);
+        setCourtCount(requested.courtCount);
+        setAppliedRequestedSession(true);
+        return;
+      }
+    }
     const currentSession = snapshot.sessions.find((s) => s.id === selectedSessionId);
     if (currentSession) {
       setCourtCount(currentSession.courtCount);
@@ -126,7 +148,7 @@ export default function BracketPage() {
       setSelectedSessionId(snapshot.sessions[0].id);
       setCourtCount(snapshot.sessions[0].courtCount);
     }
-  }, [selectedSessionId, snapshot]);
+  }, [appliedRequestedSession, requestedSessionId, selectedSessionId, snapshot]);
 
   if (!snapshot) {
     return (
@@ -174,12 +196,22 @@ export default function BracketPage() {
     : [];
 
   const myMemberId = mode === "live" ? (getMyMember(slug)?.id ?? null) : activeMemberId;
+  const isParticipantMember =
+    role === "member" &&
+    Boolean(selectedSession) &&
+    isMemberSessionParticipant(participants, selectedSession!.id, myMemberId);
+  const isMemberEditExpired =
+    isParticipantMember && isSessionMemberBracketEditExpired(selectedSession);
+  const isCanceledBracket = Boolean(
+    selectedSession && selectedSession.status === "canceled"
+  );
   const canManageBracket = selectedSession
     ? canManageSessionBracket({
         role,
         participants,
         sessionId: selectedSession.id,
         myMemberId,
+        session: selectedSession,
       })
     : role === "admin";
   const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
@@ -502,7 +534,7 @@ export default function BracketPage() {
                   title={`[${club.name}] ${selectedSession.title} 대진표`}
                   description={`${formatSessionDate(selectedSession.startsAt)} · ${selectedSession.location}`}
                   text={formatBracketNotice(club, selectedSession, matches)}
-                  url={`/c/${slug}/bracket`}
+                  url={`/c/${slug}/bracket?sessionId=${selectedSession.id}`}
                   imageUrl={`/c/${slug}/opengraph-image`}
                   label="대진표 카톡 공유"
                   variant="kakao"
@@ -512,8 +544,19 @@ export default function BracketPage() {
               </div>
 
               {role === "member" && !canManageBracket && (
-                <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600">
-                  본인이 확정 참가한 모임의 대진표만 수정·점수 입력할 수 있습니다.
+                <p
+                  className={cn(
+                    "rounded-xl px-3 py-2 text-[11px] font-medium",
+                    isMemberEditExpired || isCanceledBracket
+                      ? "border border-amber-200 bg-amber-50 text-amber-900"
+                      : "bg-slate-50 text-slate-600"
+                  )}
+                >
+                  {isCanceledBracket
+                    ? "취소된 모임은 대진표 및 경기 기록을 수정할 수 없습니다."
+                    : isMemberEditExpired
+                      ? "모임 종료 후 1일이 지나 경기 기록·대진표 수정은 운영진만 가능합니다."
+                      : "본인이 확정 참가한 모임의 대진표만 수정·점수 입력할 수 있습니다."}
                 </p>
               )}
 

@@ -53,6 +53,7 @@ export interface ClubMember {
   gender: Gender;
   ntrp: number;
   careerMonths: number;
+  careerStartYm?: string | null;
   hand: Hand;
   eloRating: number;
   status: "active" | "pending" | "inactive";
@@ -82,6 +83,7 @@ export interface TennisSession {
   guestFee: number;
   notice: string;
   status: SessionStatus;
+  cancelReason?: string;
   createdBy?: string | null;
   guestRecruit?: boolean;
   guestSlots?: number | null;
@@ -103,9 +105,11 @@ export interface UserProfile {
   gender: Gender;
   ntrp: number | null;
   careerMonths: number | null;
+  careerStartYm?: string | null;
   hand: Hand;
   region: string;
   phoneLast4: string;
+  bankInfo?: string;
   ntrpOnboarded: boolean;
 }
 
@@ -158,6 +162,7 @@ export interface GuestRequest {
   gender: Gender;
   ntrp: number;
   careerMonths: number;
+  careerStartYm?: string | null;
   phoneLast4: string;
   note: string;
   status: GuestRequestStatus;

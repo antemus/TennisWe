@@ -228,4 +228,46 @@ describe("session-engine", () => {
     const expiredSnap = applyAutoSessionStatuses(cancelConf.snapshot, afterEndMs);
     expect(expiredSnap.sessions.find((s) => s.id === session.id)?.status).toBe("completed");
   });
+
+  it("prevents duplicate guest requests for the same session and handles canceled reason", () => {
+    const initial = loadFixture();
+    const first = submitGuestRequestInSnapshot(initial, {
+      sessionId: 2,
+      userId: "user-123",
+      name: "게스트유저",
+      gender: "M",
+      ntrp: 3.0,
+      careerMonths: 12,
+      careerStartYm: "2025-12",
+      phoneLast4: "1234",
+      note: "첫 신청",
+    });
+
+    expect(() =>
+      submitGuestRequestInSnapshot(first.snapshot, {
+        sessionId: 2,
+        userId: "user-123",
+        name: "다른이름",
+        gender: "M",
+        ntrp: 3.0,
+        careerMonths: 12,
+        phoneLast4: "9999",
+        note: "중복 신청",
+      })
+    ).toThrow("이미 이 모임에 게스트 신청을 제출했습니다.");
+
+    const canceled = updateSessionStatusInSnapshot(
+      first.snapshot,
+      2,
+      "canceled",
+      "우천"
+    );
+    const canceledSession = canceled.sessions.find((s) => s.id === 2)!;
+    expect(canceledSession.status).toBe("canceled");
+    expect(canceledSession.cancelReason).toBe("우천");
+
+    expect(() => joinSessionInSnapshot(canceled, 2, 1)).toThrow(
+      "취소된 모임입니다."
+    );
+  });
 });

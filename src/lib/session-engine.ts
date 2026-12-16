@@ -1,3 +1,4 @@
+import { resolveEffectiveCareerMonths } from "@/lib/utils";
 import type {
   ClubSnapshot,
   Gender,
@@ -35,11 +36,13 @@ export type UpdateSessionInput = CreateSessionInput;
 
 export interface SubmitGuestRequestInput {
   sessionId: number;
+  userId?: string | null;
   name: string;
   depositorName?: string;
   gender: Gender;
   ntrp: number;
   careerMonths: number;
+  careerStartYm?: string | null;
   phoneLast4: string;
   note: string;
 }
@@ -243,14 +246,19 @@ export function updateSessionInSnapshot(
 export function updateSessionStatusInSnapshot(
   snapshot: ClubSnapshot,
   sessionId: number,
-  status: SessionStatus
+  status: SessionStatus,
+  cancelReason?: string
 ): ClubSnapshot {
   const exists = snapshot.sessions.some((s) => s.id === sessionId);
   if (!exists) throw new Error("모임을 찾을 수 없습니다.");
 
+  const resolvedReason = status === "canceled" ? (cancelReason ?? "").trim() : "";
+
   return {
     ...snapshot,
-    sessions: snapshot.sessions.map((s) => (s.id === sessionId ? { ...s, status } : s)),
+    sessions: snapshot.sessions.map((s) =>
+      s.id === sessionId ? { ...s, status, cancelReason: resolvedReason } : s
+    ),
   };
 }
 
@@ -265,6 +273,7 @@ export function joinSessionInSnapshot(
 } {
   const session = snapshot.sessions.find((s) => s.id === sessionId);
   if (!session) throw new Error("모임을 찾을 수 없습니다.");
+  if (session.status === "canceled") throw new Error("취소된 모임입니다.");
 
   const endsMs = Date.parse(session.endsAt);
   if (Number.isFinite(endsMs) && endsMs <= Date.now()) {
@@ -449,16 +458,42 @@ export function submitGuestRequestInSnapshot(
     throw new Error("NTRP는 1.0 ~ 7.0 사이로 입력해 주세요.");
   }
 
+  const cleanPhoneLast4 = input.phoneLast4.trim().slice(0, 4);
+  const normalizedName = name.toLowerCase();
+  const duplicateRequest = snapshot.guestRequests.find((g) => {
+    if (g.sessionId !== input.sessionId) return false;
+    if (g.status !== "pending" && g.status !== "approved") return false;
+    if (input.userId && g.userId) {
+      return g.userId === input.userId;
+    }
+    return (
+      g.name.trim().toLowerCase() === normalizedName &&
+      (g.phoneLast4 ?? "").trim() === cleanPhoneLast4
+    );
+  });
+  if (duplicateRequest) {
+    throw new Error(
+      duplicateRequest.status === "approved"
+        ? "이미 이 모임에 게스트로 승인되었습니다."
+        : "이미 이 모임에 게스트 신청을 제출했습니다."
+    );
+  }
+
   const request: GuestRequest = {
     id: nextId(snapshot.guestRequests),
     clubId: snapshot.club.id,
     sessionId: input.sessionId,
+    userId: input.userId ?? null,
     name,
     depositorName: input.depositorName?.trim() || undefined,
     gender: input.gender,
     ntrp: Number(input.ntrp.toFixed(1)),
-    careerMonths: Math.max(0, Math.floor(input.careerMonths || 0)),
-    phoneLast4: input.phoneLast4.trim().slice(0, 4),
+    careerMonths: resolveEffectiveCareerMonths(
+      input.careerMonths,
+      input.careerStartYm
+    ),
+    careerStartYm: input.careerStartYm ?? null,
+    phoneLast4: cleanPhoneLast4,
     note: input.note.trim(),
     status: "pending",
     createdAt: new Date().toISOString(),

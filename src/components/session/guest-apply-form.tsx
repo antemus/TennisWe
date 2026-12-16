@@ -4,8 +4,15 @@ import { useEffect, useState, type FormEvent } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
+import { CareerStartInput } from "@/components/ui/career-start-input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { submitGuestRequestDb } from "@/lib/supabase/club-repository";
-import { formatKRW, getErrorMessage } from "@/lib/utils";
+import {
+  careerMonthsToStartYm,
+  careerStartYmToMonths,
+  formatKRW,
+  getErrorMessage,
+} from "@/lib/utils";
 import type { Gender, SessionFeeType } from "@/types/domain";
 
 interface GuestApplyFormProps {
@@ -39,8 +46,11 @@ export function GuestApplyForm({
   const [name, setName] = useState("");
   const [depositorName, setDepositorName] = useState("");
   const [gender, setGender] = useState<Gender>("M");
-  const [ntrp, setNtrp] = useState("3.0");
-  const [careerMonths, setCareerMonths] = useState("24");
+  const [ntrp, setNtrp] = useState(3.0);
+  const [careerStartYm, setCareerStartYm] = useState(() =>
+    careerMonthsToStartYm(24)
+  );
+  const [careerMonths, setCareerMonths] = useState(24);
   const [phoneLast4, setPhoneLast4] = useState("");
   const [note, setNote] = useState("");
   const [autoFilledForUser, setAutoFilledForUser] = useState<string | null>(null);
@@ -58,10 +68,16 @@ export function GuestApplyForm({
       setGender(userProfile.gender);
     }
     if (userProfile.ntrp != null) {
-      setNtrp(String(userProfile.ntrp));
+      setNtrp(userProfile.ntrp);
     }
-    if (userProfile.careerMonths != null) {
-      setCareerMonths(String(userProfile.careerMonths));
+    if (userProfile.careerStartYm || userProfile.careerMonths != null) {
+      const ym =
+        userProfile.careerStartYm ||
+        careerMonthsToStartYm(userProfile.careerMonths ?? 24);
+      setCareerStartYm(ym);
+      setCareerMonths(
+        careerStartYmToMonths(ym) ?? userProfile.careerMonths ?? 24
+      );
     }
     if (userProfile.phoneLast4) {
       setPhoneLast4(userProfile.phoneLast4);
@@ -113,21 +129,24 @@ export function GuestApplyForm({
 
     setSubmitting(true);
     setErrorMessage(null);
+    const resolvedMonths = careerStartYmToMonths(careerStartYm) ?? careerMonths;
     try {
       await submitGuestRequestDb(clubId, {
         sessionId,
         name: trimmedName,
         depositorName: depositorName.trim() || displayName || "",
         gender,
-        ntrp: Number(ntrp) || 3.0,
-        careerMonths: Number(careerMonths) || 0,
+        ntrp: ntrp || 3.0,
+        careerMonths: resolvedMonths,
+        careerStartYm,
         phoneLast4: phoneLast4.trim(),
         note: note.trim(),
       });
       await updateUserProfile({
         gender,
-        ntrp: Number(ntrp) || 3.0,
-        careerMonths: Number(careerMonths) || 0,
+        ntrp: ntrp || 3.0,
+        careerStartYm,
+        careerMonths: resolvedMonths,
         phoneLast4: phoneLast4.trim(),
       });
       setSubmittedName(trimmedName);
@@ -192,30 +211,19 @@ export function GuestApplyForm({
         </select>
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <div>
           <label className="text-[11px] font-semibold text-slate-600">
             NTRP
           </label>
-          <input aria-label="NTRP"
-            type="number"
-            step="0.5"
-            min="1.0"
-            max="7.0"
+          <NumericInput
+            aria-label="NTRP"
+            allowDecimal
+            emptyWhenZero={false}
+            min={1.0}
+            max={7.0}
             value={ntrp}
-            onChange={(e) => setNtrp(e.target.value)}
-            className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900"
-          />
-        </div>
-        <div>
-          <label className="text-[11px] font-semibold text-slate-600">
-            구력(개월)
-          </label>
-          <input aria-label="구력(개월)"
-            type="number"
-            min="0"
-            value={careerMonths}
-            onChange={(e) => setCareerMonths(e.target.value)}
+            onValueChange={setNtrp}
             className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900"
           />
         </div>
@@ -233,9 +241,19 @@ export function GuestApplyForm({
         </div>
       </div>
 
+      <CareerStartInput
+        compact
+        label="구력 시작 년월"
+        value={careerStartYm}
+        onChange={(nextYm, months) => {
+          setCareerStartYm(nextYm);
+          setCareerMonths(months);
+        }}
+      />
+
       <NtrpGuideHelper
-        currentNtrp={Number(ntrp) || null}
-        onSelect={(val) => setNtrp(val.toFixed(1))}
+        currentNtrp={ntrp || null}
+        onSelect={(val) => setNtrp(val)}
       />
 
       <input

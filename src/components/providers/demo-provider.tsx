@@ -35,6 +35,7 @@ import {
   canManageSessionBracket,
   countSessionScoredMatches,
   deleteMatchInSnapshot,
+  isSessionMemberBracketEditExpired,
   ntrpToInitialElo,
   recordMatchScoreInSnapshot,
   replaceSessionMatchesInSnapshot,
@@ -121,7 +122,7 @@ import {
   updateSessionStatusDb,
   upsertSettlementDb,
 } from "@/lib/supabase/club-repository";
-import { slugifyClubName } from "@/lib/utils";
+import { resolveEffectiveCareerMonths, slugifyClubName } from "@/lib/utils";
 import type {
   Club,
   ClubMember,
@@ -173,6 +174,7 @@ export interface UpdateMemberProfileInput {
   gender?: Gender;
   ntrp?: number;
   careerMonths?: number;
+  careerStartYm?: string | null;
   hand?: Hand;
 }
 
@@ -243,7 +245,8 @@ interface DemoContextValue {
   updateSessionStatus: (
     slug: string,
     sessionId: number,
-    status: SessionStatus
+    status: SessionStatus,
+    cancelReason?: string
   ) => Promise<void>;
   joinSession: (
     slug: string,
@@ -589,14 +592,26 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         getClubMode(slug) === "live"
           ? (liveMyMembers[slug]?.id ?? null)
           : activeMemberId;
+      const session = current.sessions.find((s) => s.id === sessionId) ?? null;
       if (
         !canManageSessionBracket({
           role: effectiveRole,
           participants: current.participants,
           sessionId,
           myMemberId,
+          session,
         })
       ) {
+        if (effectiveRole === "member") {
+          if (session?.status === "canceled") {
+            throw new Error("취소된 모임은 대진표를 수정할 수 없습니다.");
+          }
+          if (isSessionMemberBracketEditExpired(session)) {
+            throw new Error(
+              "모임 종료 후 1일이 지나 경기 기록 및 대진표 수정은 운영진만 가능합니다."
+            );
+          }
+        }
         throw new Error(
           "운영진 또는 해당 모임에 확정 참가한 정회원만 대진표를 수정할 수 있습니다."
         );
@@ -862,13 +877,25 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const target = current.members.find((m) => m.id === memberId);
       if (!target) throw new Error("회원을 찾을 수 없습니다.");
 
+      const nextCareerStartYm =
+        input.careerStartYm !== undefined
+          ? input.careerStartYm
+          : target.careerStartYm ?? null;
+
       const nextMember: ClubMember = {
         ...target,
         nickname: cleanNickname,
         depositorName: input.depositorName?.trim() || undefined,
         gender: input.gender ?? target.gender,
         ntrp: input.ntrp ?? target.ntrp,
-        careerMonths: input.careerMonths ?? target.careerMonths,
+        careerMonths:
+          input.careerStartYm !== undefined || input.careerMonths !== undefined
+            ? resolveEffectiveCareerMonths(
+                input.careerMonths ?? target.careerMonths,
+                nextCareerStartYm
+              )
+            : target.careerMonths,
+        careerStartYm: nextCareerStartYm,
         hand: input.hand ?? target.hand,
       };
 
@@ -1296,14 +1323,24 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const updateSessionStatus = useCallback(
-    async (slug: string, sessionId: number, status: SessionStatus) => {
+    async (
+      slug: string,
+      sessionId: number,
+      status: SessionStatus,
+      cancelReason?: string
+    ) => {
       if (getClubMode(slug) === "live") {
-        await updateSessionStatusDb(sessionId, status);
+        await updateSessionStatusDb(sessionId, status, cancelReason);
         await refreshClub(slug);
         return;
       }
       const current = requireSnapshot(slug);
-      const updated = updateSessionStatusInSnapshot(current, sessionId, status);
+      const updated = updateSessionStatusInSnapshot(
+        current,
+        sessionId,
+        status,
+        cancelReason
+      );
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
     [getClubMode, refreshClub, requireSnapshot, snapshots, persistSnapshots]
@@ -1374,7 +1411,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       if (getEffectiveRole(slug) === "anonymous") {
         throw new Error("게스트 신청을 테스트하려면 상단 시점을 '게스트' 이상으로 선택해 주세요.");
       }
-      const result = submitGuestRequestInSnapshot(current, input);
+      const result = submitGuestRequestInSnapshot(current, {
+        ...input,
+        userId: user?.id ?? null,
+      });
       persistSnapshots({ ...snapshots, [slug]: result.snapshot });
     },
     [requireSnapshot, getClubMode, getEffectiveRole, user, refreshClub, snapshots, persistSnapshots]

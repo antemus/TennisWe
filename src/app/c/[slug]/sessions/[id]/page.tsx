@@ -25,7 +25,9 @@ import { useDemo } from "@/components/providers/demo-provider";
 import { SessionCommentsSection } from "@/components/session/session-comments-section";
 import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
+import { CareerStartInput } from "@/components/ui/career-start-input";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
+import { NumericInput, NumericStringInput } from "@/components/ui/numeric-input";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
   canViewRealName,
@@ -41,6 +43,8 @@ import {
   type SettlementSplitMode,
 } from "@/lib/settlement";
 import {
+  careerMonthsToStartYm,
+  careerStartYmToMonths,
   cn,
   extractKstDateTimeParts,
   formatCareer,
@@ -53,6 +57,7 @@ import {
   formatSessionTypeLabel,
   formatTimeRange,
   getErrorMessage,
+  resolveEffectiveCareerMonths,
   sumSettlementConfigTotal,
 } from "@/lib/utils";
 import type { Gender, SessionFeeType, SessionStatus, SessionType } from "@/types/domain";
@@ -61,7 +66,10 @@ const STATUS_BUTTONS: { value: SessionStatus; label: string }[] = [
   { value: "open", label: "모집중" },
   { value: "closed", label: "마감" },
   { value: "completed", label: "종료" },
+  { value: "canceled", label: "취소" },
 ];
+
+const CANCEL_REASON_PRESETS = ["우천", "인원 부족", "코트 사정", "기상 악화"] as const;
 
 export default function SessionDetailPage() {
   const params = useParams<{ slug: string; id: string }>();
@@ -97,6 +105,8 @@ export default function SessionDetailPage() {
   const [showGuestForm, setShowGuestForm] = useState(false);
   const [showEditForm, setShowEditForm] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [showCancelPrompt, setShowCancelPrompt] = useState(false);
+  const [cancelReasonInput, setCancelReasonInput] = useState("");
 
   // Edit session form fields
   const [editType, setEditType] = useState<SessionType>("flash");
@@ -134,6 +144,9 @@ export default function SessionDetailPage() {
   const [guestDepositorName, setGuestDepositorName] = useState("");
   const [guestGender, setGuestGender] = useState<Gender>("M");
   const [guestNtrp, setGuestNtrp] = useState(3.0);
+  const [guestCareerStartYm, setGuestCareerStartYm] = useState(() =>
+    careerMonthsToStartYm(24)
+  );
   const [guestCareerMonths, setGuestCareerMonths] = useState(24);
   const [guestPhoneLast4, setGuestPhoneLast4] = useState("");
   const [guestNote, setGuestNote] = useState("");
@@ -151,8 +164,14 @@ export default function SessionDetailPage() {
     if (userProfile.ntrp != null) {
       setGuestNtrp(userProfile.ntrp);
     }
-    if (userProfile.careerMonths != null) {
-      setGuestCareerMonths(userProfile.careerMonths);
+    if (userProfile.careerStartYm || userProfile.careerMonths != null) {
+      const ym =
+        userProfile.careerStartYm ||
+        careerMonthsToStartYm(userProfile.careerMonths ?? 24);
+      setGuestCareerStartYm(ym);
+      setGuestCareerMonths(
+        careerStartYmToMonths(ym) ?? userProfile.careerMonths ?? 24
+      );
     }
     if (userProfile.phoneLast4) {
       setGuestPhoneLast4(userProfile.phoneLast4);
@@ -204,6 +223,14 @@ export default function SessionDetailPage() {
   const pendingGuests = guestRequests.filter(
     (g) => g.sessionId === session.id && g.status === "pending"
   );
+  const myActiveGuestRequest = user?.id
+    ? guestRequests.find(
+        (g) =>
+          g.sessionId === session.id &&
+          g.userId === user.id &&
+          (g.status === "pending" || g.status === "approved")
+      )
+    : undefined;
 
   const isFull = confirmed.length >= session.capacity;
   const sessionSettlement = snapshot.settlements.find(
@@ -225,7 +252,13 @@ export default function SessionDetailPage() {
   const showRealNames = canViewRealName(role, club);
   const memberById = new Map(members.map((m) => [m.id, m]));
   const guestRequestById = new Map(guestRequests.map((g) => [g.id, g]));
-  const noticeText = formatSessionNotice(club, session, sessionParticipants);
+  const noticeText = formatSessionNotice(
+    club,
+    session,
+    sessionParticipants,
+    undefined,
+    sessionSettlement
+  );
   const canManageSession =
     role === "admin" ||
     (role === "member" &&
@@ -404,6 +437,8 @@ export default function SessionDetailPage() {
   async function handleGuestSubmit(e: FormEvent) {
     e.preventDefault();
     if (!session) return;
+    const resolvedCareerMonths =
+      careerStartYmToMonths(guestCareerStartYm) ?? guestCareerMonths;
     try {
       const input = {
         sessionId: session.id,
@@ -411,7 +446,8 @@ export default function SessionDetailPage() {
         depositorName: guestDepositorName.trim() || displayName || "",
         gender: guestGender,
         ntrp: guestNtrp,
-        careerMonths: guestCareerMonths,
+        careerMonths: resolvedCareerMonths,
+        careerStartYm: guestCareerStartYm,
         phoneLast4: guestPhoneLast4,
         note: guestNote,
       };
@@ -420,7 +456,8 @@ export default function SessionDetailPage() {
         await updateUserProfile({
           gender: guestGender,
           ntrp: guestNtrp,
-          careerMonths: guestCareerMonths,
+          careerMonths: resolvedCareerMonths,
+          careerStartYm: guestCareerStartYm,
           phoneLast4: guestPhoneLast4.trim(),
         });
       }
@@ -504,7 +541,9 @@ export default function SessionDetailPage() {
                 ? isFull
                   ? "bg-amber-100 text-amber-800"
                   : "bg-emerald-100 text-emerald-800"
-                : "bg-slate-100 text-slate-700"
+                : session.status === "canceled"
+                  ? "bg-rose-100 text-rose-800"
+                  : "bg-slate-100 text-slate-700"
             )}
           >
             {session.status === "open"
@@ -513,7 +552,9 @@ export default function SessionDetailPage() {
                 : "모집중"
               : session.status === "closed"
                 ? "모집마감"
-                : "종료"}
+                : session.status === "canceled"
+                  ? "모임취소"
+                  : "종료"}
           </span>
         </div>
 
@@ -536,11 +577,20 @@ export default function SessionDetailPage() {
             <span>
               NTRP {session.minNtrp != null ? formatNtrp(session.minNtrp) : "무관"} ~{" "}
               {session.maxNtrp != null ? formatNtrp(session.maxNtrp) : "무관"} ·{" "}
-              {formatSessionFeeSummary(session, " / ")}
+              {formatSessionFeeSummary(session, " / ", sessionSettlement)}
               {totalCost > 0 ? ` · 총비용 ${formatKRW(totalCost)}` : ""}
             </span>
           </p>
         </div>
+
+        {session.status === "canceled" && (
+          <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-900">
+            <p className="font-bold">🚫 취소된 모임입니다</p>
+            <p className="mt-0.5 text-[11px]">
+              사유: {session.cancelReason?.trim() || "운영진 사정으로 취소되었습니다."}
+            </p>
+          </div>
+        )}
 
         {session.notice && (
           <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
@@ -550,35 +600,104 @@ export default function SessionDetailPage() {
 
         {/* Admin / Flash Creator Status & Edit Controls */}
         {canManageSession && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100 p-1.5">
-            <div className="flex items-center gap-1.5 pl-1">
-              <span className="text-[11px] font-semibold text-slate-600">모집 상태</span>
-              <div className="flex gap-1">
-                {STATUS_BUTTONS.map((btn) => (
-                  <button
-                    key={btn.value}
-                    type="button"
-                    onClick={() => void updateSessionStatus(slug, session.id, btn.value)}
-                    className={cn(
-                      "rounded-lg px-2 py-1 text-[11px] font-bold transition",
-                      session.status === btn.value
-                        ? "bg-white text-teal-800 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    )}
-                  >
-                    {btn.label}
-                  </button>
-                ))}
+          <div className="mt-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100 p-1.5">
+              <div className="flex items-center gap-1.5 pl-1">
+                <span className="text-[11px] font-semibold text-slate-600">모집 상태</span>
+                <div className="flex flex-wrap gap-1">
+                  {STATUS_BUTTONS.map((btn) => (
+                    <button
+                      key={btn.value}
+                      type="button"
+                      onClick={() => {
+                        if (btn.value === "canceled") {
+                          setCancelReasonInput(session.cancelReason ?? "");
+                          setShowCancelPrompt((prev) => !prev);
+                          return;
+                        }
+                        setShowCancelPrompt(false);
+                        void updateSessionStatus(slug, session.id, btn.value);
+                      }}
+                      className={cn(
+                        "rounded-lg px-2 py-1 text-[11px] font-bold transition",
+                        session.status === btn.value
+                          ? btn.value === "canceled"
+                            ? "bg-rose-600 text-white shadow-xs"
+                            : "bg-white text-teal-800 shadow-xs"
+                          : btn.value === "canceled"
+                            ? "text-rose-700 hover:bg-rose-50"
+                            : "text-slate-600 hover:text-slate-900"
+                      )}
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={openEditForm}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+              >
+                <Pencil className="h-3 w-3 text-teal-700" />
+                <span>{showEditForm ? "수정 닫기" : "모임 수정"}</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={openEditForm}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-            >
-              <Pencil className="h-3 w-3 text-teal-700" />
-              <span>{showEditForm ? "수정 닫기" : "모임 수정"}</span>
-            </button>
+
+            {showCancelPrompt && (
+              <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-rose-900">
+                    모임 취소 사유 입력
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {CANCEL_REASON_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setCancelReasonInput(preset)}
+                        className={cn(
+                          "rounded-full border px-2 py-0.5 text-[10px] font-semibold transition",
+                          cancelReasonInput === preset
+                            ? "border-rose-500 bg-rose-600 text-white"
+                            : "border-rose-200 bg-white text-rose-800 hover:bg-rose-100"
+                        )}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    aria-label="취소 사유"
+                    type="text"
+                    value={cancelReasonInput}
+                    onChange={(e) => setCancelReasonInput(e.target.value)}
+                    placeholder="예: 우천, 인원 부족 등 간단한 사유"
+                    className="flex-1 rounded-xl border border-rose-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-rose-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = cancelReasonInput.trim() || "운영진 취소";
+                      void updateSessionStatus(slug, session.id, "canceled", clean).then(
+                        () => {
+                          setShowCancelPrompt(false);
+                          setFeedback({
+                            type: "info",
+                            text: `🚫 모임이 취소 처리되었습니다. (사유: ${clean})`,
+                          });
+                        }
+                      );
+                    }}
+                    className="shrink-0 rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700"
+                  >
+                    모임 취소 확정
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -673,47 +792,45 @@ export default function SessionDetailPage() {
             <div className="grid grid-cols-4 gap-1.5">
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">코트 수</label>
-                <input aria-label="코트 수"
-                  type="number"
+                <NumericInput
+                  aria-label="코트 수"
                   min={1}
                   max={12}
                   value={editCourtCount}
-                  onChange={(e) => setEditCourtCount(Number(e.target.value))}
+                  onValueChange={setEditCourtCount}
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs"
                 />
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">정원</label>
-                <input aria-label="정원"
-                  type="number"
+                <NumericInput
+                  aria-label="정원"
                   min={2}
                   max={48}
                   value={editCapacity}
-                  onChange={(e) => setEditCapacity(Number(e.target.value))}
+                  onValueChange={setEditCapacity}
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs"
                 />
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">최소 NTRP</label>
-                <input aria-label="최소 NTRP"
-                  type="number"
-                  step="0.5"
-                  min={1.0}
-                  max={6.0}
+                <NumericStringInput
+                  aria-label="최소 NTRP"
+                  allowDecimal
                   value={editMinNtrp}
-                  onChange={(e) => setEditMinNtrp(e.target.value)}
+                  onValueChange={setEditMinNtrp}
+                  placeholder="무관"
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs"
                 />
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">최대 NTRP</label>
-                <input aria-label="최대 NTRP"
-                  type="number"
-                  step="0.5"
-                  min={1.0}
-                  max={6.0}
+                <NumericStringInput
+                  aria-label="최대 NTRP"
+                  allowDecimal
                   value={editMaxNtrp}
-                  onChange={(e) => setEditMaxNtrp(e.target.value)}
+                  onValueChange={setEditMaxNtrp}
+                  placeholder="무관"
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs"
                 />
               </div>
@@ -751,12 +868,11 @@ export default function SessionDetailPage() {
                     <label className="block text-[10px] font-semibold text-slate-600">
                       회원 참가비(원)
                     </label>
-                    <input aria-label="회원 참가비(원)"
-                      type="number"
-                      step={10}
+                    <NumericInput
+                      aria-label="회원 참가비(원)"
                       min={0}
                       value={editMemberFee}
-                      onChange={(e) => setEditMemberFee(Number(e.target.value))}
+                      onValueChange={setEditMemberFee}
                       className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                     />
                   </div>
@@ -764,12 +880,11 @@ export default function SessionDetailPage() {
                     <label className="block text-[10px] font-semibold text-slate-600">
                       게스트비(원)
                     </label>
-                    <input aria-label="게스트비(원)"
-                      type="number"
-                      step={10}
+                    <NumericInput
+                      aria-label="게스트비(원)"
                       min={0}
                       value={editGuestFee}
-                      onChange={(e) => setEditGuestFee(Number(e.target.value))}
+                      onValueChange={setEditGuestFee}
                       className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                     />
                   </div>
@@ -815,12 +930,10 @@ export default function SessionDetailPage() {
                 </span>
               </label>
               {editGuestRecruit && (
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
+                <NumericStringInput
+                  aria-label="모집 게스트 수"
                   value={editGuestSlots}
-                  onChange={(e) => setEditGuestSlots(e.target.value)}
+                  onValueChange={setEditGuestSlots}
                   placeholder="모집 게스트 수 (선택 · 예: 2)"
                   className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs"
                 />
@@ -972,6 +1085,10 @@ export default function SessionDetailPage() {
                     ⏳ 현재 <strong>대기 {myParticipation.waitlistOrder}번</strong>입니다.
                   </span>
                 )
+              ) : session.status === "canceled" ? (
+                <span className="font-semibold text-rose-700">
+                  취소된 모임입니다.
+                </span>
               ) : session.status !== "open" && !(session.status === "closed" && isFull) ? (
                 <span>모집이 마감되어 신청할 수 없습니다.</span>
               ) : isFull ? (
@@ -1071,13 +1188,26 @@ export default function SessionDetailPage() {
               <KakaoLoginButton nextPath={`/c/${slug}/sessions/${session.id}`} />
             )}
           </div>
+        ) : myActiveGuestRequest ? (
+          <div className="mt-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">
+            <p className="font-bold">
+              {myActiveGuestRequest.status === "approved"
+                ? "✅ 이미 이 모임에 게스트로 승인되었습니다."
+                : "⏳ 이미 이 모임에 게스트 신청을 제출했습니다."}
+            </p>
+            <p className="mt-1 text-[11px] text-emerald-800">
+              신청 닉네임: {myActiveGuestRequest.name} · 동일 계정으로 중복 신청할 수 없습니다.
+            </p>
+          </div>
         ) : !guestFormVisible ? (
           <p className="mt-1.5 text-xs text-slate-500">
             로그인한 외부 게스트가 링크로 신청하면 운영진 승인 후 명단에 편입됩니다.
           </p>
         ) : session.status !== "open" ? (
           <p className="mt-2 text-xs text-slate-500">
-            현재 모집 중인 모임이 아니어서 게스트 신청이 마감되었습니다.
+            {session.status === "canceled"
+              ? "취소된 모임이어서 게스트 신청을 받을 수 없습니다."
+              : "현재 모집 중인 모임이 아니어서 게스트 신청이 마감되었습니다."}
           </p>
         ) : (
           <form onSubmit={handleGuestSubmit} className="mt-3 space-y-2.5">
@@ -1116,26 +1246,17 @@ export default function SessionDetailPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600">NTRP</label>
-                <input aria-label="NTRP"
-                  type="number"
-                  step="0.5"
+                <NumericInput
+                  aria-label="NTRP"
+                  allowDecimal
+                  emptyWhenZero={false}
                   min={1.0}
                   max={6.0}
                   value={guestNtrp}
-                  onChange={(e) => setGuestNtrp(Number(e.target.value))}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600">구력(개월)</label>
-                <input aria-label="구력(개월)"
-                  type="number"
-                  min={0}
-                  value={guestCareerMonths}
-                  onChange={(e) => setGuestCareerMonths(Number(e.target.value))}
+                  onValueChange={setGuestNtrp}
                   className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
                 />
               </div>
@@ -1151,6 +1272,16 @@ export default function SessionDetailPage() {
                 />
               </div>
             </div>
+
+            <CareerStartInput
+              compact
+              label="구력 시작 년월"
+              value={guestCareerStartYm}
+              onChange={(nextYm, months) => {
+                setGuestCareerStartYm(nextYm);
+                setGuestCareerMonths(months);
+              }}
+            />
 
             <NtrpGuideHelper
               currentNtrp={guestNtrp}
@@ -1323,7 +1454,9 @@ export default function SessionDetailPage() {
                   <span className="font-bold text-slate-900">
                     {formatMemberDisplayName(g.name, g.depositorName, showRealNames)} (
                     {formatGenderLabel(g.gender)} · NTRP {formatNtrp(g.ntrp)} · 구력{" "}
-                    {formatCareer(g.careerMonths)})
+                    {formatCareer(
+                      resolveEffectiveCareerMonths(g.careerMonths, g.careerStartYm)
+                    )})
                   </span>
                 </div>
                 {g.note && <p className="mt-1 text-slate-600">{g.note}</p>}
@@ -1375,7 +1508,7 @@ export default function SessionDetailPage() {
 
       {/* Cross Link */}
       <Link
-        href={`/c/${slug}/bracket`}
+        href={`/c/${slug}/bracket?sessionId=${session.id}`}
         className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-3 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
       >
         <Trophy className="h-4 w-4 text-teal-700" />

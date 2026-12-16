@@ -25,10 +25,14 @@ import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { GuestApplyForm } from "@/components/session/guest-apply-form";
+import { CareerStartInput } from "@/components/ui/career-start-input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { siteConfig } from "@/config/site";
 import { buildClubInviteShareUrl } from "@/lib/community";
 import { fetchPublicGuestSessionLive } from "@/lib/supabase/club-repository";
 import {
+  careerMonthsToStartYm,
+  careerStartYmToMonths,
   cn,
   formatLoginIdentity,
   formatNtrp,
@@ -37,6 +41,7 @@ import {
   formatSessionTypeLabel,
   formatTimeRange,
   getErrorMessage,
+  resolveEffectiveCareerMonths,
 } from "@/lib/utils";
 import type {
   DemoRole,
@@ -106,6 +111,9 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   const [editGender, setEditGender] = useState<Gender>("M");
   const [editNtrp, setEditNtrp] = useState(3.0);
   const [editCareerMonths, setEditCareerMonths] = useState(24);
+  const [editCareerStartYm, setEditCareerStartYm] = useState(() =>
+    careerMonthsToStartYm(24)
+  );
   const [editHand, setEditHand] = useState<Hand>("R");
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState<string | null>(null);
@@ -288,7 +296,10 @@ export function ClubShell({ slug, children }: ClubShellProps) {
         inviteCode: isPrivateBlocked ? joinInviteCode.trim() : undefined,
         gender: joinGender,
         ntrp: joinNtrp,
-        careerMonths: userProfile.careerMonths ?? 24,
+        careerMonths: resolveEffectiveCareerMonths(
+          userProfile.careerMonths ?? 24,
+          userProfile.careerStartYm
+        ),
         hand: userProfile.hand ?? "R",
       });
       await updateUserProfile({
@@ -308,7 +319,10 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     setEditDepositorName(myMember.depositorName || authDisplayName || "");
     setEditGender(myMember.gender);
     setEditNtrp(myMember.ntrp);
-    setEditCareerMonths(myMember.careerMonths);
+    const ym =
+      myMember.careerStartYm || careerMonthsToStartYm(myMember.careerMonths);
+    setEditCareerStartYm(ym);
+    setEditCareerMonths(careerStartYmToMonths(ym) ?? myMember.careerMonths);
     setEditHand(myMember.hand);
     setProfileFeedback(null);
     setShowProfileEdit((prev) => !prev);
@@ -319,19 +333,23 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     if (!myMember) return;
     setSavingProfile(true);
     setProfileFeedback(null);
+    const resolvedMonths =
+      careerStartYmToMonths(editCareerStartYm) ?? editCareerMonths;
     try {
       await updateMemberProfile(slug, myMember.id, {
         nickname: editNickname.trim(),
         depositorName: editDepositorName.trim(),
         gender: editGender,
         ntrp: editNtrp,
-        careerMonths: editCareerMonths,
+        careerMonths: resolvedMonths,
+        careerStartYm: editCareerStartYm,
         hand: editHand,
       });
       await updateUserProfile({
         gender: editGender,
         ntrp: editNtrp,
-        careerMonths: editCareerMonths,
+        careerMonths: resolvedMonths,
+        careerStartYm: editCareerStartYm,
         hand: editHand,
       });
       setShowProfileEdit(false);
@@ -593,7 +611,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 />
               </div>
             </div>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600">
                   성별
@@ -612,25 +630,14 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 <label className="block text-[10px] font-semibold text-slate-600">
                   NTRP
                 </label>
-                <input aria-label="NTRP"
-                  type="number"
-                  step="0.5"
+                <NumericInput
+                  aria-label="NTRP"
+                  allowDecimal
+                  emptyWhenZero={false}
                   min={1.0}
                   max={7.0}
                   value={editNtrp}
-                  onChange={(e) => setEditNtrp(Number(e.target.value))}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-slate-600">
-                  구력(개월)
-                </label>
-                <input aria-label="구력(개월)"
-                  type="number"
-                  min={0}
-                  value={editCareerMonths}
-                  onChange={(e) => setEditCareerMonths(Number(e.target.value))}
+                  onValueChange={setEditNtrp}
                   className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold"
                 />
               </div>
@@ -648,6 +655,15 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 </select>
               </div>
             </div>
+            <CareerStartInput
+              compact
+              label="테니스 시작 년월 (구력)"
+              value={editCareerStartYm}
+              onChange={(nextYm, months) => {
+                setEditCareerStartYm(nextYm);
+                setEditCareerMonths(months);
+              }}
+            />
             <div>
               <NtrpGuideHelper
                 currentNtrp={editNtrp}
@@ -742,13 +758,13 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 <label className="block text-[11px] font-semibold text-slate-600">
                   NTRP
                 </label>
-                <input
-                  type="number"
-                  step="0.5"
+                <NumericInput
+                  allowDecimal
+                  emptyWhenZero={false}
                   min={1.0}
                   max={6.0}
                   value={joinNtrp}
-                  onChange={(e) => setJoinNtrp(Number(e.target.value))}
+                  onValueChange={setJoinNtrp}
                   aria-label="NTRP"
                   placeholder="3.0"
                   className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold outline-none focus:border-teal-600"
@@ -1005,13 +1021,13 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                     <label className="block text-[11px] font-semibold text-slate-600">
                       NTRP
                     </label>
-                    <input
-                      type="number"
-                      step="0.5"
+                    <NumericInput
+                      allowDecimal
+                      emptyWhenZero={false}
                       min={1.0}
                       max={6.0}
                       value={joinNtrp}
-                      onChange={(e) => setJoinNtrp(Number(e.target.value))}
+                      onValueChange={setJoinNtrp}
                       aria-label="NTRP"
                       placeholder="3.0"
                       className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-semibold outline-none focus:border-teal-600"

@@ -13,6 +13,11 @@ import {
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isMissingSchemaError } from "@/lib/supabase/client-helper";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
+import {
+  careerStartYmToMonths,
+  isValidCareerStartYm,
+  resolveEffectiveCareerMonths,
+} from "@/lib/utils";
 import type { Gender, Hand, UserProfile } from "@/types/domain";
 
 interface AuthContextValue {
@@ -41,9 +46,11 @@ const EMPTY_PROFILE: UserProfile = {
   gender: "M",
   ntrp: null,
   careerMonths: null,
+  careerStartYm: null,
   hand: "R",
   region: "",
   phoneLast4: "",
+  bankInfo: "",
   ntrpOnboarded: false,
 };
 
@@ -68,22 +75,30 @@ function readCachedProfile(userId: string, fallbackNickname: string): UserProfil
       return { ...base, region: legacyRegion };
     }
     const parsed = JSON.parse(raw) as Partial<UserProfile>;
+    const cachedStartYm = isValidCareerStartYm(parsed.careerStartYm)
+      ? parsed.careerStartYm ?? null
+      : null;
+    const rawMonths =
+      typeof parsed.careerMonths === "number" && Number.isFinite(parsed.careerMonths)
+        ? parsed.careerMonths
+        : null;
     return {
       nickname: typeof parsed.nickname === "string" && parsed.nickname.trim()
         ? parsed.nickname
         : fallbackNickname,
       gender: parsed.gender === "F" || parsed.gender === "O" ? parsed.gender : "M",
       ntrp: typeof parsed.ntrp === "number" && Number.isFinite(parsed.ntrp) ? parsed.ntrp : null,
-      careerMonths:
-        typeof parsed.careerMonths === "number" && Number.isFinite(parsed.careerMonths)
-          ? parsed.careerMonths
-          : null,
+      careerMonths: cachedStartYm
+        ? careerStartYmToMonths(cachedStartYm)
+        : rawMonths,
+      careerStartYm: cachedStartYm,
       hand: parsed.hand === "L" ? "L" : "R",
       region:
         typeof parsed.region === "string"
           ? parsed.region
           : legacyRegion,
       phoneLast4: typeof parsed.phoneLast4 === "string" ? parsed.phoneLast4 : "",
+      bankInfo: typeof parsed.bankInfo === "string" ? parsed.bankInfo : "",
       ntrpOnboarded: Boolean(parsed.ntrpOnboarded),
     };
   } catch {
@@ -233,15 +248,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             gender?: Gender | null;
             ntrp?: number | string | null;
             career_months?: number | null;
+            career_start_ym?: string | null;
             hand?: Hand | null;
             region?: string | null;
             phone_last4?: string | null;
+            bank_info?: string | null;
             ntrp_onboarded?: boolean | null;
           };
           const dbNtrp =
             row.ntrp != null && Number.isFinite(Number(row.ntrp))
               ? Number(row.ntrp)
               : null;
+          const resolvedStartYm = isValidCareerStartYm(row.career_start_ym)
+            ? row.career_start_ym ?? null
+            : cached.careerStartYm ?? null;
+          const resolvedMonths = resolvedStartYm
+            ? careerStartYmToMonths(resolvedStartYm)
+            : typeof row.career_months === "number"
+              ? row.career_months
+              : cached.careerMonths;
           const merged: UserProfile = {
             nickname: row.nickname?.trim() || cached.nickname || fallbackNick,
             gender:
@@ -249,10 +274,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 ? row.gender
                 : cached.gender,
             ntrp: dbNtrp ?? cached.ntrp,
-            careerMonths:
-              typeof row.career_months === "number"
-                ? row.career_months
-                : cached.careerMonths,
+            careerMonths: resolvedMonths,
+            careerStartYm: resolvedStartYm,
             hand: row.hand === "L" || row.hand === "R" ? row.hand : cached.hand,
             region:
               typeof row.region === "string" && row.region.trim()
@@ -262,6 +285,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               typeof row.phone_last4 === "string" && row.phone_last4.trim()
                 ? row.phone_last4.trim()
                 : cached.phoneLast4,
+            bankInfo:
+              typeof row.bank_info === "string" && row.bank_info.trim()
+                ? row.bank_info.trim()
+                : cached.bankInfo ?? "",
             ntrpOnboarded:
               Boolean(row.ntrp_onboarded) ||
               cached.ntrpOnboarded ||
@@ -286,6 +313,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateUserProfile = useCallback(
     async (patch: Partial<UserProfile>): Promise<{ syncedToDb: boolean }> => {
+      const nextStartYm =
+        patch.careerStartYm !== undefined
+          ? isValidCareerStartYm(patch.careerStartYm)
+            ? patch.careerStartYm?.trim() ?? null
+            : null
+          : userProfile.careerStartYm ?? null;
+      const nextCareerMonths = nextStartYm
+        ? careerStartYmToMonths(nextStartYm)
+        : patch.careerMonths !== undefined
+          ? patch.careerMonths
+          : userProfile.careerMonths;
+
       const next: UserProfile = {
         ...userProfile,
         ...patch,
@@ -293,9 +332,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           (patch.nickname !== undefined ? patch.nickname : userProfile.nickname).trim() ||
           displayName ||
           "테니스 플레이어",
+        careerStartYm: nextStartYm,
+        careerMonths: nextCareerMonths,
         region: (patch.region !== undefined ? patch.region : userProfile.region).trim(),
         phoneLast4: (
           patch.phoneLast4 !== undefined ? patch.phoneLast4 : userProfile.phoneLast4
+        ).trim(),
+        bankInfo: (
+          patch.bankInfo !== undefined ? patch.bankInfo : userProfile.bankInfo ?? ""
         ).trim(),
       };
       setUserProfile(next);
@@ -318,7 +362,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         nickname: next.nickname,
         gender: next.gender,
         ntrp: next.ntrp,
-        career_months: next.careerMonths,
+        career_months:
+          next.careerMonths ??
+          resolveEffectiveCareerMonths(next.careerMonths, next.careerStartYm),
         hand: next.hand,
         updated_at: new Date().toISOString(),
       };
@@ -327,6 +373,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         region: next.region,
         phone_last4: next.phoneLast4,
         ntrp_onboarded: next.ntrpOnboarded,
+        career_start_ym: next.careerStartYm,
+        bank_info: next.bankInfo ?? "",
       };
 
       try {
@@ -337,6 +385,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .select("id");
 
         let partialFallback = false;
+        if (
+          updateErr &&
+          (updateErr.message.includes("career_start_ym") ||
+            updateErr.message.includes("bank_info"))
+        ) {
+          const baseExtended = {
+            ...coreFields,
+            region: next.region,
+            phone_last4: next.phoneLast4,
+            ntrp_onboarded: next.ntrpOnboarded,
+          };
+          const retry = await supabase
+            .from("profiles")
+            .update(baseExtended)
+            .eq("id", user.id)
+            .select("id");
+          updatedRows = retry.data;
+          updateErr = retry.error;
+        }
         if (
           updateErr &&
           (updateErr.message.includes("region") ||
@@ -361,9 +428,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const insertPayload = partialFallback
             ? { id: user.id, ...coreFields }
             : { id: user.id, ...extendedFields };
-          const { error: insertErr } = await supabase
+          let { error: insertErr } = await supabase
             .from("profiles")
             .insert(insertPayload);
+          if (
+            insertErr &&
+            (insertErr.message.includes("career_start_ym") ||
+              insertErr.message.includes("bank_info"))
+          ) {
+            const retryInsert = await supabase.from("profiles").insert({
+              id: user.id,
+              ...coreFields,
+              region: next.region,
+              phone_last4: next.phoneLast4,
+              ntrp_onboarded: next.ntrpOnboarded,
+            });
+            insertErr = retryInsert.error;
+          }
           if (insertErr) {
             setProfileRevision((prev) => prev + 1);
             return { syncedToDb: false };
@@ -374,17 +455,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           patch.gender !== undefined ||
           patch.ntrp !== undefined ||
           patch.careerMonths !== undefined ||
+          patch.careerStartYm !== undefined ||
           patch.hand !== undefined;
         if (hasTennisFields) {
-          const { error: syncErr } = await supabase.rpc(
+          let { error: syncErr } = await supabase.rpc(
             "sync_my_tennis_profile_across_clubs",
             {
               p_gender: next.gender,
               p_ntrp: next.ntrp,
               p_career_months: next.careerMonths,
               p_hand: next.hand,
+              p_career_start_ym: next.careerStartYm,
             }
           );
+          if (
+            syncErr &&
+            isMissingSchemaError(syncErr, "sync_my_tennis_profile_across_clubs")
+          ) {
+            const retrySync = await supabase.rpc(
+              "sync_my_tennis_profile_across_clubs",
+              {
+                p_gender: next.gender,
+                p_ntrp: next.ntrp,
+                p_career_months: next.careerMonths,
+                p_hand: next.hand,
+              }
+            );
+            syncErr = retrySync.error;
+          }
           if (
             syncErr &&
             !isMissingSchemaError(syncErr, "sync_my_tennis_profile_across_clubs")

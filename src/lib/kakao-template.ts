@@ -25,7 +25,8 @@ export function formatSessionNotice(
   club: Club,
   session: TennisSession,
   participants: SessionParticipant[],
-  baseUrl = siteConfig.siteUrl
+  baseUrl = siteConfig.siteUrl,
+  settlement?: Pick<Settlement, "mode" | "guestFixedFee"> | null
 ): string {
   const confirmed = participants.filter((p) => p.status === "confirmed");
   const waitlisted = participants
@@ -40,13 +41,30 @@ export function formatSessionNotice(
       ? `NTRP ${formatNtrp(session.minNtrp)} ~ ${formatNtrp(session.maxNtrp)}`
       : "구력 무관";
 
+  if (session.status === "canceled") {
+    const cancelLines: string[] = [
+      `🚫 [모임 취소 안내] [${club.name}] ${typeLabel}`,
+      `📌 ${session.title}`,
+      `🗓 ${formatSessionDate(session.startsAt)} ${formatTimeRange(session.startsAt, session.endsAt)}`,
+      `📍 ${session.location}${session.courtInfo ? ` (${session.courtInfo})` : ""}`,
+      `❌ 취소 사유: ${session.cancelReason?.trim() || "운영진 취소"}`,
+    ];
+    if (session.notice.trim()) {
+      cancelLines.push("");
+      cancelLines.push(`💬 안내: ${session.notice.trim()}`);
+    }
+    cancelLines.push("");
+    cancelLines.push(`👉 상세 확인: ${baseUrl}/c/${club.slug}/sessions/${session.id}`);
+    return cancelLines.join("\n");
+  }
+
   const lines: string[] = [
     `🎾 [${club.name}] ${typeLabel} 공지`,
     `📌 ${session.title}`,
     `🗓 ${formatSessionDate(session.startsAt)} ${formatTimeRange(session.startsAt, session.endsAt)}`,
     `📍 ${session.location}${session.courtInfo ? ` (${session.courtInfo})` : ""}`,
     `🎯 실력: ${ntrpText}`,
-    `💰 참가비: ${formatSessionFeeSummary(session, " / ")}`,
+    `💰 참가비: ${formatSessionFeeSummary(session, " / ", settlement)}`,
     "",
     `✅ 참석 확정 (${confirmed.length}/${session.capacity}명${remaining > 0 ? ` · 잔여 ${remaining}자리` : " · 정원 마감"})`,
   ];

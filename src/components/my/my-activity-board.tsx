@@ -36,6 +36,7 @@ import {
   formatSessionTypeLabel,
   formatTimeRange,
   getErrorMessage,
+  resolveEffectiveCareerMonths,
 } from "@/lib/utils";
 import type {
   MyActivitySummary,
@@ -1484,9 +1485,22 @@ export function MyActivityBoard({
                       ? `NTRP ${formatNtrp(userProfile.ntrp)}`
                       : "미입력"}{" "}
                     ·{" "}
-                    {userProfile.careerMonths != null
-                      ? formatCareer(userProfile.careerMonths)
+                    {userProfile.careerStartYm || userProfile.careerMonths != null
+                      ? formatCareer(
+                          resolveEffectiveCareerMonths(
+                            userProfile.careerMonths,
+                            userProfile.careerStartYm
+                          )
+                        )
                       : "-"}
+                  </p>
+                </div>
+                <div className="col-span-2 rounded-xl bg-slate-50 p-2.5">
+                  <p className="text-[10px] text-slate-500">
+                    내 입금 계좌 (번개·친선전 기본값)
+                  </p>
+                  <p className="mt-0.5 font-bold text-slate-900">
+                    {userProfile.bankInfo?.trim() || "미등록"}
                   </p>
                 </div>
               </div>

@@ -225,5 +225,44 @@ describe("elo engine", () => {
         myMemberId: 2,
       })
     ).toBe(false);
+
+    // Within 24h after session ends -> confirmed member can still edit; after 24h -> admin only
+    const within24hSession = {
+      endsAt: "2026-12-16T10:00:00+09:00",
+      status: "completed" as const,
+    };
+    const at23h = Date.parse("2026-12-17T09:00:00+09:00");
+    const at25h = Date.parse("2026-12-17T11:00:00+09:00");
+
+    expect(
+      canManageSessionBracket({
+        role: "member",
+        participants: initial.participants,
+        sessionId: 1,
+        myMemberId: 2,
+        session: within24hSession,
+        nowMs: at23h,
+      })
+    ).toBe(true);
+    expect(
+      canManageSessionBracket({
+        role: "member",
+        participants: initial.participants,
+        sessionId: 1,
+        myMemberId: 2,
+        session: within24hSession,
+        nowMs: at25h,
+      })
+    ).toBe(false);
+    expect(
+      canManageSessionBracket({
+        role: "admin",
+        participants: initial.participants,
+        sessionId: 1,
+        myMemberId: 2,
+        session: within24hSession,
+        nowMs: at25h,
+      })
+    ).toBe(true);
   });
 });

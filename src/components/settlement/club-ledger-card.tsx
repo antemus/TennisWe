@@ -3,6 +3,7 @@
 import { BookOpen, Calendar, ClipboardPaste, Plus, Trash2, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
+import { NumericInput } from "@/components/ui/numeric-input";
 import {
   LEDGER_CATEGORIES,
   computeClubLedgerSummary,
@@ -518,14 +519,12 @@ export function ClubLedgerCard({
               <label className="block text-[10px] font-semibold text-slate-600">
                 금액(원) *
               </label>
-              <input
+              <NumericInput
                 aria-label="장부 금액(원)"
-                type="number"
                 min={0}
-                step={10}
                 required
                 value={ledgerAmount}
-                onChange={(e) => setLedgerAmount(Number(e.target.value))}
+                onValueChange={setLedgerAmount}
                 className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none"
               />
             </div>

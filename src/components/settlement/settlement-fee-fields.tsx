@@ -1,5 +1,6 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/numeric-input";
 import type { SettlementSplitMode } from "@/lib/settlement";
 import { formatKRW } from "@/lib/utils";
 
@@ -58,14 +59,11 @@ export function SettlementFeeFields({
           <label className="block text-[11px] font-semibold text-slate-600">
             코트 대관비
           </label>
-          <input aria-label="코트 대관비"
-            type="number"
+          <NumericInput
+            aria-label="코트 대관비"
             min={0}
-            step={10}
             value={values.courtFee}
-            onChange={(e) =>
-              onChange({ ...values, courtFee: Number(e.target.value) })
-            }
+            onValueChange={(next) => onChange({ ...values, courtFee: next })}
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
           />
         </div>
@@ -73,14 +71,11 @@ export function SettlementFeeFields({
           <label className="block text-[11px] font-semibold text-slate-600">
             캔볼비
           </label>
-          <input aria-label="캔볼비"
-            type="number"
+          <NumericInput
+            aria-label="캔볼비"
             min={0}
-            step={10}
             value={values.ballFee}
-            onChange={(e) =>
-              onChange({ ...values, ballFee: Number(e.target.value) })
-            }
+            onValueChange={(next) => onChange({ ...values, ballFee: next })}
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
           />
         </div>
@@ -88,14 +83,11 @@ export function SettlementFeeFields({
           <label className="block text-[11px] font-semibold text-slate-600">
             조명료
           </label>
-          <input aria-label="조명료"
-            type="number"
+          <NumericInput
+            aria-label="조명료"
             min={0}
-            step={10}
             value={values.lightFee}
-            onChange={(e) =>
-              onChange({ ...values, lightFee: Number(e.target.value) })
-            }
+            onValueChange={(next) => onChange({ ...values, lightFee: next })}
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
           />
         </div>
@@ -103,14 +95,11 @@ export function SettlementFeeFields({
           <label className="block text-[11px] font-semibold text-slate-600">
             기타 비용
           </label>
-          <input aria-label="기타 비용"
-            type="number"
+          <NumericInput
+            aria-label="기타 비용"
             min={0}
-            step={10}
             value={values.extraFee}
-            onChange={(e) =>
-              onChange({ ...values, extraFee: Number(e.target.value) })
-            }
+            onValueChange={(next) => onChange({ ...values, extraFee: next })}
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
           />
         </div>
@@ -164,13 +153,12 @@ export function SettlementFeeFields({
           <label className="block text-[11px] font-semibold text-slate-600">
             게스트 고정 참가비(원)
           </label>
-          <input aria-label="게스트 고정 참가비(원)"
-            type="number"
+          <NumericInput
+            aria-label="게스트 고정 참가비(원)"
             min={0}
-            step={10}
             value={values.guestFixedFee}
-            onChange={(e) =>
-              onChange({ ...values, guestFixedFee: Number(e.target.value) })
+            onValueChange={(next) =>
+              onChange({ ...values, guestFixedFee: next })
             }
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
           />

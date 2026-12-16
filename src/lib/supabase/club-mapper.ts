@@ -1,5 +1,6 @@
 import { sortClubNotices } from "@/lib/community";
 import { resolveAutoSessionStatus } from "@/lib/session-engine";
+import { resolveEffectiveCareerMonths } from "@/lib/utils";
 import type {
   Club,
   ClubLedgerEntry,
@@ -61,6 +62,7 @@ export interface DbClubMemberRow {
   gender: Gender;
   ntrp: number | string;
   career_months: number;
+  career_start_ym?: string | null;
   hand: Hand;
   elo_rating: number;
   status: "active" | "pending" | "inactive";
@@ -86,6 +88,7 @@ export interface DbSessionRow {
   guest_fee: number;
   notice: string | null;
   status: SessionStatus;
+  cancel_reason?: string | null;
   created_by?: string | null;
   guest_recruit?: boolean | null;
   guest_slots?: number | null;
@@ -114,6 +117,7 @@ export interface DbGuestRequestRow {
   gender: Gender;
   ntrp: number | string;
   career_months: number;
+  career_start_ym?: string | null;
   phone_last4: string | null;
   note: string | null;
   status: GuestRequestStatus;
@@ -265,7 +269,11 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
     depositorName: row.depositor_name ?? "",
     gender: row.gender,
     ntrp: Number(row.ntrp),
-    careerMonths: row.career_months,
+    careerMonths: resolveEffectiveCareerMonths(
+      row.career_months,
+      row.career_start_ym
+    ),
+    careerStartYm: row.career_start_ym ?? null,
     phoneLast4: row.phone_last4 ?? "",
     note: row.note ?? "",
     status: row.status,
@@ -322,6 +330,7 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
         { status: row.status, endsAt: row.ends_at, capacity: row.capacity },
         confirmedCount
       ),
+      cancelReason: row.cancel_reason ?? "",
       createdBy: row.created_by ?? null,
       guestRecruit: Boolean(row.guest_recruit),
       guestSlots: row.guest_slots ?? null,
@@ -408,7 +417,11 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
       role: row.role,
       gender: row.gender,
       ntrp: Number(row.ntrp),
-      careerMonths: row.career_months,
+      careerMonths: resolveEffectiveCareerMonths(
+        row.career_months,
+        row.career_start_ym
+      ),
+      careerStartYm: row.career_start_ym ?? null,
       hand: row.hand,
       eloRating: row.elo_rating,
       status: row.status,

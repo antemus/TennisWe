@@ -95,7 +95,11 @@ export default function ClubHomePage() {
   });
 
   const upcomingSessions = sessions.filter((s) => s.status === "open");
-  const nextSession = upcomingSessions[0] ?? sessions[0] ?? null;
+  const nextSession =
+    upcomingSessions[0] ??
+    sessions.find((s) => s.status !== "canceled") ??
+    sessions[0] ??
+    null;
   const nextSettlement = nextSession
     ? settlements.find((st) => st.sessionId === nextSession.id) ?? null
     : null;
@@ -288,7 +292,7 @@ export default function ClubHomePage() {
                 🎯 NTRP{" "}
                 {nextSession.minNtrp != null ? formatNtrp(nextSession.minNtrp) : "무관"} ~{" "}
                 {nextSession.maxNtrp != null ? formatNtrp(nextSession.maxNtrp) : "무관"} ·{" "}
-                {formatSessionFeeSummary(nextSession, " / ")}
+                {formatSessionFeeSummary(nextSession, " / ", nextSettlement)}
                 {nextSettlementTotal > 0
                   ? ` · 총비용 ${formatKRW(nextSettlementTotal)}`
                   : ""}

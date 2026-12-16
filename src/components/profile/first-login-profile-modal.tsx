@@ -4,7 +4,13 @@ import { Sparkles, User, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
-import { KOREA_REGIONS } from "@/lib/utils";
+import { CareerStartInput } from "@/components/ui/career-start-input";
+import { NumericInput } from "@/components/ui/numeric-input";
+import {
+  KOREA_REGIONS,
+  careerMonthsToStartYm,
+  careerStartYmToMonths,
+} from "@/lib/utils";
 import type { Gender, Hand } from "@/types/domain";
 
 function getDismissKey(userId: string) {
@@ -25,11 +31,15 @@ export function FirstLoginProfileModal() {
   const [dismissed, setDismissed] = useState(false);
   const [nickname, setNickname] = useState("");
   const [gender, setGender] = useState<Gender>("M");
-  const [ntrp, setNtrp] = useState("2.5");
-  const [careerMonths, setCareerMonths] = useState("12");
+  const [ntrp, setNtrp] = useState(2.5);
+  const [careerStartYm, setCareerStartYm] = useState(() =>
+    careerMonthsToStartYm(12)
+  );
+  const [careerMonths, setCareerMonths] = useState(12);
   const [hand, setHand] = useState<Hand>("R");
   const [phoneLast4, setPhoneLast4] = useState("");
   const [region, setRegion] = useState("");
+  const [bankInfo, setBankInfo] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -56,13 +66,18 @@ export function FirstLoginProfileModal() {
     if (!isOpen || !user) return;
     setNickname(userProfile.nickname || displayName || "");
     setGender(userProfile.gender === "F" ? "F" : "M");
-    setNtrp(userProfile.ntrp != null ? String(userProfile.ntrp) : "2.5");
+    setNtrp(userProfile.ntrp != null ? userProfile.ntrp : 2.5);
+    const resolvedYm =
+      userProfile.careerStartYm ||
+      careerMonthsToStartYm(userProfile.careerMonths ?? 12);
+    setCareerStartYm(resolvedYm);
     setCareerMonths(
-      userProfile.careerMonths != null ? String(userProfile.careerMonths) : "12"
+      careerStartYmToMonths(resolvedYm) ?? userProfile.careerMonths ?? 12
     );
     setHand(userProfile.hand === "L" ? "L" : "R");
     setPhoneLast4(userProfile.phoneLast4 || "");
     setRegion(userProfile.region || "");
+    setBankInfo(userProfile.bankInfo || "");
   }, [isOpen, displayName, user, userProfile]);
 
   // Escape closes the dialog (WCAG 2.1.2 / dialog pattern).
@@ -111,11 +126,13 @@ export function FirstLoginProfileModal() {
       await updateUserProfile({
         nickname: nickname.trim() || displayName || "테니스 플레이어",
         gender,
-        ntrp: Number(ntrp) || 2.5,
-        careerMonths: Math.max(0, Number(careerMonths) || 0),
+        ntrp: ntrp || 2.5,
+        careerStartYm,
+        careerMonths: careerStartYmToMonths(careerStartYm) ?? careerMonths,
         hand,
         phoneLast4: phoneLast4.trim(),
         region,
+        bankInfo: bankInfo.trim(),
         ntrpOnboarded: true,
       });
       if (profileModalOpen) {
@@ -196,32 +213,21 @@ export function FirstLoginProfileModal() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-3 gap-2">
           <div>
             <label className="block text-[11px] font-semibold text-slate-700">
               NTRP *
             </label>
-            <input aria-label="NTRP"
-              type="number"
-              step="0.5"
-              min="1.0"
-              max="7.0"
+            <NumericInput
+              aria-label="NTRP"
+              allowDecimal
+              emptyWhenZero={false}
+              min={1.0}
+              max={7.0}
               required
               value={ntrp}
-              onChange={(e) => setNtrp(e.target.value)}
+              onValueChange={setNtrp}
               className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold text-teal-900 outline-none focus:border-teal-600"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-700">
-              구력(개월)
-            </label>
-            <input aria-label="구력(개월)"
-              type="number"
-              min="0"
-              value={careerMonths}
-              onChange={(e) => setCareerMonths(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
             />
           </div>
           <div>
@@ -252,28 +258,52 @@ export function FirstLoginProfileModal() {
           </div>
         </div>
 
-        <NtrpGuideHelper
-          defaultOpen={!profileModalOpen}
-          currentNtrp={Number(ntrp) || null}
-          onSelect={(val) => setNtrp(val.toFixed(1))}
+        <CareerStartInput
+          label="테니스 시작 년월 (구력 자동 계산)"
+          value={careerStartYm}
+          onChange={(nextYm, months) => {
+            setCareerStartYm(nextYm);
+            setCareerMonths(months);
+          }}
         />
 
-        <div>
-          <label className="block text-[11px] font-semibold text-slate-700">
-            활동 지역 (게스트 모집 필터 기본값)
-          </label>
-          <select aria-label="활동 지역 (게스트 모집 필터 기본값)"
-            value={region}
-            onChange={(e) => setRegion(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold outline-none focus:border-teal-600"
-          >
-            <option value="">미설정 (전체 지역)</option>
-            {KOREA_REGIONS.map((reg) => (
-              <option key={reg} value={reg}>
-                {reg}
-              </option>
-            ))}
-          </select>
+        <NtrpGuideHelper
+          defaultOpen={!profileModalOpen}
+          currentNtrp={ntrp || null}
+          onSelect={(val) => setNtrp(val)}
+        />
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700">
+              활동 지역 (게스트 모집 필터 기본값)
+            </label>
+            <select aria-label="활동 지역 (게스트 모집 필터 기본값)"
+              value={region}
+              onChange={(e) => setRegion(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold outline-none focus:border-teal-600"
+            >
+              <option value="">미설정 (전체 지역)</option>
+              {KOREA_REGIONS.map((reg) => (
+                <option key={reg} value={reg}>
+                  {reg}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700">
+              내 입금 계좌 (번개·친선전 기본값)
+            </label>
+            <input
+              aria-label="내 입금 계좌"
+              type="text"
+              value={bankInfo}
+              onChange={(e) => setBankInfo(e.target.value)}
+              placeholder="예: 카카오뱅크 3333-01-1234567 홍길동"
+              className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
+            />
+          </div>
         </div>
 
         <div className="flex gap-2 pt-1">

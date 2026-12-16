@@ -339,8 +339,14 @@ export function upsertSettlementInSnapshot(
   );
 
   const syncedSessions = snapshot.sessions.map((s) =>
-    s.id === input.sessionId && s.feeType === "split_n"
-      ? { ...s, guestFee: resolvedGuestFixedFee, settlementConfig: null }
+    s.id === input.sessionId
+      ? {
+          ...s,
+          feeType: "split_n" as const,
+          memberFee: 0,
+          guestFee: resolvedGuestFixedFee,
+          settlementConfig: null,
+        }
       : s
   );
 

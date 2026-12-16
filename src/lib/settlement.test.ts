@@ -593,4 +593,32 @@ describe("settlement engine", () => {
       ).text
     ).toBe("정산완료");
   });
+
+  it("syncs session feeType and resets guestFee to 0 when settlement changes from guest_fixed to equal", () => {
+    const initial = loadFixture();
+    const { snapshot: withFixed } = upsertSettlementInSnapshot(initial, {
+      sessionId: 1,
+      breakdown: [{ label: "코트 대관비", amount: 64000 }],
+      mode: "guest_fixed",
+      roundingUnit: 100,
+      roundingMode: "ceil",
+      bankInfo: "카카오뱅크 3333-01",
+      guestFixedFee: 16000,
+    });
+    expect(withFixed.sessions.find((s) => s.id === 1)?.feeType).toBe("split_n");
+    expect(withFixed.sessions.find((s) => s.id === 1)?.guestFee).toBe(16000);
+
+    const { snapshot: withEqual } = upsertSettlementInSnapshot(withFixed, {
+      sessionId: 1,
+      breakdown: [{ label: "코트 대관비", amount: 64000 }],
+      mode: "equal",
+      roundingUnit: 100,
+      roundingMode: "ceil",
+      bankInfo: "카카오뱅크 3333-01",
+    });
+    const updatedSession = withEqual.sessions.find((s) => s.id === 1)!;
+    expect(updatedSession.feeType).toBe("split_n");
+    expect(updatedSession.memberFee).toBe(0);
+    expect(updatedSession.guestFee).toBe(0);
+  });
 });

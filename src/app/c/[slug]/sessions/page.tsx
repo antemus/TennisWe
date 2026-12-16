@@ -8,6 +8,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
+import { NumericInput, NumericStringInput } from "@/components/ui/numeric-input";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
   canViewSessionPrivateData,
@@ -27,6 +28,7 @@ import {
   formatSessionTypeLabel,
   formatTimeRange,
   getErrorMessage,
+  resolveDefaultSessionBankInfo,
   sumSettlementConfigTotal,
 } from "@/lib/utils";
 import type { SessionFeeType, SessionType } from "@/types/domain";
@@ -37,7 +39,7 @@ export default function ClubSessionsPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
   const slug = params.slug;
-  const { user } = useAuth();
+  const { user, userProfile, updateUserProfile } = useAuth();
   const { getClubMode, getEffectiveRole, resolveSnapshot, createSession } = useDemo();
   const role = getEffectiveRole(slug);
   const mode = getClubMode(slug);
@@ -76,6 +78,7 @@ export default function ClubSessionsPage() {
   const [splitMode, setSplitMode] = useState<SettlementSplitMode>("equal");
   const [roundingUnit, setRoundingUnit] = useState<10 | 100 | 1000>(100);
   const [bankInfo, setBankInfo] = useState("");
+  const [bankInfoManual, setBankInfoManual] = useState(false);
   const [guestRecruit, setGuestRecruit] = useState(false);
   const [guestSlots, setGuestSlots] = useState("");
   const [notice, setNotice] = useState("");
@@ -83,12 +86,15 @@ export default function ClubSessionsPage() {
   const snapshot = resolveSnapshot(slug);
 
   useEffect(() => {
-    if (!snapshot || bankInfo) return;
-    const defBank = formatClubBankInfo(snapshot.club);
-    if (defBank) {
-      setBankInfo(defBank);
-    }
-  }, [snapshot, bankInfo]);
+    if (!snapshot || bankInfoManual) return;
+    setBankInfo(
+      resolveDefaultSessionBankInfo(
+        sessionType,
+        snapshot.club,
+        userProfile.bankInfo
+      )
+    );
+  }, [bankInfoManual, sessionType, snapshot, userProfile.bankInfo]);
   if (!snapshot) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-600">
@@ -107,15 +113,17 @@ export default function ClubSessionsPage() {
 
   const filtered = sessions.filter((s) => {
     if (filter === "all") return true;
-    if (filter === "completed") return s.status === "completed";
-    return s.type === filter && s.status !== "completed";
+    if (filter === "completed") {
+      return s.status === "completed" || s.status === "canceled";
+    }
+    return s.type === filter && s.status !== "completed" && s.status !== "canceled";
   });
 
   const filters: { key: FilterKey; label: string }[] = [
     { key: "all", label: "전체" },
     { key: "flash", label: "번개" },
     { key: "regular", label: "정기모임" },
-    { key: "completed", label: "완료" },
+    { key: "completed", label: "완료/취소" },
   ];
 
   async function handleCreateSession(e: FormEvent) {
@@ -137,8 +145,12 @@ export default function ClubSessionsPage() {
       const startsAt = `${dateStr}T${startTime}:00+09:00`;
       const endsAt = `${dateStr}T${endTime}:00+09:00`;
 
+      const effectiveType = role === "member" ? ("flash" as const) : sessionType;
+      const clubBank = formatClubBankInfo(club);
+      const trimmedBank = bankInfo.trim();
+
       const input = {
-        type: role === "member" ? ("flash" as const) : sessionType,
+        type: effectiveType,
         title,
         startsAt,
         endsAt,
@@ -169,12 +181,22 @@ export default function ClubSessionsPage() {
                 extraFee: Math.max(0, Math.floor(extraFee || 0)),
                 splitMode,
                 roundingUnit,
-                bankInfo: bankInfo.trim(),
+                bankInfo: trimmedBank,
               }
             : null,
         notice,
       };
       const created = await createSession(slug, input);
+      if (
+        user &&
+        effectiveType !== "regular" &&
+        feeType === "split_n" &&
+        trimmedBank &&
+        !userProfile.bankInfo?.trim() &&
+        trimmedBank !== clubBank
+      ) {
+        void updateUserProfile({ bankInfo: trimmedBank });
+      }
       setShowCreateForm(false);
       router.push(`/c/${slug}/sessions/${created.id}`);
     } catch (err) {
@@ -332,47 +354,45 @@ export default function ClubSessionsPage() {
           <div className="grid grid-cols-4 gap-2">
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">코트 수</label>
-              <input aria-label="코트 수"
-                type="number"
+              <NumericInput
+                aria-label="코트 수"
                 min={1}
                 max={12}
                 value={courtCount}
-                onChange={(e) => setCourtCount(Number(e.target.value))}
+                onValueChange={setCourtCount}
                 className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
               />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">정원(명)</label>
-              <input aria-label="정원(명)"
-                type="number"
+              <NumericInput
+                aria-label="정원(명)"
                 min={2}
                 max={48}
                 value={capacity}
-                onChange={(e) => setCapacity(Number(e.target.value))}
+                onValueChange={setCapacity}
                 className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
               />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">최소 NTRP</label>
-              <input aria-label="최소 NTRP"
-                type="number"
-                step="0.5"
-                min={1.0}
-                max={6.0}
+              <NumericStringInput
+                aria-label="최소 NTRP"
+                allowDecimal
                 value={minNtrp}
-                onChange={(e) => setMinNtrp(e.target.value)}
+                onValueChange={setMinNtrp}
+                placeholder="2.5"
                 className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
               />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">최대 NTRP</label>
-              <input aria-label="최대 NTRP"
-                type="number"
-                step="0.5"
-                min={1.0}
-                max={6.0}
+              <NumericStringInput
+                aria-label="최대 NTRP"
+                allowDecimal
                 value={maxNtrp}
-                onChange={(e) => setMaxNtrp(e.target.value)}
+                onValueChange={setMaxNtrp}
+                placeholder="4.0"
                 className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
               />
             </div>
@@ -407,30 +427,59 @@ export default function ClubSessionsPage() {
             </div>
 
             {feeType === "split_n" && (
-              <SettlementFeeFields
-                title="1/N 코트비 정산 설정"
-                subtitle="정산 패널과 동일하게 입력되며, 모임 후에도 수정할 수 있습니다."
-                values={{
-                  courtFee,
-                  ballFee,
-                  lightFee,
-                  extraFee,
-                  splitMode,
-                  guestFixedFee: guestFee,
-                  roundingUnit,
-                  bankInfo,
-                }}
-                onChange={(next) => {
-                  setCourtFee(next.courtFee);
-                  setBallFee(next.ballFee);
-                  setLightFee(next.lightFee);
-                  setExtraFee(next.extraFee);
-                  setSplitMode(next.splitMode);
-                  setGuestFee(next.guestFixedFee);
-                  setRoundingUnit(next.roundingUnit);
-                  setBankInfo(next.bankInfo);
-                }}
-              />
+              <div className="space-y-1.5">
+                <SettlementFeeFields
+                  title="1/N 코트비 정산 설정"
+                  subtitle={
+                    (role === "member" ? "flash" : sessionType) === "regular"
+                      ? "정기모임 기본 계좌는 클럽 총무 계좌가 자동 입력됩니다."
+                      : "번개·친선전은 등록자 프로필 계좌가 기본 입력됩니다."
+                  }
+                  values={{
+                    courtFee,
+                    ballFee,
+                    lightFee,
+                    extraFee,
+                    splitMode,
+                    guestFixedFee: guestFee,
+                    roundingUnit,
+                    bankInfo,
+                  }}
+                  onChange={(next) => {
+                    setCourtFee(next.courtFee);
+                    setBallFee(next.ballFee);
+                    setLightFee(next.lightFee);
+                    setExtraFee(next.extraFee);
+                    setSplitMode(next.splitMode);
+                    setGuestFee(next.guestFixedFee);
+                    setRoundingUnit(next.roundingUnit);
+                    if (next.bankInfo !== bankInfo) {
+                      setBankInfoManual(true);
+                    }
+                    setBankInfo(next.bankInfo);
+                  }}
+                />
+                {(role === "member" ? "flash" : sessionType) !== "regular" &&
+                  formatClubBankInfo(club) && (
+                    <div className="flex items-center justify-between gap-2 px-1 text-[10px] text-slate-500">
+                      <span>
+                        {bankInfo.trim()
+                          ? "총무 계좌로 정산해야 하는 경우 바꿔 채울 수 있습니다."
+                          : "내 프로필 입금 계좌가 미등록 상태입니다. 직접 입력 시 다음 번개에도 저장됩니다."}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBankInfoManual(true);
+                          setBankInfo(formatClubBankInfo(club));
+                        }}
+                        className="shrink-0 font-bold text-teal-700 hover:underline"
+                      >
+                        총무 계좌 불러오기
+                      </button>
+                    </div>
+                  )}
+              </div>
             )}
 
             {feeType === "fixed" && (
@@ -439,12 +488,11 @@ export default function ClubSessionsPage() {
                   <label className="block text-[11px] font-semibold text-slate-600">
                     회원 참가비(원)
                   </label>
-                  <input aria-label="회원 참가비(원)"
-                    type="number"
-                    step={10}
+                  <NumericInput
+                    aria-label="회원 참가비(원)"
                     min={0}
                     value={memberFee}
-                    onChange={(e) => setMemberFee(Number(e.target.value))}
+                    onValueChange={setMemberFee}
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
                   />
                 </div>
@@ -452,12 +500,11 @@ export default function ClubSessionsPage() {
                   <label className="block text-[11px] font-semibold text-slate-600">
                     게스트비(원)
                   </label>
-                  <input aria-label="게스트비(원)"
-                    type="number"
-                    step={10}
+                  <NumericInput
+                    aria-label="게스트비(원)"
                     min={0}
                     value={guestFee}
-                    onChange={(e) => setGuestFee(Number(e.target.value))}
+                    onValueChange={setGuestFee}
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
                   />
                 </div>
@@ -493,12 +540,10 @@ export default function ClubSessionsPage() {
                 <label className="block text-[11px] font-semibold text-slate-600">
                   모집 게스트 수 (선택 · 빈칸 시 여석 기준)
                 </label>
-                <input aria-label="모집 게스트 수 (선택 · 빈칸 시 여석 기준)"
-                  type="number"
-                  min={1}
-                  max={20}
+                <NumericStringInput
+                  aria-label="모집 게스트 수 (선택 · 빈칸 시 여석 기준)"
                   value={guestSlots}
-                  onChange={(e) => setGuestSlots(e.target.value)}
+                  onValueChange={setGuestSlots}
                   placeholder="예: 2"
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-teal-600"
                 />
@@ -687,6 +732,11 @@ export default function ClubSessionsPage() {
                       {session.maxNtrp != null ? formatNtrp(session.maxNtrp) : "무관"}
                     </span>
                   </p>
+                  {session.status === "canceled" && (
+                    <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700">
+                      취소 사유: {session.cancelReason?.trim() || "운영진 취소"}
+                    </p>
+                  )}
                   {showGuestStatus && (
                     <p className="flex items-center gap-1.5 text-[11px] font-medium text-amber-900">
                       <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500" />
@@ -712,7 +762,7 @@ export default function ClubSessionsPage() {
                       </p>
                     )}
                     <span className="font-medium text-slate-600">
-                      {formatSessionFeeSummary(session)}
+                      {formatSessionFeeSummary(session, " · ", sessionSettlement)}
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -720,7 +770,13 @@ export default function ClubSessionsPage() {
                       <KakaoShareButton
                         title={`[${club.name}] ${session.title}`}
                         description={`${formatSessionDate(session.startsAt)} ${formatTimeRange(session.startsAt, session.endsAt)} · ${session.location}`}
-                        text={formatSessionNotice(club, session, sessionParticipants)}
+                        text={formatSessionNotice(
+                          club,
+                          session,
+                          sessionParticipants,
+                          undefined,
+                          sessionSettlement
+                        )}
                         url={`/c/${slug}/sessions/${session.id}`}
                         imageUrl={`/c/${slug}/opengraph-image`}
                         label="카톡 공유"

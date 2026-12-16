@@ -17,6 +17,7 @@ import {
   formatGenderLabel,
   formatNtrp,
   formatSessionDate,
+  resolveEffectiveCareerMonths,
 } from "@/lib/utils";
 
 export default function MemberProfilePage() {
@@ -105,7 +106,13 @@ export default function MemberProfilePage() {
             </div>
             <p className="mt-1 text-xs text-teal-100">
               {formatGenderLabel(member.gender)} · NTRP {formatNtrp(member.ntrp)} · 구력{" "}
-              {formatCareer(member.careerMonths)} · {member.hand === "L" ? "왼손" : "오른손"}
+              {formatCareer(
+                resolveEffectiveCareerMonths(
+                  member.careerMonths,
+                  member.careerStartYm
+                )
+              )}{" "}
+              · {member.hand === "L" ? "왼손" : "오른손"}
             </p>
           </div>
           <div className="rounded-2xl bg-white/10 px-3 py-2 text-right backdrop-blur-xs">

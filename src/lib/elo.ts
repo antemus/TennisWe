@@ -9,6 +9,7 @@ import type {
   MatchPlayer,
   MemberStats,
   SessionParticipant,
+  TennisSession,
 } from "@/types/domain";
 
 export function ntrpToInitialElo(ntrp: number): number {
@@ -273,14 +274,32 @@ export function isMemberSessionParticipant(
   );
 }
 
+export const MEMBER_BRACKET_EDIT_GRACE_MS = 24 * 60 * 60 * 1000;
+
+export function isSessionMemberBracketEditExpired(
+  session: Pick<TennisSession, "endsAt"> | null | undefined,
+  nowMs = Date.now()
+): boolean {
+  if (!session?.endsAt) return false;
+  const endsMs = Date.parse(session.endsAt);
+  if (!Number.isFinite(endsMs)) return false;
+  return nowMs > endsMs + MEMBER_BRACKET_EDIT_GRACE_MS;
+}
+
 export function canManageSessionBracket(options: {
   role: DemoRole;
   participants: SessionParticipant[];
   sessionId: number;
   myMemberId: number | null | undefined;
+  session?: Pick<TennisSession, "endsAt" | "status"> | null;
+  nowMs?: number;
 }): boolean {
   if (options.role === "admin") return true;
   if (options.role === "member") {
+    if (options.session?.status === "canceled") return false;
+    if (isSessionMemberBracketEditExpired(options.session, options.nowMs)) {
+      return false;
+    }
     return isMemberSessionParticipant(
       options.participants,
       options.sessionId,

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { formatMemberDisplayName } from "@/lib/privacy";
 import {
   KOREA_REGIONS,
@@ -13,6 +14,7 @@ import {
   formatGenderLabel,
   formatNtrp,
   getErrorMessage,
+  resolveEffectiveCareerMonths,
 } from "@/lib/utils";
 import type { ClubMember, ClubSnapshot, DemoRole, Gender } from "@/types/domain";
 
@@ -570,8 +572,13 @@ export function ClubMembersTab({
                     </div>
                     <p className="mt-0.5 text-[11px] text-slate-500">
                       {formatGenderLabel(member.gender)} · 구력{" "}
-                      {formatCareer(member.careerMonths)} ·{" "}
-                      {member.hand === "L" ? "왼손" : "오른손"}
+                      {formatCareer(
+                        resolveEffectiveCareerMonths(
+                          member.careerMonths,
+                          member.careerStartYm
+                        )
+                      )}{" "}
+                      · {member.hand === "L" ? "왼손" : "오른손"}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -658,14 +665,14 @@ export function ClubMembersTab({
                           <label className="block text-[10px] font-semibold text-slate-600">
                             NTRP
                           </label>
-                          <input
+                          <NumericInput
                             aria-label="NTRP"
-                            type="number"
-                            step="0.5"
+                            allowDecimal
+                            emptyWhenZero={false}
                             min={1.0}
                             max={7.0}
                             value={editMemberNtrp}
-                            onChange={(e) => setEditMemberNtrp(Number(e.target.value))}
+                            onValueChange={setEditMemberNtrp}
                             className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
                           />
                         </div>

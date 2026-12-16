@@ -930,7 +930,14 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                 <div className="mt-2.5 space-y-2.5">
                   {filteredGuestSessions.map((item) => {
                     const isOpen = activeGuestSessionId === item.id;
-                    const appliedName = guestAppliedIds[item.id];
+                    const existingGuestReq = myActivity.guestRequests.find(
+                      (req) =>
+                        req.sessionId === item.id &&
+                        (req.status === "pending" || req.status === "approved")
+                    );
+                    const appliedName =
+                      guestAppliedIds[item.id] ?? existingGuestReq?.name;
+                    const appliedStatus = existingGuestReq?.status ?? "pending";
                     return (
                       <div
                         key={item.id}
@@ -991,8 +998,17 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
 
                         <div className="mt-2.5 flex items-center gap-2">
                           {appliedName ? (
-                            <span className="flex-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-center text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200">
-                              {appliedName}님 신청 완료 (운영진 확인 대기)
+                            <span
+                              className={cn(
+                                "flex-1 rounded-xl px-3 py-1.5 text-center text-[11px] font-bold ring-1",
+                                appliedStatus === "approved"
+                                  ? "bg-teal-50 text-teal-800 ring-teal-200"
+                                  : "bg-emerald-50 text-emerald-800 ring-emerald-200"
+                              )}
+                            >
+                              {appliedStatus === "approved"
+                                ? `${appliedName}님 게스트 승인 완료`
+                                : `${appliedName}님 신청 완료 (운영진 확인 대기)`}
                             </span>
                           ) : (
                             <button
@@ -1030,6 +1046,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                                   [item.id]: applicantName,
                                 }));
                                 setActiveGuestSessionId(null);
+                                void loadMyActivity();
                               }}
                               onCancel={() => setActiveGuestSessionId(null)}
                             />
