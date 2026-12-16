@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   generateBracketMatches,
+  isPlayerAvailableInRound,
   summarizeBracketFairness,
   type BracketPlayerInput,
 } from "@/lib/bracket/generator";
@@ -134,5 +135,99 @@ describe("bracket/generator", () => {
         startMatchId: 1,
       })
     ).toThrow("최소 2명");
+  });
+
+  it("respects late arrival and early leave round bounds in KDK, fixed doubles, and singles", () => {
+    expect(isPlayerAvailableInRound({ availableFromRound: 2 }, 1)).toBe(false);
+    expect(isPlayerAvailableInRound({ availableFromRound: 2 }, 2)).toBe(true);
+    expect(isPlayerAvailableInRound({ availableUntilRound: 2 }, 3)).toBe(false);
+
+    const mixedAvailability = EIGHT_MIXED_PLAYERS.map((p) => {
+      if (p.participantId === 1) return { ...p, availableFromRound: 3 }; // late arrival (3R~)
+      if (p.participantId === 2) return { ...p, availableUntilRound: 2 }; // early leave (~2R)
+      if (p.participantId === 3) {
+        return { ...p, availableFromRound: 2, availableUntilRound: 3 }; // 2R..3R
+      }
+      return p;
+    });
+
+    const kdkMatches = generateBracketMatches(mixedAvailability, {
+      sessionId: 10,
+      format: "kdk",
+      rounds: 4,
+      courtCount: 2,
+      startMatchId: 1,
+      seed: 101,
+    });
+    expect(kdkMatches.length).toBeGreaterThan(0);
+
+    for (const m of kdkMatches) {
+      const ids = m.players.map((pl) => pl.participantId);
+      if (m.roundNo < 3) expect(ids).not.toContain(1);
+      if (m.roundNo > 2) expect(ids).not.toContain(2);
+      if (m.roundNo < 2 || m.roundNo > 3) expect(ids).not.toContain(3);
+    }
+
+    const singles = generateBracketMatches(mixedAvailability.slice(0, 4), {
+      sessionId: 11,
+      format: "singles",
+      rounds: 4,
+      courtCount: 2,
+      startMatchId: 1,
+      seed: 102,
+    });
+    for (const m of singles) {
+      const ids = m.players.map((pl) => pl.participantId);
+      if (m.roundNo < 3) expect(ids).not.toContain(1);
+      if (m.roundNo > 2) expect(ids).not.toContain(2);
+    }
+
+    const fixed = generateBracketMatches(mixedAvailability, {
+      sessionId: 12,
+      format: "fixed_doubles",
+      rounds: 4,
+      courtCount: 2,
+      startMatchId: 1,
+      seed: 103,
+    });
+    expect(fixed.length).toBeGreaterThan(0);
+    for (const m of fixed) {
+      const ids = m.players.map((pl) => pl.participantId);
+      if (m.roundNo < 3) expect(ids).not.toContain(1);
+      if (m.roundNo > 2) expect(ids).not.toContain(2);
+    }
+
+    // Nobody available in round 1 when everyone arrives late at round 2 -> skips R1, schedules R2..R3
+    const fourAllLate = EIGHT_MIXED_PLAYERS.slice(0, 4).map((p) => ({
+      ...p,
+      availableFromRound: 2,
+    }));
+    const skippedR1 = generateBracketMatches(fourAllLate, {
+      sessionId: 13,
+      format: "kdk",
+      rounds: 3,
+      courtCount: 1,
+      startMatchId: 1,
+      seed: 104,
+    });
+    expect(skippedR1.some((m) => m.roundNo === 1)).toBe(false);
+    expect(skippedR1.some((m) => m.roundNo === 2)).toBe(true);
+
+    // Zero viable rounds throws clear error
+    expect(() =>
+      generateBracketMatches(
+        EIGHT_MIXED_PLAYERS.slice(0, 4).map((p) => ({
+          ...p,
+          availableFromRound: 5,
+        })),
+        {
+          sessionId: 14,
+          format: "kdk",
+          rounds: 3,
+          courtCount: 1,
+          startMatchId: 1,
+        }
+      )
+    ).toThrow("참여 가능 라운드");
   });
 });

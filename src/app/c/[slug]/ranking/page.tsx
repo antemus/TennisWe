@@ -6,6 +6,7 @@ import { ChevronRight, Lock, Medal } from "lucide-react";
 import { useState } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
 import { computeMemberRankings } from "@/lib/demo-data";
+import { computeClubAttendanceSummaryMap } from "@/lib/elo";
 import {
   canViewRealName,
   formatMemberDisplayName,
@@ -48,6 +49,7 @@ export default function RankingPage() {
     sortBy
   );
   const topThree = rankings.slice(0, 3);
+  const attendanceMap = computeClubAttendanceSummaryMap(snapshot);
 
   return (
     <div className="space-y-4">
@@ -195,10 +197,30 @@ export default function RankingPage() {
                           : "비공개"}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-500">
-                      {canViewMemberDetails
-                        ? `${member.wins}승 ${member.draws}무 ${member.losses}패 · 출석 ${member.attendanceCount}회`
-                        : "세부 전적 정회원 공개"}
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500">
+                      {canViewMemberDetails ? (
+                        <>
+                          <span>
+                            {member.wins}승 {member.draws}무 {member.losses}패 · 출석{" "}
+                            {attendanceMap.get(member.id)?.participationCount ??
+                              member.attendanceCount}
+                            회
+                          </span>
+                          {(attendanceMap.get(member.id)?.postLateCount ?? 0) > 0 && (
+                            <span className="whitespace-nowrap rounded bg-rose-100 px-1.5 py-0.2 text-[10px] font-bold text-rose-700">
+                              사후 지참 {attendanceMap.get(member.id)!.postLateCount}
+                            </span>
+                          )}
+                          {(attendanceMap.get(member.id)?.postEarlyLeaveCount ?? 0) > 0 && (
+                            <span className="whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold text-amber-800">
+                              사후 조퇴{" "}
+                              {attendanceMap.get(member.id)!.postEarlyLeaveCount}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        "세부 전적 정회원 공개"
+                      )}
                     </p>
                   </div>
                 </div>

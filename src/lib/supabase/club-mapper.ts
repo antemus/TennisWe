@@ -2,6 +2,7 @@ import { sortClubNotices } from "@/lib/community";
 import { resolveAutoSessionStatus } from "@/lib/session-engine";
 import { resolveEffectiveCareerMonths } from "@/lib/utils";
 import type {
+  AttendanceNoticeKind,
   Club,
   ClubLedgerEntry,
   ClubMember,
@@ -109,6 +110,10 @@ export interface DbSessionParticipantRow {
   ntrp: number | string;
   status: ParticipantStatus;
   waitlist_order: number | null;
+  late_status?: AttendanceNoticeKind | null;
+  early_leave_status?: AttendanceNoticeKind | null;
+  available_from_round?: number | null;
+  available_until_round?: number | null;
 }
 
 export interface DbGuestRequestRow {
@@ -303,6 +308,12 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
     status: row.status,
     waitlistOrder: row.waitlist_order,
     isGuest: row.guest_request_id != null && row.member_id == null,
+    lateStatus: row.late_status ?? "none",
+    earlyLeaveStatus: row.early_leave_status ?? "none",
+    availableFromRound:
+      row.available_from_round != null ? Number(row.available_from_round) : null,
+    availableUntilRound:
+      row.available_until_round != null ? Number(row.available_until_round) : null,
   }));
 
   const participantMap = new Map(participants.map((p) => [p.id, p]));

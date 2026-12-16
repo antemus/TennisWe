@@ -1,11 +1,13 @@
 "use client";
 
 import { AlertTriangle, Pencil, Settings, Trash2, UserCheck } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { computeClubAttendanceSummaryMap } from "@/lib/elo";
 import { formatMemberDisplayName } from "@/lib/privacy";
 import {
   KOREA_REGIONS,
@@ -77,6 +79,7 @@ export function ClubMembersTab({
   const activeMembers = members.filter((m) => m.status === "active");
   const pendingMembers = members.filter((m) => m.status === "pending");
   const inactiveMembers = members.filter((m) => m.status === "inactive");
+  const attendanceMap = computeClubAttendanceSummaryMap(snapshot);
 
   useEffect(() => {
     setClubNameInput(club.name);
@@ -552,21 +555,40 @@ export function ClubMembersTab({
         <ul className="mt-3 divide-y divide-slate-100">
           {activeMembers.map((member) => {
             const isEditing = editingMemberId === member.id;
+            const attendance = attendanceMap.get(member.id);
             return (
               <li key={member.id} className="py-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-bold text-slate-900">
+                      <Link
+                        href={`/c/${slug}/members/${member.id}`}
+                        className="text-sm font-bold text-slate-900 hover:text-teal-700 hover:underline"
+                      >
                         {formatMemberDisplayName(
                           member.nickname,
                           member.depositorName,
                           showRealNames
                         )}
-                      </span>
+                      </Link>
                       {member.role !== "member" && (
                         <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
                           {formatClubRoleLabel(member.role)}
+                        </span>
+                      )}
+                      {attendance && (
+                        <span className="whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                          참여 {attendance.participationCount}회
+                        </span>
+                      )}
+                      {attendance && attendance.postLateCount > 0 && (
+                        <span className="whitespace-nowrap rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                          사후 지참 {attendance.postLateCount}회
+                        </span>
+                      )}
+                      {attendance && attendance.postEarlyLeaveCount > 0 && (
+                        <span className="whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                          사후 조퇴 {attendance.postEarlyLeaveCount}회
                         </span>
                       )}
                     </div>

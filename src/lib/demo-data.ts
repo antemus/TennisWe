@@ -306,11 +306,11 @@ const demoParticipants: SessionParticipant[] = [
 
   // Session 3 (Completed): 8 confirmed (7 members + 1 approved guest)
   { id: 301, sessionId: 3, memberId: 1, displayName: "랠리킹", gender: "M", ntrp: 4.0, status: "confirmed", isGuest: false },
-  { id: 302, sessionId: 3, memberId: 2, displayName: "서브장인", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
+  { id: 302, sessionId: 3, memberId: 2, displayName: "서브장인", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false, lateStatus: "post", availableFromRound: 2 },
   { id: 303, sessionId: 3, memberId: 3, displayName: "포핸드퀸", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
   { id: 304, sessionId: 3, memberId: 4, displayName: "스매시썬", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
   { id: 305, sessionId: 3, memberId: 5, displayName: "발리마스터", gender: "M", ntrp: 3.5, status: "confirmed", isGuest: false },
-  { id: 306, sessionId: 3, memberId: 6, displayName: "슬라이스강", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: false },
+  { id: 306, sessionId: 3, memberId: 6, displayName: "슬라이스강", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: false, earlyLeaveStatus: "pre", availableUntilRound: 2 },
   { id: 307, sessionId: 3, memberId: 7, displayName: "네트요정", gender: "F", ntrp: 3.0, status: "confirmed", isGuest: false },
   { id: 308, sessionId: 3, guestRequestId: 901, displayName: "이준호(게스트)", gender: "M", ntrp: 3.0, status: "confirmed", isGuest: true },
 ];

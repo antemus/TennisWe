@@ -16,6 +16,11 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
+  BracketAttendancePanel,
+  formatParticipantAttendanceTags,
+  type AttendancePanelPlayerRow,
+} from "@/components/bracket/attendance-panel";
+import {
   MatchEditorPanel,
   type BracketEditablePlayerOption,
 } from "@/components/bracket/match-editor-panel";
@@ -23,6 +28,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import {
+  isPlayerAvailableInRound,
   summarizeBracketFairness,
   type BracketPlayerInput,
 } from "@/lib/bracket/generator";
@@ -88,6 +94,7 @@ export default function BracketPage() {
     addManualMatch,
     updateBracketMatch,
     deleteBracketMatch,
+    updateParticipantAttendance,
   } = useDemo();
   const role = getEffectiveRole(slug);
   const mode = getClubMode(slug);
@@ -186,6 +193,8 @@ export default function BracketPage() {
       gender: p.gender,
       ntrp: p.ntrp,
       eloRating: member ? member.eloRating : ntrpToInitialElo(p.ntrp),
+      availableFromRound: p.availableFromRound ?? null,
+      availableUntilRound: p.availableUntilRound ?? null,
     };
   });
 
@@ -253,6 +262,18 @@ export default function BracketPage() {
     }
   }
   const editablePlayerOptions = Array.from(editablePlayerOptionsMap.values());
+
+  const attendanceRows: AttendancePanelPlayerRow[] = confirmedParticipants.map((p) => {
+    const liveMember = p.memberId != null ? memberMap.get(p.memberId) : undefined;
+    const baseName = liveMember?.nickname ?? p.displayName;
+    const realName = resolveParticipantRealName(p, memberMap, guestRequestMap);
+    return {
+      participant: p,
+      label: canViewThisSession
+        ? formatMemberDisplayName(baseName, realName, showRealNames)
+        : maskDisplayName(baseName),
+    };
+  });
 
   const defaultCreateRound =
     roundsList.length > 0 ? roundsList[roundsList.length - 1] : 1;
@@ -661,6 +682,22 @@ export default function BracketPage() {
         </div>
       )}
 
+      {/* Participant Attendance (Late Arrival / Early Leave) */}
+      {selectedSession && confirmedParticipants.length > 0 && (
+        <BracketAttendancePanel
+          players={attendanceRows}
+          rounds={rounds}
+          canManageBracket={canManageBracket}
+          hasMatches={matches.length > 0}
+          hasScoredMatches={hasScoredMatches}
+          generating={generating}
+          onUpdateAttendance={(participantId, input) =>
+            updateParticipantAttendance(slug, participantId, input)
+          }
+          onRegenerateWithAttendance={() => void handleGenerate(false)}
+        />
+      )}
+
       {/* Round Matches */}
       {roundsList.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
@@ -707,17 +744,33 @@ export default function BracketPage() {
                   const firstImpactB = match.eloApplied?.find((imp) =>
                     teamB.some((p) => p.memberId === imp.memberId)
                   );
+                  const hasAttendanceConflict =
+                    !isDone &&
+                    match.players.some((player) => {
+                      const basePart = participantMap.get(player.participantId);
+                      return (
+                        basePart != null &&
+                        !isPlayerAvailableInRound(basePart, match.roundNo)
+                      );
+                    });
 
                   return (
                     <div
                       key={match.id}
                       className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs"
                     >
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="rounded-md bg-slate-100 px-2 py-0.5 font-bold text-slate-700">
-                          {match.courtNo}번 코트 · {formatMatchFormatLabel(match.format)}
-                        </span>
-                        <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="whitespace-nowrap rounded-md bg-slate-100 px-2 py-0.5 font-bold text-slate-700">
+                            {match.courtNo}번 코트 · {formatMatchFormatLabel(match.format)}
+                          </span>
+                          {hasAttendanceConflict && (
+                            <span className="whitespace-nowrap rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                              출결 확인
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
                           <span
                             className={cn(
                               "font-bold",
@@ -1005,7 +1058,11 @@ export default function BracketPage() {
       {standings.length > 0 && (
         <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
           <h3 className="text-sm font-bold text-slate-900">오늘의 모임 순위</h3>
-          <p className="border-b border-slate-100 pb-2 text-[11px] text-slate-500">완료된 경기 기준 승점 · 득실차 집계</p>
+          <p className="border-b border-slate-100 pb-2 text-[11px] text-slate-500">
+            {hasScoredMatches
+              ? "완료된 경기 기준 경기수 · 승점 · 득실차 집계"
+              : "점수 입력 전 · 배정 경기수 현황 (점수 입력 시 순위 자동 반영)"}
+          </p>
           <ul className="mt-2.5 divide-y divide-slate-100">
             {standings.map((row, idx) => {
               const basePart = participantMap.get(row.participantId);
@@ -1015,35 +1072,60 @@ export default function BracketPage() {
               const realName = basePart
                 ? resolveParticipantRealName(basePart, memberMap, guestRequestMap)
                 : liveMember?.depositorName ?? null;
+              const attendanceTags = basePart
+                ? formatParticipantAttendanceTags(basePart)
+                : [];
+              const gamesLabel =
+                row.scheduledGames > 0 && row.gamesPlayed < row.scheduledGames
+                  ? `${row.gamesPlayed}/${row.scheduledGames}경기`
+                  : `${row.gamesPlayed}경기`;
               return (
-              <li
-                key={row.participantId}
-                className="flex items-center justify-between py-2 text-xs"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="w-4 text-center font-bold text-teal-700">{idx + 1}</span>
-                  <span className="font-bold text-slate-900">
-                    {canViewThisSession
-                      ? formatMemberDisplayName(
-                          baseName,
-                          realName,
-                          showRealNames
-                        )
-                      : maskDisplayName(baseName)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-3 text-[11px]">
-                  <span className="text-slate-600">
-                    {row.wins}승 {row.draws}무 {row.losses}패
-                  </span>
-                  <span className="font-semibold text-slate-500">
-                    득실 {row.diff >= 0 ? `+${row.diff}` : row.diff}
-                  </span>
-                  <span className="rounded bg-teal-50 px-1.5 py-0.5 font-bold text-teal-800">
-                    {row.points}점
-                  </span>
-                </div>
-              </li>
+                <li
+                  key={row.participantId}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                >
+                  <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
+                    <span className="w-4 shrink-0 text-center font-bold text-teal-700">
+                      {hasScoredMatches ? idx + 1 : "-"}
+                    </span>
+                    <span className="font-bold text-slate-900">
+                      {canViewThisSession
+                        ? formatMemberDisplayName(
+                            baseName,
+                            realName,
+                            showRealNames
+                          )
+                        : maskDisplayName(baseName)}
+                    </span>
+                    {attendanceTags.map((tag) => (
+                      <span
+                        key={tag.key}
+                        className={cn(
+                          "shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-bold",
+                          tag.isPost
+                            ? "bg-rose-100 text-rose-800"
+                            : "bg-sky-100 text-sky-800"
+                        )}
+                      >
+                        {tag.text}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2 text-[11px]">
+                    <span className="whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
+                      {gamesLabel}
+                    </span>
+                    <span className="whitespace-nowrap text-slate-600">
+                      {row.wins}승 {row.draws}무 {row.losses}패
+                    </span>
+                    <span className="whitespace-nowrap font-semibold text-slate-500">
+                      득실 {row.diff >= 0 ? `+${row.diff}` : row.diff}
+                    </span>
+                    <span className="whitespace-nowrap rounded bg-teal-50 px-1.5 py-0.5 font-bold text-teal-800">
+                      {row.points}점
+                    </span>
+                  </div>
+                </li>
               );
             })}
           </ul>

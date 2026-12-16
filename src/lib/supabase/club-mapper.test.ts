@@ -95,6 +95,10 @@ describe("club-mapper", () => {
           ntrp: "3.0",
           status: "confirmed",
           waitlist_order: null,
+          late_status: "post",
+          early_leave_status: "pre",
+          available_from_round: 2,
+          available_until_round: 3,
         },
       ],
       guestRequests: [],
@@ -185,6 +189,11 @@ describe("club-mapper", () => {
     expect(snapshot.members[0].wins).toBe(1);
     expect(snapshot.members[0].attendanceCount).toBe(1);
     expect(snapshot.members[1].losses).toBe(1);
+    expect(snapshot.participants[0].lateStatus).toBe("none");
+    expect(snapshot.participants[1].lateStatus).toBe("post");
+    expect(snapshot.participants[1].earlyLeaveStatus).toBe("pre");
+    expect(snapshot.participants[1].availableFromRound).toBe(2);
+    expect(snapshot.participants[1].availableUntilRound).toBe(3);
     expect(snapshot.matches[0].players[0].displayName).toBe("박방장");
     expect(snapshot.membershipDues[0].memberName).toBe("김회원");
     expect(snapshot.settlementItems[0].weight).toBe(1);

@@ -7,6 +7,17 @@ export interface BracketPlayerInput {
   gender: Gender;
   ntrp: number;
   eloRating: number;
+  availableFromRound?: number | null;
+  availableUntilRound?: number | null;
+}
+
+export function isPlayerAvailableInRound(
+  player: Pick<BracketPlayerInput, "availableFromRound" | "availableUntilRound">,
+  roundNo: number
+): boolean {
+  const from = player.availableFromRound ?? 1;
+  const until = player.availableUntilRound ?? Number.POSITIVE_INFINITY;
+  return roundNo >= from && roundNo <= until;
 }
 
 export interface GenerateBracketOptions {
@@ -225,25 +236,79 @@ function generateFixedDoublesMatches(
   options: GenerateBracketOptions,
   rng: () => number
 ): Match[] {
-  const sorted = [...players].sort((a, b) => b.eloRating - a.eloRating || b.ntrp - a.ntrp);
-  const teamCount = Math.floor(sorted.length / 2);
+  const hasCustomAvailability = players.some(
+    (p) => p.availableFromRound != null || p.availableUntilRound != null
+  );
   const teams: [BracketPlayerInput, BracketPlayerInput][] = [];
 
-  for (let i = 0; i < teamCount; i++) {
-    teams.push([sorted[i], sorted[sorted.length - 1 - i]]);
+  if (!hasCustomAvailability) {
+    const sorted = [...players].sort(
+      (a, b) => b.eloRating - a.eloRating || b.ntrp - a.ntrp
+    );
+    const teamCount = Math.floor(sorted.length / 2);
+    for (let i = 0; i < teamCount; i++) {
+      teams.push([sorted[i], sorted[sorted.length - 1 - i]]);
+    }
+  } else {
+    const groups = new Map<string, BracketPlayerInput[]>();
+    for (const p of players) {
+      const key = `${p.availableFromRound ?? 1}:${p.availableUntilRound ?? 99}`;
+      const list = groups.get(key) ?? [];
+      list.push(p);
+      groups.set(key, list);
+    }
+
+    const leftovers: BracketPlayerInput[] = [];
+    for (const group of groups.values()) {
+      const sorted = [...group].sort(
+        (a, b) => b.eloRating - a.eloRating || b.ntrp - a.ntrp
+      );
+      let left = 0;
+      let right = sorted.length - 1;
+      while (left < right) {
+        teams.push([sorted[left], sorted[right]]);
+        left++;
+        right--;
+      }
+      if (left === right) {
+        leftovers.push(sorted[left]);
+      }
+    }
+
+    const sortedLeftovers = leftovers.sort(
+      (a, b) => b.eloRating - a.eloRating || b.ntrp - a.ntrp
+    );
+    for (let i = 0; i + 1 < sortedLeftovers.length; i += 2) {
+      teams.push([sortedLeftovers[i], sortedLeftovers[i + 1]]);
+    }
   }
 
-  const activeCourts = Math.max(1, Math.min(options.courtCount, Math.floor(teams.length / 2)));
   const teamGames = new Map<number, number>();
   const matchupCounts = new Map<string, number>();
   const matches: Match[] = [];
   let matchId = options.startMatchId;
 
   for (let roundNo = 1; roundNo <= options.rounds; roundNo++) {
-    const teamIndices = shuffleWithRng(
-      teams.map((_, idx) => idx),
-      rng
-    ).sort((a, b) => (teamGames.get(a) ?? 0) - (teamGames.get(b) ?? 0));
+    const availableTeamIndices = teams
+      .map((pair, idx) => ({ pair, idx }))
+      .filter(
+        ({ pair }) =>
+          isPlayerAvailableInRound(pair[0], roundNo) &&
+          isPlayerAvailableInRound(pair[1], roundNo)
+      )
+      .map(({ idx }) => idx);
+
+    const activeCourts = Math.min(
+      options.courtCount,
+      Math.floor(availableTeamIndices.length / 2)
+    );
+    if (activeCourts < 1) {
+      continue;
+    }
+
+    const teamIndices = shuffleWithRng(availableTeamIndices, rng).sort(
+      (a, b) => (teamGames.get(a) ?? 0) - (teamGames.get(b) ?? 0)
+    );
     const selected = teamIndices.slice(0, activeCourts * 2);
 
     let bestPairs: [number, number][] = [];
@@ -295,14 +360,27 @@ function generateSinglesMatches(
   options: GenerateBracketOptions,
   rng: () => number
 ): Match[] {
-  const activeCourts = Math.max(1, Math.min(options.courtCount, Math.floor(players.length / 2)));
   const gamesPlayed = new Map<number, number>();
   const opponentCounts = new Map<string, number>();
   const matches: Match[] = [];
   let matchId = options.startMatchId;
 
   for (let roundNo = 1; roundNo <= options.rounds; roundNo++) {
-    const selected = selectRoundPlayers(players, activeCourts * 2, gamesPlayed, rng);
+    const roundPlayers = players.filter((p) => isPlayerAvailableInRound(p, roundNo));
+    const activeCourts = Math.min(
+      options.courtCount,
+      Math.floor(roundPlayers.length / 2)
+    );
+    if (activeCourts < 1) {
+      continue;
+    }
+
+    const selected = selectRoundPlayers(
+      roundPlayers,
+      activeCourts * 2,
+      gamesPlayed,
+      rng
+    );
 
     let bestPairs: [BracketPlayerInput, BracketPlayerInput][] = [];
     let bestCost = Number.POSITIVE_INFINITY;
@@ -382,23 +460,27 @@ export function generateBracketMatches(
   const normalizedOptions: GenerateBracketOptions = { ...options, rounds };
 
   if (options.format === "fixed_doubles") {
-    return generateFixedDoublesMatches(players, normalizedOptions, rng);
+    const fixedMatches = generateFixedDoublesMatches(players, normalizedOptions, rng);
+    if (fixedMatches.length === 0) {
+      throw new Error(
+        "지참·조퇴 설정으로 인해 경기를 편성할 수 있는 라운드가 없습니다. 참여 가능 라운드를 확인해 주세요."
+      );
+    }
+    return fixedMatches;
   }
   if (options.format === "singles") {
-    return generateSinglesMatches(players, normalizedOptions, rng);
+    const singlesMatches = generateSinglesMatches(players, normalizedOptions, rng);
+    if (singlesMatches.length === 0) {
+      throw new Error(
+        "지참·조퇴 설정으로 인해 경기를 편성할 수 있는 라운드가 없습니다. 참여 가능 라운드를 확인해 주세요."
+      );
+    }
+    return singlesMatches;
   }
 
-  const activeCourts = Math.max(
-    1,
-    Math.min(options.courtCount, Math.floor(players.length / 4))
-  );
   const gamesPlayed = new Map<number, number>();
   const partnerCounts = new Map<string, number>();
   const opponentCounts = new Map<string, number>();
-
-  const maleCount = players.filter((p) => p.gender === "M").length;
-  const femaleCount = players.filter((p) => p.gender === "F").length;
-  const preferMixed = options.format === "hanul" && maleCount >= 2 && femaleCount >= 2;
 
   const sortedByRating = [...players].sort((a, b) => b.eloRating - a.eloRating);
   const tierMap = new Map<number, "A" | "B">();
@@ -410,10 +492,24 @@ export function generateBracketMatches(
   let matchId = options.startMatchId;
 
   for (let roundNo = 1; roundNo <= rounds; roundNo++) {
+    const roundPlayers = players.filter((p) => isPlayerAvailableInRound(p, roundNo));
+    const activeCourts = Math.min(
+      options.courtCount,
+      Math.floor(roundPlayers.length / 4)
+    );
+    if (activeCourts < 1) {
+      continue;
+    }
+
+    const roundMaleCount = roundPlayers.filter((p) => p.gender === "M").length;
+    const roundFemaleCount = roundPlayers.filter((p) => p.gender === "F").length;
+    const roundPreferMixed =
+      options.format === "hanul" && roundMaleCount >= 2 && roundFemaleCount >= 2;
+
     const selected =
-      options.format === "hanul" && preferMixed
-        ? selectMixedRoundPlayers(players, activeCourts, gamesPlayed, rng)
-        : selectRoundPlayers(players, activeCourts * 4, gamesPlayed, rng);
+      options.format === "hanul" && roundPreferMixed
+        ? selectMixedRoundPlayers(roundPlayers, activeCourts, gamesPlayed, rng)
+        : selectRoundPlayers(roundPlayers, activeCourts * 4, gamesPlayed, rng);
 
     let bestSplits: QuartetSplit[] = [];
     let bestRoundCost = Number.POSITIVE_INFINITY;
@@ -421,7 +517,7 @@ export function generateBracketMatches(
     const attempts = activeCourts === 1 ? 15 : 70;
     for (let attempt = 0; attempt < attempts; attempt++) {
       let candidate: BracketPlayerInput[];
-      if (options.format === "hanul" && preferMixed) {
+      if (options.format === "hanul" && roundPreferMixed) {
         // Keep 2M+2F per court whenever enough mixed players exist
         const males = shuffleWithRng(
           selected.filter((p) => p.gender === "M"),
@@ -461,7 +557,7 @@ export function generateBracketMatches(
           partnerCounts,
           opponentCounts,
           options.format,
-          preferMixed,
+          roundPreferMixed,
           tierMap
         );
         splits.push(split);
@@ -498,6 +594,12 @@ export function generateBracketMatches(
         players: buildDoublesMatchPlayers(teamA, teamB),
       });
     });
+  }
+
+  if (matches.length === 0) {
+    throw new Error(
+      "지참·조퇴 설정으로 인해 경기를 편성할 수 있는 라운드가 없습니다. 참여 가능 라운드를 확인해 주세요."
+    );
   }
 
   return matches;

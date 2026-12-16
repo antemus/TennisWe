@@ -9,6 +9,7 @@ export type GuestRequestStatus = "pending" | "approved" | "rejected";
 export type MatchFormat = "kdk" | "hanul" | "balanced" | "fixed_doubles" | "singles";
 export type MatchStatus = "scheduled" | "in_progress" | "completed";
 export type SessionFeeType = "free" | "split_n" | "fixed";
+export type AttendanceNoticeKind = "none" | "pre" | "post";
 
 export interface ScoringRules {
   win: number;
@@ -158,6 +159,17 @@ export interface SessionParticipant {
   status: ParticipantStatus;
   waitlistOrder?: number | null;
   isGuest: boolean;
+  lateStatus?: AttendanceNoticeKind;
+  earlyLeaveStatus?: AttendanceNoticeKind;
+  availableFromRound?: number | null;
+  availableUntilRound?: number | null;
+}
+
+export interface UpdateParticipantAttendanceInput {
+  lateStatus: AttendanceNoticeKind;
+  earlyLeaveStatus: AttendanceNoticeKind;
+  availableFromRound: number | null;
+  availableUntilRound: number | null;
 }
 
 export interface GuestRequest {

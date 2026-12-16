@@ -48,6 +48,7 @@ import type {
   SessionType,
   Settlement,
   SettlementItem,
+  UpdateParticipantAttendanceInput,
 } from "@/types/domain";
 
 export {
@@ -1806,4 +1807,51 @@ export async function applyDepositMatchesDb(
       updated_at: new Date().toISOString(),
     })
     .eq("id", settlementId);
+}
+
+export async function updateParticipantAttendanceDb(
+  participantId: number,
+  input: UpdateParticipantAttendanceInput
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error } = await supabase.rpc("update_participant_attendance", {
+    p_participant_id: participantId,
+    p_late_status: input.lateStatus,
+    p_early_leave_status: input.earlyLeaveStatus,
+    p_available_from_round: input.availableFromRound,
+    p_available_until_round: input.availableUntilRound,
+  });
+
+  if (!error) return;
+
+  if (
+    isMissingSchemaError(error, "update_participant_attendance") ||
+    error.message.includes("Could not find the function")
+  ) {
+    const { error: fallbackErr } = await supabase
+      .from("session_participants")
+      .update({
+        late_status: input.lateStatus,
+        early_leave_status: input.earlyLeaveStatus,
+        available_from_round: input.availableFromRound,
+        available_until_round: input.availableUntilRound,
+      })
+      .eq("id", participantId);
+
+    if (!fallbackErr) return;
+
+    if (
+      isMissingSchemaError(fallbackErr, "late_status") ||
+      isMissingSchemaError(fallbackErr, "early_leave_status") ||
+      isMissingSchemaError(fallbackErr, "available_from_round") ||
+      isMissingSchemaError(fallbackErr, "available_until_round")
+    ) {
+      throw new Error(
+        "참가자 지참/조퇴 컬럼이 DB에 아직 반영되지 않았습니다. Supabase SQL Editor에서 202612160003_participant_attendance_flags.sql을 실행해 주세요."
+      );
+    }
+    throw new Error(fallbackErr.message);
+  }
+
+  throw new Error(error.message);
 }

@@ -1,5 +1,6 @@
 import { computeMemberRankings } from "@/lib/demo-data";
 import type {
+  AttendanceNoticeKind,
   ClubMember,
   ClubSnapshot,
   DemoRole,
@@ -9,7 +10,9 @@ import type {
   MatchPlayer,
   MemberStats,
   SessionParticipant,
+  SessionStatus,
   TennisSession,
+  UpdateParticipantAttendanceInput,
 } from "@/types/domain";
 
 export function ntrpToInitialElo(ntrp: number): number {
@@ -464,9 +467,67 @@ export function recordMatchScoreInSnapshot(
   };
 }
 
+export function normalizeAttendanceInput(
+  input: UpdateParticipantAttendanceInput
+): UpdateParticipantAttendanceInput {
+  const availableFromRound =
+    input.lateStatus === "none"
+      ? null
+      : Math.max(1, Math.min(10, Math.floor(input.availableFromRound ?? 2)));
+  const availableUntilRound =
+    input.earlyLeaveStatus === "none"
+      ? null
+      : input.availableUntilRound == null
+        ? null
+        : Math.max(1, Math.min(10, Math.floor(input.availableUntilRound)));
+
+  if (
+    availableFromRound != null &&
+    availableUntilRound != null &&
+    availableFromRound > availableUntilRound
+  ) {
+    throw new Error("지참 시작 라운드는 조퇴 종료 라운드보다 클 수 없습니다.");
+  }
+
+  return {
+    lateStatus: input.lateStatus,
+    earlyLeaveStatus: input.earlyLeaveStatus,
+    availableFromRound,
+    availableUntilRound,
+  };
+}
+
+export function updateParticipantAttendanceInSnapshot(
+  snapshot: ClubSnapshot,
+  participantId: number,
+  input: UpdateParticipantAttendanceInput
+): ClubSnapshot {
+  const exists = snapshot.participants.some((p) => p.id === participantId);
+  if (!exists) {
+    throw new Error("참가자 정보를 찾을 수 없습니다.");
+  }
+  const normalized = normalizeAttendanceInput(input);
+  return {
+    ...snapshot,
+    participants: snapshot.participants.map((p) =>
+      p.id === participantId
+        ? {
+            ...p,
+            lateStatus: normalized.lateStatus,
+            earlyLeaveStatus: normalized.earlyLeaveStatus,
+            availableFromRound: normalized.availableFromRound,
+            availableUntilRound: normalized.availableUntilRound,
+          }
+        : p
+    ),
+  };
+}
+
 export interface SessionStandingRow {
   participantId: number;
   displayName: string;
+  gamesPlayed: number;
+  scheduledGames: number;
   wins: number;
   draws: number;
   losses: number;
@@ -480,36 +541,57 @@ export function computeSessionStandings(
   snapshot: ClubSnapshot,
   sessionId: number
 ): SessionStandingRow[] {
-  const completedMatches = snapshot.matches.filter(
-    (m) =>
-      m.sessionId === sessionId &&
-      m.status === "completed" &&
-      m.teamAScore != null &&
-      m.teamBScore != null
+  const confirmedParticipants = snapshot.participants.filter(
+    (p) => p.sessionId === sessionId && p.status === "confirmed"
   );
+  const sessionMatches = snapshot.matches.filter((m) => m.sessionId === sessionId);
 
-  if (completedMatches.length === 0) return [];
+  if (confirmedParticipants.length === 0 && sessionMatches.length === 0) {
+    return [];
+  }
 
   const table = new Map<number, SessionStandingRow>();
+  const ensureRow = (participantId: number, displayName: string): SessionStandingRow => {
+    const existing = table.get(participantId);
+    if (existing) return existing;
+    const row: SessionStandingRow = {
+      participantId,
+      displayName,
+      gamesPlayed: 0,
+      scheduledGames: 0,
+      wins: 0,
+      draws: 0,
+      losses: 0,
+      gamesFor: 0,
+      gamesAgainst: 0,
+      diff: 0,
+      points: 0,
+    };
+    table.set(participantId, row);
+    return row;
+  };
+
+  for (const participant of confirmedParticipants) {
+    ensureRow(participant.id, participant.displayName);
+  }
+
   const { win, draw, loss } = snapshot.club.scoringRules;
 
-  for (const match of completedMatches) {
+  for (const match of sessionMatches) {
+    const isCompleted =
+      match.status === "completed" &&
+      match.teamAScore != null &&
+      match.teamBScore != null;
     const scoreA = match.teamAScore ?? 0;
     const scoreB = match.teamBScore ?? 0;
 
     for (const player of match.players) {
-      const existing = table.get(player.participantId) ?? {
-        participantId: player.participantId,
-        displayName: player.displayName,
-        wins: 0,
-        draws: 0,
-        losses: 0,
-        gamesFor: 0,
-        gamesAgainst: 0,
-        diff: 0,
-        points: 0,
-      };
+      const existing = ensureRow(player.participantId, player.displayName);
+      existing.scheduledGames += 1;
 
+      if (!isCompleted) continue;
+
+      existing.gamesPlayed += 1;
       const gf = player.team === "A" ? scoreA : scoreB;
       const ga = player.team === "A" ? scoreB : scoreA;
       const isWin = gf > ga;
@@ -528,8 +610,6 @@ export function computeSessionStandings(
         existing.losses += 1;
         existing.points += loss;
       }
-
-      table.set(player.participantId, existing);
     }
   }
 
@@ -538,6 +618,8 @@ export function computeSessionStandings(
       b.points - a.points ||
       b.diff - a.diff ||
       b.gamesFor - a.gamesFor ||
+      b.gamesPlayed - a.gamesPlayed ||
+      b.scheduledGames - a.scheduledGames ||
       a.displayName.localeCompare(b.displayName, "ko")
   );
 }
@@ -575,11 +657,127 @@ export interface MemberRelationStat {
   winRate: number;
 }
 
+export interface MemberSessionHistoryItem {
+  participantId: number;
+  sessionId: number;
+  sessionTitle: string;
+  startsAt: string;
+  location: string;
+  sessionStatus: SessionStatus;
+  gamesPlayed: number;
+  scheduledGames: number;
+  lateStatus: AttendanceNoticeKind;
+  earlyLeaveStatus: AttendanceNoticeKind;
+  availableFromRound: number | null;
+  availableUntilRound: number | null;
+}
+
+export interface MemberAttendanceSummary {
+  participationCount: number;
+  postLateCount: number;
+  postEarlyLeaveCount: number;
+  preLateCount: number;
+  preEarlyLeaveCount: number;
+  sessionHistory: MemberSessionHistoryItem[];
+}
+
 export interface MemberProfileStats {
   member: MemberStats;
+  attendance: MemberAttendanceSummary;
   recentMatches: MemberRecentMatch[];
   bestPartners: MemberRelationStat[];
   rivals: MemberRelationStat[];
+}
+
+export function computeMemberAttendanceSummary(
+  snapshot: ClubSnapshot,
+  memberId: number
+): MemberAttendanceSummary {
+  const sessionMap = new Map(snapshot.sessions.map((s) => [s.id, s]));
+  const matchesBySession = new Map<number, Match[]>();
+  for (const m of snapshot.matches) {
+    const list = matchesBySession.get(m.sessionId) ?? [];
+    list.push(m);
+    matchesBySession.set(m.sessionId, list);
+  }
+
+  const sessionHistory: MemberSessionHistoryItem[] = [];
+  let postLateCount = 0;
+  let postEarlyLeaveCount = 0;
+  let preLateCount = 0;
+  let preEarlyLeaveCount = 0;
+
+  for (const p of snapshot.participants) {
+    if (p.memberId !== memberId || p.status !== "confirmed") continue;
+    const session = sessionMap.get(p.sessionId);
+    if (!session || session.status === "canceled") continue;
+
+    const lateStatus: AttendanceNoticeKind = p.lateStatus ?? "none";
+    const earlyLeaveStatus: AttendanceNoticeKind = p.earlyLeaveStatus ?? "none";
+    if (lateStatus === "post") postLateCount += 1;
+    else if (lateStatus === "pre") preLateCount += 1;
+    if (earlyLeaveStatus === "post") postEarlyLeaveCount += 1;
+    else if (earlyLeaveStatus === "pre") preEarlyLeaveCount += 1;
+
+    const sessionMatches = matchesBySession.get(session.id) ?? [];
+    let scheduledGames = 0;
+    let gamesPlayed = 0;
+    for (const m of sessionMatches) {
+      const participated = m.players.some(
+        (pl) =>
+          pl.participantId === p.id ||
+          (pl.memberId != null && pl.memberId === memberId)
+      );
+      if (!participated) continue;
+      scheduledGames += 1;
+      if (
+        m.status === "completed" &&
+        m.teamAScore != null &&
+        m.teamBScore != null
+      ) {
+        gamesPlayed += 1;
+      }
+    }
+
+    sessionHistory.push({
+      participantId: p.id,
+      sessionId: session.id,
+      sessionTitle: session.title,
+      startsAt: session.startsAt,
+      location: session.location,
+      sessionStatus: session.status,
+      gamesPlayed,
+      scheduledGames,
+      lateStatus,
+      earlyLeaveStatus,
+      availableFromRound: p.availableFromRound ?? null,
+      availableUntilRound: p.availableUntilRound ?? null,
+    });
+  }
+
+  sessionHistory.sort(
+    (a, b) =>
+      b.startsAt.localeCompare(a.startsAt) || b.sessionId - a.sessionId
+  );
+
+  return {
+    participationCount: sessionHistory.length,
+    postLateCount,
+    postEarlyLeaveCount,
+    preLateCount,
+    preEarlyLeaveCount,
+    sessionHistory,
+  };
+}
+
+export function computeClubAttendanceSummaryMap(
+  snapshot: ClubSnapshot
+): Map<number, MemberAttendanceSummary> {
+  const result = new Map<number, MemberAttendanceSummary>();
+  for (const m of snapshot.members) {
+    result.set(m.id, computeMemberAttendanceSummary(snapshot, m.id));
+  }
+  return result;
 }
 
 export function computeMemberProfileStats(
@@ -737,6 +935,7 @@ export function computeMemberProfileStats(
 
   return {
     member,
+    attendance: computeMemberAttendanceSummary(snapshot, memberId),
     recentMatches,
     bestPartners,
     rivals,

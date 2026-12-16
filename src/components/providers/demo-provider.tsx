@@ -40,6 +40,7 @@ import {
   recordMatchScoreInSnapshot,
   replaceSessionMatchesInSnapshot,
   updateMatchInSnapshot,
+  updateParticipantAttendanceInSnapshot,
   type UpsertManualMatchInput,
 } from "@/lib/elo";
 import {
@@ -118,6 +119,7 @@ import {
   updateMatchDb,
   updateMemberProfileDb,
   updateMembershipDueDb,
+  updateParticipantAttendanceDb,
   updateSessionDb,
   updateSessionStatusDb,
   upsertSettlementDb,
@@ -134,6 +136,7 @@ import type {
   MatchFormat,
   SessionStatus,
   TennisSession,
+  UpdateParticipantAttendanceInput,
 } from "@/types/domain";
 
 const CUSTOM_CLUBS_KEY = "tenniswe_custom_clubs_v1";
@@ -309,6 +312,11 @@ interface DemoContextValue {
     input: UpsertManualMatchInput
   ) => Promise<Match>;
   deleteBracketMatch: (slug: string, matchId: number) => Promise<void>;
+  updateParticipantAttendance: (
+    slug: string,
+    participantId: number,
+    input: UpdateParticipantAttendanceInput
+  ) => Promise<void>;
   upsertSettlement: (
     slug: string,
     input: UpsertSettlementInput
@@ -1499,6 +1507,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           gender: p.gender,
           ntrp: p.ntrp,
           eloRating: member ? member.eloRating : ntrpToInitialElo(p.ntrp),
+          availableFromRound: p.availableFromRound ?? null,
+          availableUntilRound: p.availableUntilRound ?? null,
         };
       });
 
@@ -1655,6 +1665,49 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
       if (getClubMode(slug) === "live") {
         await deleteMatchDb(targetMatch.sessionId, matchId);
+        await refreshClub(slug);
+        return;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [
+      assertCanManageBracket,
+      requireSnapshot,
+      getClubMode,
+      refreshClub,
+      snapshots,
+      persistSnapshots,
+    ]
+  );
+
+  const updateParticipantAttendance = useCallback(
+    async (
+      slug: string,
+      participantId: number,
+      input: UpdateParticipantAttendanceInput
+    ) => {
+      const current = requireSnapshot(slug);
+      const participant = current.participants.find((p) => p.id === participantId);
+      if (!participant) {
+        throw new Error("참가자 정보를 찾을 수 없습니다.");
+      }
+      assertCanManageBracket(slug, current, participant.sessionId);
+
+      const updated = updateParticipantAttendanceInSnapshot(
+        current,
+        participantId,
+        input
+      );
+      const normalized = updated.participants.find((p) => p.id === participantId)!;
+
+      if (getClubMode(slug) === "live") {
+        await updateParticipantAttendanceDb(participantId, {
+          lateStatus: normalized.lateStatus ?? "none",
+          earlyLeaveStatus: normalized.earlyLeaveStatus ?? "none",
+          availableFromRound: normalized.availableFromRound ?? null,
+          availableUntilRound: normalized.availableUntilRound ?? null,
+        });
         await refreshClub(slug);
         return;
       }
@@ -2202,6 +2255,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       addManualMatch,
       updateBracketMatch,
       deleteBracketMatch,
+      updateParticipantAttendance,
       upsertSettlement,
       toggleSettlementItemPaid,
       requestSettlementPayment,
@@ -2262,6 +2316,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       addManualMatch,
       updateBracketMatch,
       deleteBracketMatch,
+      updateParticipantAttendance,
       upsertSettlement,
       toggleSettlementItemPaid,
       requestSettlementPayment,

@@ -2,7 +2,16 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, HeartHandshake, History, Lock, Swords, Trophy } from "lucide-react";
+import {
+  ArrowLeft,
+  CalendarDays,
+  HeartHandshake,
+  History,
+  Lock,
+  Swords,
+  Trophy,
+} from "lucide-react";
+import { formatParticipantAttendanceTags } from "@/components/bracket/attendance-panel";
 import { useDemo } from "@/components/providers/demo-provider";
 import { computeMemberProfileStats } from "@/lib/elo";
 import {
@@ -66,7 +75,7 @@ export default function MemberProfilePage() {
     );
   }
 
-  const { member, bestPartners, rivals, recentMatches } = profile;
+  const { member, attendance, bestPartners, rivals, recentMatches } = profile;
   const showRealNames = canViewRealName(role, snapshot.club);
   const memberMap = new Map(snapshot.members.map((m) => [m.id, m]));
   const formatRef = (ref: { memberId: number | null; displayName: string }) =>
@@ -137,10 +146,148 @@ export default function MemberProfilePage() {
             <p className="mt-0.5 text-xs font-bold">{member.points}점</p>
           </div>
           <div className="rounded-xl bg-white/10 p-2">
-            <p className="text-[10px] text-teal-100">출석</p>
-            <p className="mt-0.5 text-xs font-bold">{member.attendanceCount}회</p>
+            <p className="text-[10px] text-teal-100">참여</p>
+            <p className="mt-0.5 text-xs font-bold">{attendance.participationCount}회</p>
           </div>
         </div>
+      </section>
+
+      {/* Member Session Participation History & Post Late/Early Counts */}
+      <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+          <div className="flex items-center gap-1.5">
+            <CalendarDays className="h-4 w-4 shrink-0 text-teal-700" />
+            <h3 className="whitespace-nowrap text-sm font-bold text-slate-900">
+              모임 참여 이력
+            </h3>
+          </div>
+          <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-slate-500">
+            총 {attendance.participationCount}회 참여
+          </span>
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl bg-teal-50/70 p-2.5">
+            <p className="text-[10px] font-semibold text-teal-800">모임 참여</p>
+            <p className="mt-0.5 text-sm font-extrabold text-slate-900">
+              {attendance.participationCount}회
+            </p>
+          </div>
+          <div
+            className={cn(
+              "rounded-xl p-2.5",
+              attendance.postLateCount > 0 ? "bg-rose-50" : "bg-slate-50"
+            )}
+          >
+            <p
+              className={cn(
+                "text-[10px] font-semibold",
+                attendance.postLateCount > 0 ? "text-rose-700" : "text-slate-600"
+              )}
+            >
+              사후 지참
+            </p>
+            <p
+              className={cn(
+                "mt-0.5 text-sm font-extrabold",
+                attendance.postLateCount > 0 ? "text-rose-700" : "text-slate-900"
+              )}
+            >
+              {attendance.postLateCount}회
+            </p>
+          </div>
+          <div
+            className={cn(
+              "rounded-xl p-2.5",
+              attendance.postEarlyLeaveCount > 0 ? "bg-amber-50" : "bg-slate-50"
+            )}
+          >
+            <p
+              className={cn(
+                "text-[10px] font-semibold",
+                attendance.postEarlyLeaveCount > 0
+                  ? "text-amber-800"
+                  : "text-slate-600"
+              )}
+            >
+              사후 조퇴
+            </p>
+            <p
+              className={cn(
+                "mt-0.5 text-sm font-extrabold",
+                attendance.postEarlyLeaveCount > 0
+                  ? "text-amber-800"
+                  : "text-slate-900"
+              )}
+            >
+              {attendance.postEarlyLeaveCount}회
+            </p>
+          </div>
+        </div>
+
+        {(attendance.preLateCount > 0 || attendance.preEarlyLeaveCount > 0) && (
+          <p className="mt-2 rounded-lg bg-sky-50/70 px-2.5 py-1.5 text-[11px] text-sky-800">
+            사전 연락 지참 {attendance.preLateCount}회 · 사전 연락 조퇴{" "}
+            {attendance.preEarlyLeaveCount}회 (사후 집계 미포함)
+          </p>
+        )}
+
+        {attendance.sessionHistory.length === 0 ? (
+          <p className="mt-3 text-xs text-slate-500">아직 참여한 모임 이력이 없습니다.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-slate-100">
+            {attendance.sessionHistory.map((item) => {
+              const tags = formatParticipantAttendanceTags({
+                lateStatus: item.lateStatus,
+                earlyLeaveStatus: item.earlyLeaveStatus,
+                availableFromRound: item.availableFromRound,
+                availableUntilRound: item.availableUntilRound,
+              });
+              const gamesText =
+                item.scheduledGames > 0 && item.gamesPlayed < item.scheduledGames
+                  ? `${item.gamesPlayed}/${item.scheduledGames}경기`
+                  : `${item.gamesPlayed}경기`;
+              return (
+                <li key={item.participantId} className="py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        href={`/c/${slug}/sessions/${item.sessionId}`}
+                        className="font-bold text-slate-900 hover:text-teal-700 hover:underline"
+                      >
+                        {item.sessionTitle}
+                      </Link>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        {formatSessionDate(item.startsAt)} · {item.location} · {gamesText}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-1">
+                      {tags.length === 0 ? (
+                        <span className="whitespace-nowrap rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                          정상 출석
+                        </span>
+                      ) : (
+                        tags.map((tag) => (
+                          <span
+                            key={tag.key}
+                            className={cn(
+                              "whitespace-nowrap rounded-md px-2 py-0.5 text-[10px] font-bold",
+                              tag.isPost
+                                ? "bg-rose-100 text-rose-800"
+                                : "bg-sky-100 text-sky-800"
+                            )}
+                          >
+                            {tag.text}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
       {/* Best Partners TOP 3 */}

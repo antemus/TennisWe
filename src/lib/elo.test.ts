@@ -4,6 +4,7 @@ import {
   addManualMatchInSnapshot,
   calculateTeamEloDelta,
   canManageSessionBracket,
+  computeMemberAttendanceSummary,
   computeMemberProfileStats,
   computeSessionStandings,
   countSessionScoredMatches,
@@ -14,6 +15,7 @@ import {
   recordMatchScoreInSnapshot,
   replaceSessionMatchesInSnapshot,
   updateMatchInSnapshot,
+  updateParticipantAttendanceInSnapshot,
 } from "@/lib/elo";
 
 function loadFixture() {
@@ -264,5 +266,65 @@ describe("elo engine", () => {
         nowMs: at25h,
       })
     ).toBe(true);
+  });
+
+  it("shows standings with scheduled/played game counts before scores are entered", () => {
+    const initial = loadFixture();
+    // Session 1 has 8 confirmed participants and 2 scheduled (unscored) matches
+    const standings = computeSessionStandings(initial, 1);
+    expect(standings).toHaveLength(8);
+    expect(standings.every((row) => row.gamesPlayed === 0 && row.points === 0)).toBe(true);
+    const assignedCount = standings.filter((row) => row.scheduledGames > 0).length;
+    expect(assignedCount).toBe(8);
+
+    // After scoring match 5, participants in that match gain gamesPlayed = 1
+    const afterScore = recordMatchScoreInSnapshot(initial, 5, 6, 4).snapshot;
+    const updatedStandings = computeSessionStandings(afterScore, 1);
+    const p1 = updatedStandings.find((r) => r.participantId === 101)!;
+    expect(p1.gamesPlayed).toBe(1);
+    expect(p1.scheduledGames).toBe(1);
+    expect(p1.wins).toBe(1);
+  });
+
+  it("tracks pre vs post late/early attendance flags and aggregates member session history", () => {
+    const initial = loadFixture();
+    // Mark participant 102 (member 2 in Session 1) with post early leave and participant 202 (member 2 in Session 2) with pre late
+    const step1 = updateParticipantAttendanceInSnapshot(initial, 102, {
+      lateStatus: "none",
+      earlyLeaveStatus: "post",
+      availableFromRound: null,
+      availableUntilRound: 2,
+    });
+    const step2 = updateParticipantAttendanceInSnapshot(step1, 202, {
+      lateStatus: "pre",
+      earlyLeaveStatus: "none",
+      availableFromRound: 2,
+      availableUntilRound: null,
+    });
+    // Mark Session 2 canceled -> excluded from participation history
+    const withCanceledSession2 = {
+      ...step2,
+      sessions: step2.sessions.map((s) =>
+        s.id === 2 ? { ...s, status: "canceled" as const } : s
+      ),
+    };
+
+    const summary = computeMemberAttendanceSummary(withCanceledSession2, 2);
+    // Member 2 participates in Session 1 (post early leave) & Session 3 (post late in demo-data)
+    expect(summary.participationCount).toBe(2);
+    expect(summary.postLateCount).toBe(1);
+    expect(summary.postEarlyLeaveCount).toBe(1);
+    expect(summary.preLateCount).toBe(0);
+    expect(summary.preEarlyLeaveCount).toBe(0);
+
+    // Invalid interval (from > until) should throw
+    expect(() =>
+      updateParticipantAttendanceInSnapshot(initial, 102, {
+        lateStatus: "pre",
+        earlyLeaveStatus: "pre",
+        availableFromRound: 4,
+        availableUntilRound: 2,
+      })
+    ).toThrow("참 시작 라운드");
   });
 });
