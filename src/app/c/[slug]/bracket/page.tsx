@@ -389,13 +389,13 @@ export default function BracketPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <div>
+        <div className="min-w-0 flex-1">
           <h2 className="text-base font-bold text-slate-900">자동 대진표 & 스코어</h2>
           <p className="text-xs text-slate-500">코트 현장 매치 생성 · 탭 한 번 점수 & ELO 반영</p>
         </div>
         <Link
           href={`/c/${slug}/ranking`}
-          className="rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+          className="shrink-0 whitespace-nowrap rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
         >
           랭킹 보기 →
         </Link>

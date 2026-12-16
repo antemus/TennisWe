@@ -527,21 +527,21 @@ export default function SessionDetailPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href={`/c/${slug}/sessions`}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold text-slate-600 hover:text-slate-900"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           모임 목록
         </Link>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {session.guestRecruit && session.status === "open" && (
-            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
+            <span className="whitespace-nowrap rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
               게스트 모집중{session.guestSlots ? ` (${session.guestSlots}명)` : ""}
             </span>
           )}
-          <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
+          <span className="whitespace-nowrap rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
             {formatSessionTypeLabel(session.type)}
           </span>
         </div>

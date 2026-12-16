@@ -215,11 +215,11 @@ export function DuesManagementSection({
     <>
       {/* All-Period Cumulative Unpaid Dues Summary */}
       <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
-        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-          <h3 className="text-sm font-bold text-slate-900">전체 회비 미납 현황</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+          <h3 className="whitespace-nowrap text-sm font-bold text-slate-900">전체 회비 미납 현황</h3>
           <span
             className={cn(
-              "rounded-full px-2.5 py-0.5 text-[11px] font-bold",
+              "shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold",
               allUnpaidSummary.totalUnpaidCount === 0
                 ? "bg-emerald-100 text-emerald-800"
                 : "bg-amber-100 text-amber-800"
@@ -366,76 +366,78 @@ export function DuesManagementSection({
 
       {/* Interactive Monthly Membership Dues Board */}
       <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
-        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-bold text-slate-900">월별 정기 회비판</h3>
-            {availablePeriods.length > 0 && (
-              <select
-                aria-label="회비 기간 선택"
-                value={currentPeriodKey}
-                onChange={(e) => setSelectedPeriod(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-bold text-slate-800 outline-none"
-              >
-                {availablePeriods.map((period) => (
-                  <option key={period} value={period}>
-                    {period}
-                  </option>
-                ))}
-              </select>
-            )}
+        <div className="border-b border-slate-100 pb-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="shrink-0 whitespace-nowrap text-sm font-bold text-slate-900">
+              월별 정기 회비판
+            </h3>
+            <div className="flex shrink-0 items-center gap-2">
+              {availablePeriods.length > 0 && (
+                <select
+                  aria-label="회비 기간 선택"
+                  value={currentPeriodKey}
+                  onChange={(e) => setSelectedPeriod(e.target.value)}
+                  className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-bold text-slate-800 outline-none"
+                >
+                  {availablePeriods.map((period) => (
+                    <option key={period} value={period}>
+                      {period}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-teal-700">
+                {currentPeriodDues.filter((d) => d.isPaid).length}/
+                {currentPeriodDues.length}명
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-semibold text-teal-700">
-              {currentPeriodDues.filter((d) => d.isPaid).length}/
-              {currentPeriodDues.length}명
-            </span>
-            {role === "admin" && (
-              <>
+          {role === "admin" && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewPeriodForm((prev) => !prev);
+                  setShowBulkAmountForm(false);
+                  setShowAddDueMemberForm(false);
+                }}
+                className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+              >
+                <Plus className="h-3 w-3" />새 월
+              </button>
+              {currentPeriodDues.length > 0 && (
                 <button
                   type="button"
                   onClick={() => {
-                    setShowNewPeriodForm((prev) => !prev);
-                    setShowBulkAmountForm(false);
+                    setBulkAmountInput(currentPeriodDues[0]?.amount ?? 30000);
+                    setShowBulkAmountForm((prev) => !prev);
+                    setShowNewPeriodForm(false);
                     setShowAddDueMemberForm(false);
                   }}
-                  className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                  className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                 >
-                  <Plus className="h-3 w-3" />새 월
+                  금액 수정
                 </button>
-                {currentPeriodDues.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBulkAmountInput(currentPeriodDues[0]?.amount ?? 30000);
-                      setShowBulkAmountForm((prev) => !prev);
-                      setShowNewPeriodForm(false);
-                      setShowAddDueMemberForm(false);
-                    }}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                  >
-                    금액 수정
-                  </button>
-                )}
-                {missingActiveMembers.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddDueMemberId(missingActiveMembers[0]?.id ?? 0);
-                      setAddDueAmount(currentPeriodDues[0]?.amount ?? 30000);
-                      setShowAddDueMemberForm((prev) => !prev);
-                      setShowNewPeriodForm(false);
-                      setShowBulkAmountForm(false);
-                    }}
-                    className="inline-flex items-center gap-0.5 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
-                  >
-                    <Plus className="h-3 w-3" />
-                    회원 추가
-                  </button>
-                )}
-              </>
-            )}
-          </div>
+              )}
+              {missingActiveMembers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddDueMemberId(missingActiveMembers[0]?.id ?? 0);
+                    setAddDueAmount(currentPeriodDues[0]?.amount ?? 30000);
+                    setShowAddDueMemberForm((prev) => !prev);
+                    setShowNewPeriodForm(false);
+                    setShowBulkAmountForm(false);
+                  }}
+                  className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+                >
+                  <Plus className="h-3 w-3" />
+                  회원 추가
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {clubBankText && (

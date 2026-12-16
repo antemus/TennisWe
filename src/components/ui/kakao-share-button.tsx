@@ -186,7 +186,7 @@ export function KakaoShareButton({
       onClick={() => void handleShare()}
       disabled={sharing}
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-xl font-bold transition active:scale-[0.98] disabled:opacity-60",
+        "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl font-bold whitespace-nowrap transition active:scale-[0.98] disabled:opacity-60",
         size === "sm" ? "px-3 py-1.5 text-xs" : "px-4 py-2.5 text-sm",
         variant === "kakao" &&
           "bg-[#FEE500] text-[#191919] shadow-xs hover:bg-[#F5DC00]",

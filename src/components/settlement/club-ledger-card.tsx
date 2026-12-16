@@ -200,20 +200,22 @@ export function ClubLedgerCard({
 
   return (
     <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
         <div className="flex items-center gap-1.5">
-          <BookOpen className="h-4 w-4 text-teal-700" />
-          <h3 className="text-sm font-bold text-slate-900">회비 장부 · 클럽 잔액</h3>
+          <BookOpen className="h-4 w-4 shrink-0 text-teal-700" />
+          <h3 className="whitespace-nowrap text-sm font-bold text-slate-900">
+            회비 장부 · 클럽 잔액
+          </h3>
         </div>
         {role === "admin" && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
                 setShowBulkPaste((prev) => !prev);
                 setShowLedgerForm(false);
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
             >
               <ClipboardPaste className="h-3 w-3" />
               {showBulkPaste ? "닫기" : "붙여넣기"}
@@ -224,7 +226,7 @@ export function ClubLedgerCard({
                 setShowLedgerForm((prev) => !prev);
                 setShowBulkPaste(false);
               }}
-              className="inline-flex items-center gap-0.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+              className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
             >
               <Plus className="h-3 w-3" />
               {showLedgerForm ? "닫기" : "내역 추가"}

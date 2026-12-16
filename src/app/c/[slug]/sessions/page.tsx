@@ -827,21 +827,21 @@ export default function ClubSessionsPage() {
                 key={session.id}
                 className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
+                    <span className="whitespace-nowrap rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800">
                       {formatSessionTypeLabel(session.type)}
                     </span>
                     <span
                       className={cn(
-                        "rounded-md px-2 py-0.5 text-[11px] font-bold",
+                        "whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold",
                         statusBadge.cls
                       )}
                     >
                       {statusBadge.text}
                     </span>
                     {session.guestRecruit && session.status === "open" && (
-                      <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
+                      <span className="whitespace-nowrap rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
                         {session.guestSlots != null
                           ? `게스트 모집 ${confirmedGuests}/${session.guestSlots}명`
                           : confirmedGuests > 0
@@ -850,12 +850,12 @@ export default function ClubSessionsPage() {
                       </span>
                     )}
                     {role === "admin" && pendingGuestRequests > 0 && (
-                      <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200">
+                      <span className="whitespace-nowrap rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200">
                         게스트 대기 {pendingGuestRequests}건
                       </span>
                     )}
                     {role === "guest" && allowedSessionIds.has(session.id) && (
-                      <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-800 ring-1 ring-sky-200">
+                      <span className="whitespace-nowrap rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-800 ring-1 ring-sky-200">
                         게스트 참여중
                       </span>
                     )}
@@ -863,7 +863,7 @@ export default function ClubSessionsPage() {
                       <Link
                         href={`/c/${slug}/sessions/${session.id}#settlement`}
                         className={cn(
-                          "rounded-md px-2 py-0.5 text-[11px] font-bold transition hover:opacity-85",
+                          "whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold transition hover:opacity-85",
                           settlementStatusBadge.cls
                         )}
                       >
@@ -871,7 +871,7 @@ export default function ClubSessionsPage() {
                       </Link>
                     )}
                   </div>
-                  <span className="text-xs font-semibold text-slate-500">
+                  <span className="shrink-0 whitespace-nowrap pt-0.5 text-xs font-semibold text-slate-500">
                     {session.courtCount}면
                   </span>
                 </div>
@@ -959,7 +959,7 @@ export default function ClubSessionsPage() {
                     )}
                     <Link
                       href={`/c/${slug}/sessions/${session.id}`}
-                      className="rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-800"
+                      className="shrink-0 whitespace-nowrap rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-800"
                     >
                       상세
                     </Link>
