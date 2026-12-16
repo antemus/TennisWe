@@ -17,6 +17,10 @@ export interface CreateSessionInput {
   startsAt: string;
   endsAt: string;
   location: string;
+  locationAddress?: string;
+  locationLat?: number | null;
+  locationLng?: number | null;
+  locationMapUrl?: string;
   courtInfo: string;
   courtCount: number;
   capacity: number;
@@ -114,6 +118,10 @@ export function createSessionInSnapshot(
     startsAt: input.startsAt,
     endsAt: input.endsAt,
     location,
+    locationAddress: input.locationAddress?.trim() || "",
+    locationLat: input.locationLat ?? null,
+    locationLng: input.locationLng ?? null,
+    locationMapUrl: input.locationMapUrl?.trim() || "",
     courtInfo: input.courtInfo.trim(),
     courtCount: Math.max(1, Math.floor(input.courtCount || 1)),
     capacity: Math.floor(input.capacity),
@@ -219,6 +227,16 @@ export function updateSessionInSnapshot(
     startsAt: input.startsAt,
     endsAt: input.endsAt,
     location,
+    locationAddress: input.locationAddress?.trim() ?? existing.locationAddress ?? "",
+    locationLat:
+      input.locationLat !== undefined
+        ? input.locationLat
+        : (existing.locationLat ?? null),
+    locationLng:
+      input.locationLng !== undefined
+        ? input.locationLng
+        : (existing.locationLng ?? null),
+    locationMapUrl: input.locationMapUrl?.trim() ?? existing.locationMapUrl ?? "",
     courtInfo: input.courtInfo.trim(),
     courtCount: Math.max(1, Math.floor(input.courtCount || 1)),
     capacity: nextCapacity,

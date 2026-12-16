@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { CalendarDays, MapPin, Plus, Users, X } from "lucide-react";
+import { CalendarDays, MapPin, Plus, Sparkles, Users, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { CourtLocationPickerModal } from "@/components/map/court-location-picker-modal";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
@@ -11,9 +12,14 @@ import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { NumericInput, NumericStringInput } from "@/components/ui/numeric-input";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
+  extractRecentClubLocations,
+  type SelectedCourtLocation,
+} from "@/lib/map-utils";
+import {
   canViewSessionPrivateData,
   getGuestParticipationInfo,
 } from "@/lib/privacy";
+import { parseSessionTitle, type ParsedSessionTitle } from "@/lib/session-title-parser";
 import {
   getSessionSettlementStatusBadge,
   type SettlementSplitMode,
@@ -63,6 +69,18 @@ export default function ClubSessionsPage() {
   const [startTime, setStartTime] = useState("19:30");
   const [endTime, setEndTime] = useState("22:00");
   const [location, setLocation] = useState("");
+  const [locationAddress, setLocationAddress] = useState("");
+  const [locationLat, setLocationLat] = useState<number | null>(null);
+  const [locationLng, setLocationLng] = useState<number | null>(null);
+  const [locationMapUrl, setLocationMapUrl] = useState("");
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [manualFields, setManualFields] = useState({
+    date: false,
+    time: false,
+    location: false,
+    courtInfo: false,
+    courtCount: false,
+  });
   const [courtInfo, setCourtInfo] = useState("1·2번 코트");
   const [courtCount, setCourtCount] = useState(2);
   const [capacity, setCapacity] = useState(8);
@@ -105,6 +123,66 @@ export default function ClubSessionsPage() {
 
   const { club, sessions, participants, guestRequests, settlements, settlementItems } =
     snapshot;
+  const recentLocations = extractRecentClubLocations(sessions);
+  const parsedTitle = parseSessionTitle(title, { recentLocations });
+
+  function handleTitleChange(nextTitle: string) {
+    setTitle(nextTitle);
+    const parsed = parseSessionTitle(nextTitle, { recentLocations });
+    if (parsed.dateStr && !manualFields.date) {
+      setDateStr(parsed.dateStr);
+    }
+    if (parsed.startTime && parsed.endTime && !manualFields.time) {
+      setStartTime(parsed.startTime);
+      setEndTime(parsed.endTime);
+    }
+    if (parsed.location && !manualFields.location) {
+      setLocation(parsed.location);
+      setLocationAddress(parsed.locationAddress ?? "");
+      setLocationLat(parsed.locationLat ?? null);
+      setLocationLng(parsed.locationLng ?? null);
+      setLocationMapUrl(parsed.locationMapUrl ?? "");
+    }
+    if (parsed.courtInfo && !manualFields.courtInfo) {
+      setCourtInfo(parsed.courtInfo);
+    }
+    if (parsed.courtCount && !manualFields.courtCount) {
+      setCourtCount(parsed.courtCount);
+    }
+  }
+
+  function applyParsedTitleAll(parsed: ParsedSessionTitle) {
+    if (parsed.dateStr) setDateStr(parsed.dateStr);
+    if (parsed.startTime && parsed.endTime) {
+      setStartTime(parsed.startTime);
+      setEndTime(parsed.endTime);
+    }
+    if (parsed.location) {
+      setLocation(parsed.location);
+      setLocationAddress(parsed.locationAddress ?? "");
+      setLocationLat(parsed.locationLat ?? null);
+      setLocationLng(parsed.locationLng ?? null);
+      setLocationMapUrl(parsed.locationMapUrl ?? "");
+    }
+    if (parsed.courtInfo) setCourtInfo(parsed.courtInfo);
+    if (parsed.courtCount) setCourtCount(parsed.courtCount);
+    setManualFields({
+      date: false,
+      time: false,
+      location: false,
+      courtInfo: false,
+      courtCount: false,
+    });
+  }
+
+  function applySelectedLocation(picked: SelectedCourtLocation) {
+    setLocation(picked.location);
+    setLocationAddress(picked.locationAddress);
+    setLocationLat(picked.locationLat);
+    setLocationLng(picked.locationLng);
+    setLocationMapUrl(picked.locationMapUrl);
+    setManualFields((prev) => ({ ...prev, location: true }));
+  }
   const { allowedSessionIds } = getGuestParticipationInfo(snapshot, {
     mode,
     role,
@@ -155,6 +233,10 @@ export default function ClubSessionsPage() {
         startsAt,
         endsAt,
         location,
+        locationAddress,
+        locationLat,
+        locationLng,
+        locationMapUrl,
         courtInfo,
         courtCount,
         capacity,
@@ -288,10 +370,35 @@ export default function ClubSessionsPage() {
               type="text"
               required
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="예: 화요 야간 번개 · 잠원한강"
+              onChange={(e) => handleTitleChange(e.target.value)}
+              placeholder="예: 12/20 수 문수15 19-21 (입력 시 일시·장소 자동 채움)"
               className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
             />
+            {parsedTitle.hasAny && (
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-teal-200/80 bg-teal-50/70 px-2.5 py-1.5 text-[11px] text-teal-900">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Sparkles className="h-3 w-3 shrink-0 text-teal-700" />
+                  <span className="font-bold">제목 인식:</span>
+                  {parsedTitle.dateStr && <span>{parsedTitle.dateStr}</span>}
+                  {parsedTitle.startTime && parsedTitle.endTime && (
+                    <span>
+                      {parsedTitle.startTime}~{parsedTitle.endTime}
+                    </span>
+                  )}
+                  {parsedTitle.location && (
+                    <span className="font-semibold">{parsedTitle.location}</span>
+                  )}
+                  {parsedTitle.courtInfo && <span>({parsedTitle.courtInfo})</span>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => applyParsedTitleAll(parsedTitle)}
+                  className="shrink-0 font-bold text-teal-700 underline hover:text-teal-900"
+                >
+                  제목으로 다시 채우기
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-3 gap-2">
@@ -301,7 +408,10 @@ export default function ClubSessionsPage() {
                 type="date"
                 required
                 value={dateStr}
-                onChange={(e) => setDateStr(e.target.value)}
+                onChange={(e) => {
+                  setDateStr(e.target.value);
+                  setManualFields((prev) => ({ ...prev, date: true }));
+                }}
                 className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-2 text-xs outline-none focus:border-teal-600"
               />
             </div>
@@ -311,7 +421,10 @@ export default function ClubSessionsPage() {
                 type="time"
                 required
                 value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
+                onChange={(e) => {
+                  setStartTime(e.target.value);
+                  setManualFields((prev) => ({ ...prev, time: true }));
+                }}
                 className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-2 text-xs outline-none focus:border-teal-600"
               />
             </div>
@@ -321,34 +434,91 @@ export default function ClubSessionsPage() {
                 type="time"
                 required
                 value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
+                onChange={(e) => {
+                  setEndTime(e.target.value);
+                  setManualFields((prev) => ({ ...prev, time: true }));
+                }}
                 className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-2 text-xs outline-none focus:border-teal-600"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">코트 장소 *</label>
-              <input aria-label="코트 장소"
-                type="text"
-                required
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                placeholder="예: 반포종합운동장"
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
-              />
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <div className="flex items-center justify-between gap-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    코트 장소 *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowLocationPicker(true)}
+                    className="inline-flex items-center gap-0.5 text-[11px] font-bold text-teal-700 hover:underline"
+                  >
+                    <MapPin className="h-3 w-3" />
+                    지도에서 선택
+                  </button>
+                </div>
+                <input aria-label="코트 장소"
+                  type="text"
+                  required
+                  value={location}
+                  onChange={(e) => {
+                    setLocation(e.target.value);
+                    setLocationAddress("");
+                    setLocationLat(null);
+                    setLocationLng(null);
+                    setLocationMapUrl("");
+                    setManualFields((prev) => ({ ...prev, location: true }));
+                  }}
+                  placeholder="예: 문수테니스장"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">코트 번호</label>
+                <input aria-label="코트 번호"
+                  type="text"
+                  value={courtInfo}
+                  onChange={(e) => {
+                    setCourtInfo(e.target.value);
+                    setManualFields((prev) => ({ ...prev, courtInfo: true }));
+                  }}
+                  placeholder="예: 3·4번 코트"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">코트 번호</label>
-              <input aria-label="코트 번호"
-                type="text"
-                value={courtInfo}
-                onChange={(e) => setCourtInfo(e.target.value)}
-                placeholder="예: 3·4번 코트"
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
-              />
-            </div>
+
+            {locationAddress && (
+              <p className="flex items-center gap-1 rounded-lg bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
+                <MapPin className="h-3 w-3 shrink-0 text-teal-700" />
+                <span className="truncate">{locationAddress}</span>
+              </p>
+            )}
+
+            {recentLocations.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-semibold text-slate-500">
+                  최근 코트:
+                </span>
+                {recentLocations.slice(0, 4).map((rec) => (
+                  <button
+                    key={rec.location}
+                    type="button"
+                    onClick={() => applySelectedLocation(rec)}
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[10px] font-semibold transition",
+                      location === rec.location
+                        ? "border-teal-500 bg-teal-50 text-teal-800"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    )}
+                  >
+                    {rec.location}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-4 gap-2">
@@ -359,7 +529,10 @@ export default function ClubSessionsPage() {
                 min={1}
                 max={12}
                 value={courtCount}
-                onValueChange={setCourtCount}
+                onValueChange={(next) => {
+                  setCourtCount(next);
+                  setManualFields((prev) => ({ ...prev, courtCount: true }));
+                }}
                 className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
               />
             </div>
@@ -797,6 +970,22 @@ export default function ClubSessionsPage() {
           })
         )}
       </div>
+
+      <CourtLocationPickerModal
+        open={showLocationPicker}
+        initialQuery={location}
+        initialLocation={{
+          location,
+          locationAddress,
+          locationLat,
+          locationLng,
+          locationMapUrl,
+        }}
+        clubRegion={club.region}
+        recentLocations={recentLocations}
+        onSelect={applySelectedLocation}
+        onClose={() => setShowLocationPicker(false)}
+      />
     </div>
   );
 }

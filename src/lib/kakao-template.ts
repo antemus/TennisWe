@@ -1,4 +1,5 @@
 import { siteConfig } from "@/config/site";
+import { buildKakaoMapUrl } from "@/lib/map-utils";
 import type { AllUnpaidDuesSummary } from "@/lib/settlement";
 import {
   formatClubBankInfo,
@@ -58,11 +59,13 @@ export function formatSessionNotice(
     return cancelLines.join("\n");
   }
 
+  const locationDetail = `${session.location}${session.courtInfo ? ` (${session.courtInfo})` : ""}${session.locationAddress?.trim() ? ` · ${session.locationAddress.trim()}` : ""}`;
+
   const lines: string[] = [
     `🎾 [${club.name}] ${typeLabel} 공지`,
     `📌 ${session.title}`,
     `🗓 ${formatSessionDate(session.startsAt)} ${formatTimeRange(session.startsAt, session.endsAt)}`,
-    `📍 ${session.location}${session.courtInfo ? ` (${session.courtInfo})` : ""}`,
+    `📍 ${locationDetail}`,
     `🎯 실력: ${ntrpText}`,
     `💰 참가비: ${formatSessionFeeSummary(session, " / ", settlement)}`,
     "",
@@ -93,6 +96,11 @@ export function formatSessionNotice(
 
   lines.push("");
   lines.push(`👉 신청·대진표 확인: ${baseUrl}/c/${club.slug}/sessions/${session.id}`);
+  if (session.locationLat != null && session.locationLng != null) {
+    lines.push(
+      `🗺 지도 보기: ${buildKakaoMapUrl(session.location, session.locationLat, session.locationLng, session.locationMapUrl)}`
+    );
+  }
 
   return lines.join("\n");
 }

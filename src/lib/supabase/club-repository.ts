@@ -876,30 +876,54 @@ export async function createSessionDb(
 ): Promise<number> {
   const supabase = getClientOrThrow();
   const feeFields = resolveDbSessionFeeFields(input);
-  const { data, error } = await supabase
+  const basePayload = {
+    club_id: clubId,
+    type: input.type,
+    title: input.title.trim(),
+    starts_at: input.startsAt,
+    ends_at: input.endsAt,
+    location: input.location.trim(),
+    court_info: input.courtInfo.trim(),
+    court_count: input.courtCount,
+    capacity: input.capacity,
+    min_ntrp: input.minNtrp ?? null,
+    max_ntrp: input.maxNtrp ?? null,
+    ...feeFields,
+    guest_recruit: Boolean(input.guestRecruit),
+    guest_slots: input.guestSlots ?? null,
+    settlement_config: input.settlementConfig ?? {},
+    notice: input.notice ?? "",
+    status: "open",
+    created_by: userId ?? null,
+  };
+  const mapFields = {
+    location_address: input.locationAddress?.trim() || "",
+    location_lat: input.locationLat ?? null,
+    location_lng: input.locationLng ?? null,
+    location_map_url: input.locationMapUrl?.trim() || "",
+  };
+
+  let { data, error } = await supabase
     .from("sessions")
-    .insert({
-      club_id: clubId,
-      type: input.type,
-      title: input.title.trim(),
-      starts_at: input.startsAt,
-      ends_at: input.endsAt,
-      location: input.location.trim(),
-      court_info: input.courtInfo.trim(),
-      court_count: input.courtCount,
-      capacity: input.capacity,
-      min_ntrp: input.minNtrp ?? null,
-      max_ntrp: input.maxNtrp ?? null,
-      ...feeFields,
-      guest_recruit: Boolean(input.guestRecruit),
-      guest_slots: input.guestSlots ?? null,
-      settlement_config: input.settlementConfig ?? {},
-      notice: input.notice ?? "",
-      status: "open",
-      created_by: userId ?? null,
-    })
+    .insert({ ...basePayload, ...mapFields })
     .select("id")
     .single();
+
+  if (
+    error &&
+    (isMissingSchemaError(error, "location_address") ||
+      isMissingSchemaError(error, "location_lat") ||
+      isMissingSchemaError(error, "location_lng") ||
+      isMissingSchemaError(error, "location_map_url"))
+  ) {
+    const retry = await supabase
+      .from("sessions")
+      .insert(basePayload)
+      .select("id")
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error || !data) {
     const msg = error?.message ?? "모임 생성에 실패했습니다.";
@@ -928,27 +952,57 @@ export async function updateSessionDb(
 ): Promise<void> {
   const supabase = getClientOrThrow();
   const feeFields = resolveDbSessionFeeFields(input);
-  const { error } = await supabase
+  const basePayload = {
+    type: input.type,
+    title: input.title.trim(),
+    starts_at: input.startsAt,
+    ends_at: input.endsAt,
+    location: input.location.trim(),
+    court_info: input.courtInfo.trim(),
+    court_count: input.courtCount,
+    capacity: input.capacity,
+    min_ntrp: input.minNtrp ?? null,
+    max_ntrp: input.maxNtrp ?? null,
+    ...feeFields,
+    guest_recruit: Boolean(input.guestRecruit),
+    guest_slots: input.guestSlots ?? null,
+    settlement_config: input.settlementConfig ?? {},
+    notice: (input.notice ?? "").trim(),
+    updated_at: new Date().toISOString(),
+  };
+  const mapFields = {
+    ...(input.locationAddress !== undefined
+      ? { location_address: input.locationAddress.trim() }
+      : {}),
+    ...(input.locationLat !== undefined
+      ? { location_lat: input.locationLat }
+      : {}),
+    ...(input.locationLng !== undefined
+      ? { location_lng: input.locationLng }
+      : {}),
+    ...(input.locationMapUrl !== undefined
+      ? { location_map_url: input.locationMapUrl.trim() }
+      : {}),
+  };
+
+  let { error } = await supabase
     .from("sessions")
-    .update({
-      type: input.type,
-      title: input.title.trim(),
-      starts_at: input.startsAt,
-      ends_at: input.endsAt,
-      location: input.location.trim(),
-      court_info: input.courtInfo.trim(),
-      court_count: input.courtCount,
-      capacity: input.capacity,
-      min_ntrp: input.minNtrp ?? null,
-      max_ntrp: input.maxNtrp ?? null,
-      ...feeFields,
-      guest_recruit: Boolean(input.guestRecruit),
-      guest_slots: input.guestSlots ?? null,
-      settlement_config: input.settlementConfig ?? {},
-      notice: (input.notice ?? "").trim(),
-      updated_at: new Date().toISOString(),
-    })
+    .update({ ...basePayload, ...mapFields })
     .eq("id", sessionId);
+
+  if (
+    error &&
+    (isMissingSchemaError(error, "location_address") ||
+      isMissingSchemaError(error, "location_lat") ||
+      isMissingSchemaError(error, "location_lng") ||
+      isMissingSchemaError(error, "location_map_url"))
+  ) {
+    const retry = await supabase
+      .from("sessions")
+      .update(basePayload)
+      .eq("id", sessionId);
+    error = retry.error;
+  }
 
   if (error) {
     throw new Error(error.message);

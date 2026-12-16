@@ -22,6 +22,8 @@ import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
+import { CourtLocationPickerModal } from "@/components/map/court-location-picker-modal";
+import { SessionLocationCard } from "@/components/map/session-location-card";
 import { SessionCommentsSection } from "@/components/session/session-comments-section";
 import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
@@ -29,6 +31,8 @@ import { CareerStartInput } from "@/components/ui/career-start-input";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { NumericInput, NumericStringInput } from "@/components/ui/numeric-input";
 import { formatSessionNotice } from "@/lib/kakao-template";
+import { extractRecentClubLocations } from "@/lib/map-utils";
+import { parseSessionTitle } from "@/lib/session-title-parser";
 import {
   canViewRealName,
   canViewSessionPrivateData,
@@ -115,6 +119,11 @@ export default function SessionDetailPage() {
   const [editStartTime, setEditStartTime] = useState("19:30");
   const [editEndTime, setEditEndTime] = useState("22:00");
   const [editLocation, setEditLocation] = useState("");
+  const [editLocationAddress, setEditLocationAddress] = useState("");
+  const [editLocationLat, setEditLocationLat] = useState<number | null>(null);
+  const [editLocationLng, setEditLocationLng] = useState<number | null>(null);
+  const [editLocationMapUrl, setEditLocationMapUrl] = useState("");
+  const [showEditLocationPicker, setShowEditLocationPicker] = useState(false);
   const [editCourtInfo, setEditCourtInfo] = useState("");
   const [editCourtCount, setEditCourtCount] = useState(1);
   const [editCapacity, setEditCapacity] = useState(8);
@@ -275,6 +284,10 @@ export default function SessionDetailPage() {
     setEditStartTime(startParts.time);
     setEditEndTime(endParts.time);
     setEditLocation(session.location);
+    setEditLocationAddress(session.locationAddress ?? "");
+    setEditLocationLat(session.locationLat ?? null);
+    setEditLocationLng(session.locationLng ?? null);
+    setEditLocationMapUrl(session.locationMapUrl ?? "");
     setEditCourtInfo(session.courtInfo);
     setEditCourtCount(session.courtCount);
     setEditCapacity(session.capacity);
@@ -337,6 +350,10 @@ export default function SessionDetailPage() {
         startsAt: `${editDateStr}T${editStartTime}:00+09:00`,
         endsAt: `${editDateStr}T${editEndTime}:00+09:00`,
         location: editLocation,
+        locationAddress: editLocationAddress,
+        locationLat: editLocationLat,
+        locationLng: editLocationLng,
+        locationMapUrl: editLocationMapUrl,
         courtInfo: editCourtInfo,
         courtCount: editCourtCount,
         capacity: editCapacity,
@@ -566,12 +583,15 @@ export default function SessionDetailPage() {
               {formatTimeRange(session.startsAt, session.endsAt)}
             </span>
           </p>
-          <p className="flex items-center gap-1.5">
-            <MapPin className="h-4 w-4 text-teal-700" />
-            <span>
-              {session.location} · {session.courtInfo} ({session.courtCount}면)
-            </span>
-          </p>
+          <SessionLocationCard
+            location={session.location}
+            locationAddress={session.locationAddress}
+            locationLat={session.locationLat}
+            locationLng={session.locationLng}
+            locationMapUrl={session.locationMapUrl}
+            courtInfo={session.courtInfo}
+            courtCount={session.courtCount}
+          />
           <p className="flex items-center gap-1.5">
             <Clock className="h-4 w-4 text-teal-700" />
             <span>
@@ -721,9 +741,41 @@ export default function SessionDetailPage() {
               )}
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600">
-                모임 제목 *
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  모임 제목 *
+                </label>
+                {(() => {
+                  const parsed = parseSessionTitle(editTitle, {
+                    recentLocations: extractRecentClubLocations(snapshot.sessions),
+                  });
+                  if (!parsed.hasAny) return null;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (parsed.dateStr) setEditDateStr(parsed.dateStr);
+                        if (parsed.startTime && parsed.endTime) {
+                          setEditStartTime(parsed.startTime);
+                          setEditEndTime(parsed.endTime);
+                        }
+                        if (parsed.location) {
+                          setEditLocation(parsed.location);
+                          setEditLocationAddress(parsed.locationAddress ?? "");
+                          setEditLocationLat(parsed.locationLat ?? null);
+                          setEditLocationLng(parsed.locationLng ?? null);
+                          setEditLocationMapUrl(parsed.locationMapUrl ?? "");
+                        }
+                        if (parsed.courtInfo) setEditCourtInfo(parsed.courtInfo);
+                        if (parsed.courtCount) setEditCourtCount(parsed.courtCount);
+                      }}
+                      className="text-[10px] font-bold text-teal-700 hover:underline"
+                    >
+                      제목에서 일시·코트 자동 채우기
+                    </button>
+                  );
+                })()}
+              </div>
               <input aria-label="모임 제목"
                 type="text"
                 required
@@ -764,23 +816,40 @@ export default function SessionDetailPage() {
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <div>
-                <label className="block text-[10px] font-semibold text-slate-600">
-                  코트 장소 *
-                </label>
-                <input aria-label="코트 장소"
-                  type="text"
-                  required
-                  value={editLocation}
-                  onChange={(e) => setEditLocation(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-slate-600">
-                  코트 번호
-                </label>
+            <div className="space-y-1">
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <div className="flex items-center justify-between gap-1">
+                    <label className="block text-[10px] font-semibold text-slate-600">
+                      코트 장소 *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowEditLocationPicker(true)}
+                      className="inline-flex items-center gap-0.5 text-[10px] font-bold text-teal-700 hover:underline"
+                    >
+                      <MapPin className="h-3 w-3" />
+                      지도에서 선택
+                    </button>
+                  </div>
+                  <input aria-label="코트 장소"
+                    type="text"
+                    required
+                    value={editLocation}
+                    onChange={(e) => {
+                      setEditLocation(e.target.value);
+                      setEditLocationAddress("");
+                      setEditLocationLat(null);
+                      setEditLocationLng(null);
+                      setEditLocationMapUrl("");
+                    }}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600">
+                    코트 번호
+                  </label>
                 <input aria-label="코트 번호"
                   type="text"
                   value={editCourtInfo}
@@ -788,6 +857,13 @@ export default function SessionDetailPage() {
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none"
                 />
               </div>
+            </div>
+            {editLocationAddress && (
+              <p className="flex items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[10px] text-slate-600">
+                <MapPin className="h-3 w-3 shrink-0 text-teal-700" />
+                <span className="truncate">{editLocationAddress}</span>
+              </p>
+            )}
             </div>
             <div className="grid grid-cols-4 gap-1.5">
               <div>
@@ -1514,6 +1590,28 @@ export default function SessionDetailPage() {
         <Trophy className="h-4 w-4 text-teal-700" />
         대진표 보기
       </Link>
+
+      <CourtLocationPickerModal
+        open={showEditLocationPicker}
+        initialQuery={editLocation}
+        initialLocation={{
+          location: editLocation,
+          locationAddress: editLocationAddress,
+          locationLat: editLocationLat,
+          locationLng: editLocationLng,
+          locationMapUrl: editLocationMapUrl,
+        }}
+        clubRegion={club.region}
+        recentLocations={extractRecentClubLocations(snapshot.sessions)}
+        onSelect={(picked) => {
+          setEditLocation(picked.location);
+          setEditLocationAddress(picked.locationAddress);
+          setEditLocationLat(picked.locationLat);
+          setEditLocationLng(picked.locationLng);
+          setEditLocationMapUrl(picked.locationMapUrl);
+        }}
+        onClose={() => setShowEditLocationPicker(false)}
+      />
     </div>
   );
 }

@@ -76,6 +76,10 @@ export interface DbSessionRow {
   starts_at: string;
   ends_at: string;
   location: string;
+  location_address?: string | null;
+  location_lat?: number | null;
+  location_lng?: number | null;
+  location_map_url?: string | null;
   court_info: string | null;
   court_count: number;
   capacity: number;
@@ -315,6 +319,10 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
       startsAt: row.starts_at,
       endsAt: row.ends_at,
       location: row.location,
+      locationAddress: row.location_address ?? "",
+      locationLat: row.location_lat ?? null,
+      locationLng: row.location_lng ?? null,
+      locationMapUrl: row.location_map_url ?? "",
       courtInfo: row.court_info ?? "",
       courtCount: row.court_count,
       capacity: row.capacity,

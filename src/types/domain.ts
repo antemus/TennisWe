@@ -71,6 +71,10 @@ export interface TennisSession {
   startsAt: string;
   endsAt: string;
   location: string;
+  locationAddress?: string;
+  locationLat?: number | null;
+  locationLng?: number | null;
+  locationMapUrl?: string;
   courtInfo: string;
   courtCount: number;
   capacity: number;
@@ -125,6 +129,10 @@ export interface GuestRecruitSessionItem {
   startsAt: string;
   endsAt: string;
   location: string;
+  locationAddress?: string;
+  locationLat?: number | null;
+  locationLng?: number | null;
+  locationMapUrl?: string;
   courtInfo: string;
   courtCount: number;
   capacity: number;
@@ -343,6 +351,10 @@ export interface MyParticipationActivity {
   startsAt: string;
   endsAt: string;
   location: string;
+  locationAddress?: string;
+  locationLat?: number | null;
+  locationLng?: number | null;
+  locationMapUrl?: string;
   courtInfo: string;
   capacity: number;
   sessionStatus: SessionStatus;
@@ -391,6 +403,10 @@ export interface MyCreatedSessionActivity {
   startsAt: string;
   endsAt: string;
   location: string;
+  locationAddress?: string;
+  locationLat?: number | null;
+  locationLng?: number | null;
+  locationMapUrl?: string;
   courtInfo: string;
   capacity: number;
   sessionStatus: SessionStatus;
