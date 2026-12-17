@@ -66,6 +66,52 @@ describe("session-title-parser & map-utils", () => {
     expect(janRollover.courtCount).toBe(3);
   });
 
+  it("parses minute-level times in 630, 6.30, 6:30 formats without misparsing dates or years", () => {
+    const compactRange = parseSessionTitle("12/20 수 문수15 630-830", { now: refNow });
+    expect(compactRange.dateStr).toBe("2026-12-20");
+    expect(compactRange.startTime).toBe("06:30");
+    expect(compactRange.endTime).toBe("08:30");
+    expect(compactRange.location).toBe("문수테니스장");
+    expect(compactRange.courtInfo).toBe("15번 코트");
+
+    const dotRange = parseSessionTitle("문수15 6.30-8.30", { now: refNow });
+    expect(dotRange.dateStr).toBeUndefined();
+    expect(dotRange.startTime).toBe("06:30");
+    expect(dotRange.endTime).toBe("08:30");
+    expect(dotRange.location).toBe("문수테니스장");
+
+    const colonSingle = parseSessionTitle("12/20 수 문수15 6:30", { now: refNow });
+    expect(colonSingle.dateStr).toBe("2026-12-20");
+    expect(colonSingle.startTime).toBe("06:30");
+    expect(colonSingle.endTime).toBeUndefined();
+
+    const compactSingle = parseSessionTitle("12/20 수 문수15 630", { now: refNow });
+    expect(compactSingle.dateStr).toBe("2026-12-20");
+    expect(compactSingle.startTime).toBe("06:30");
+    expect(compactSingle.endTime).toBeUndefined();
+
+    const dotSingle = parseSessionTitle("12/20 수 문수15 6.30", { now: refNow });
+    expect(dotSingle.dateStr).toBe("2026-12-20");
+    expect(dotSingle.startTime).toBe("06:30");
+    expect(dotSingle.endTime).toBeUndefined();
+
+    const pmCompact = parseSessionTitle("오후 630-830 잠원 1,2번", { now: refNow });
+    expect(pmCompact.startTime).toBe("18:30");
+    expect(pmCompact.endTime).toBe("20:30");
+    expect(pmCompact.courtCount).toBe(2);
+
+    // Date with dot + later range keeps June 30 date intact (rolls over to next year relative to Dec 2026)
+    const june30 = parseSessionTitle("6.30 문수15 19-21", { now: refNow });
+    expect(june30.dateStr).toBe("2027-06-30");
+    expect(june30.startTime).toBe("19:00");
+    expect(june30.endTime).toBe("21:00");
+
+    // Calendar year "2026" is not misread as 20:26
+    const withYear = parseSessionTitle("2026 문수15", { now: refNow });
+    expect(withYear.startTime).toBeUndefined();
+    expect(withYear.location).toBe("문수테니스장");
+  });
+
   it("extracts deduplicated recent club locations and builds Kakao/Naver map links", () => {
     const snapshot = getDemoClubSnapshot("gangnam-rally");
     expect(snapshot).not.toBeNull();

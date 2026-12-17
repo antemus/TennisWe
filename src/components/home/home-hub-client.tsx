@@ -5,21 +5,22 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
-  CalendarCheck2,
   CalendarDays,
+  ChevronRight,
   Lock,
   MapPin,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
-  Trophy,
   UserPlus,
-  Users,
-  Wallet,
 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
+import {
+  FeatureGuideModal,
+  TENNISWE_FEATURES,
+} from "@/components/home/feature-guide-modal";
 import { MyActivityBoard } from "@/components/my/my-activity-board";
 import { FirstLoginProfileModal } from "@/components/profile/first-login-profile-modal";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -58,29 +59,6 @@ interface HomeHubClientProps {
 }
 
 type HomeTab = "my" | "guests" | "clubs";
-
-const FEATURES = [
-  {
-    icon: CalendarCheck2,
-    title: "번개·정기모임 & 자동 대기열",
-    desc: "선착순 마감, 취소 시 대기 1순위 자동 승격, 카톡 공지 원클릭 복사",
-  },
-  {
-    icon: Trophy,
-    title: "자동 대진표(KDK·한울) & 스코어",
-    desc: "코트 현장에서 탭 한 번으로 경기 점수 기록과 랭킹 즉시 반영",
-  },
-  {
-    icon: Users,
-    title: "회원·게스트 & 랭킹/ELO",
-    desc: "NTRP·구력 관리부터 비회원 게스트 신청·승인, 베스트 파트너 통계",
-  },
-  {
-    icon: Wallet,
-    title: "1/N 코트비 정산 & 회비판",
-    desc: "코트비·볼비 자동 분할, 미입금자 안내 카톡 복사와 입금 체크",
-  },
-];
 
 export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const router = useRouter();
@@ -140,6 +118,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [loadingMyActivity, setLoadingMyActivity] = useState(false);
   const [activeTab, setActiveTab] = useState<HomeTab>("clubs");
   const [tabManuallySet, setTabManuallySet] = useState(false);
+  const [selectedFeatureId, setSelectedFeatureId] = useState<string | null>(null);
 
   const loadMyActivity = useCallback(async () => {
     if (!supabaseConfigured || !user?.id) {
@@ -1253,56 +1232,79 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             <summary className="cursor-pointer px-4 py-3 text-xs font-bold text-slate-700 hover:text-teal-800">
               TennisWe 주요 기능 안내 보기
             </summary>
-            <div className="divide-y divide-slate-100 border-t border-slate-100 px-4 pb-3">
-              {FEATURES.map((item) => {
+            <div className="divide-y divide-slate-100 border-t border-slate-100 px-2 pb-2">
+              {TENNISWE_FEATURES.map((item) => {
                 const Icon = item.icon;
                 return (
-                  <div
-                    key={item.title}
-                    className="flex items-start gap-3 py-3 last:pb-0.5"
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSelectedFeatureId(item.id)}
+                    className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left transition hover:bg-teal-50/50"
                   >
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-teal-100">
                       <Icon className="h-4.5 w-4.5" />
                     </div>
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
                       <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                         {item.desc}
                       </p>
                     </div>
-                  </div>
+                    <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[11px] font-bold text-teal-700">
+                      상세
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </span>
+                  </button>
                 );
               })}
             </div>
           </details>
         ) : (
           <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
-            <h2 className="border-b border-slate-100 pb-2.5 text-sm font-bold text-slate-900">
-              클럽·오픈채팅방 맞춤 4대 기능
-            </h2>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h2 className="text-sm font-bold text-slate-900">
+                클럽·오픈채팅방 맞춤 5대 기능
+              </h2>
+              <span className="text-[11px] font-semibold text-teal-700">
+                항목 선택 시 상세 보기
+              </span>
+            </div>
             <div className="divide-y divide-slate-100">
-              {FEATURES.map((item) => {
+              {TENNISWE_FEATURES.map((item) => {
                 const Icon = item.icon;
                 return (
-                  <div
-                    key={item.title}
-                    className="flex items-start gap-3 py-3 first:pt-3 last:pb-0.5"
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSelectedFeatureId(item.id)}
+                    className="flex w-full items-center gap-3 rounded-xl px-1 py-3 text-left transition first:pt-3 hover:bg-teal-50/50"
                   >
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-teal-100">
                       <Icon className="h-4.5 w-4.5" />
                     </div>
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
                       <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                         {item.desc}
                       </p>
                     </div>
-                  </div>
+                    <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[11px] font-bold text-teal-700">
+                      상세
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </span>
+                  </button>
                 );
               })}
             </div>
           </section>
         )}
+
+        <FeatureGuideModal
+          featureId={selectedFeatureId}
+          onClose={() => setSelectedFeatureId(null)}
+          onSelectFeature={(id) => setSelectedFeatureId(id)}
+        />
 
         <footer className="border-t border-slate-200/80 pt-4 pb-2 text-center text-[11px] text-slate-500">
           <div className="flex flex-wrap items-center justify-center gap-3">

@@ -182,6 +182,36 @@ describe("session-engine", () => {
     expect(rejected.addedParticipant).toBeNull();
   });
 
+  it("allows club members to submit multiple proxy guest requests without userId conflict", () => {
+    const initial = loadFixture();
+    // Member #1 already participates in Session 2 and can submit two different friends as proxy guests
+    const firstFriend = submitGuestRequestInSnapshot(initial, {
+      sessionId: 2,
+      userId: "member-uid-1",
+      name: "지인A",
+      gender: "M",
+      ntrp: 3.5,
+      careerMonths: 36,
+      phoneLast4: "1111",
+      note: "동반 지인",
+      isProxyByMember: true,
+    });
+    expect(firstFriend.request.userId).toBeNull();
+
+    const secondFriend = submitGuestRequestInSnapshot(firstFriend.snapshot, {
+      sessionId: 2,
+      userId: "member-uid-1",
+      name: "지인B",
+      gender: "F",
+      ntrp: 3.0,
+      careerMonths: 24,
+      phoneLast4: "2222",
+      note: "동반 지인2",
+      isProxyByMember: true,
+    });
+    expect(secondFriend.request.userId).toBeNull();
+  });
+
   it("auto-closes full sessions, reopens on cancel, and completes expired sessions", () => {
     const initial = loadFixture();
     // Create an open session with capacity 2

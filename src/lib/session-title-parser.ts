@@ -81,16 +81,42 @@ function extractDate(
     }
   }
 
-  // 3) Short M/D or M.D (e.g. 12/20, 12.20)
-  const shortDateMatch = working.match(
-    /(?:^|[\s([·])(\d{1,2})[/.](\d{1,2})(?:\s*\(?[월화수목금토일](?:요일)?\)?)?(?=$|[\s)\].,·])/
-  );
-  if (shortDateMatch) {
-    const month = Number(shortDateMatch[1]);
-    const day = Number(shortDateMatch[2]);
+  // 3) Short M/D or M.D (e.g. 12/20, 12.20), avoiding dot-formatted times like 6.30 or 6.30-8.30
+  const shortDateRegex =
+    /(?:^|[\s([·])(\d{1,2})([/.])(\d{1,2})(?:\s*\(?[월화수목금토일](?:요일)?\)?)?(?=$|[\s)\].,·~-])/g;
+  for (const match of working.matchAll(shortDateRegex)) {
+    const full = match[0];
+    const monthStr = match[1];
+    const sep = match[2];
+    const dayStr = match[3];
+    const matchIndex = match.index ?? 0;
+
+    if (sep === ".") {
+      const before = working.slice(0, matchIndex);
+      const after = working.slice(matchIndex + full.length);
+      if (/(?:오전|아침|새벽|오후|저녁|야간|밤)\s*$/.test(before)) {
+        continue;
+      }
+      if (/^\s*[-~]\s*\d/.test(after)) {
+        continue;
+      }
+      const hasOtherTimeHint =
+        /(?:\d{1,2}:\d{2}|\d{1,2}\s*시|\d{1,2}\s*[-~]\s*\d{1,2}|\d{3,4})/.test(
+          after
+        );
+      if (matchIndex > 0 && !hasOtherTimeHint && dayStr.length === 2) {
+        continue;
+      }
+    }
+
+    const month = Number(monthStr);
+    const day = Number(dayStr);
     const year = resolveYearForMonthDay(month, day, now);
     if (isValidMonthDay(year, month, day)) {
-      working = working.replace(shortDateMatch[0], " ");
+      working =
+        working.slice(0, matchIndex) +
+        " " +
+        working.slice(matchIndex + full.length);
       return {
         dateStr: `${year}-${pad2(month)}-${pad2(day)}`,
         rest: working,
@@ -100,6 +126,80 @@ function extractDate(
 
   return { rest: working };
 }
+
+interface ParsedTimeToken {
+  hour: number;
+  minute: number;
+  isExplicit: boolean; // has ':', '.', '시', or 3-4 compact digits
+}
+
+function parseSingleTimeToken(
+  token: string,
+  hasPeriodContext: boolean
+): ParsedTimeToken | null {
+  const clean = token.trim();
+
+  // HH:MM or HH.MM
+  const colonOrDot = clean.match(/^(\d{1,2})[:.](\d{2})$/);
+  if (colonOrDot) {
+    const hour = Number(colonOrDot[1]);
+    const minute = Number(colonOrDot[2]);
+    if (minute >= 0 && minute <= 59 && hour >= 0 && hour <= 24) {
+      if (hour === 24 && minute > 0) return null;
+      return { hour, minute, isExplicit: true };
+    }
+    return null;
+  }
+
+  // HH시(MM분|반)?
+  const kor = clean.match(/^(\d{1,2})\s*시(?:\s*(반)|(?:\s*(\d{1,2})\s*분?))?$/);
+  if (kor) {
+    const hour = Number(kor[1]);
+    const minute = kor[2] ? 30 : kor[3] ? Number(kor[3]) : 0;
+    if (minute >= 0 && minute <= 59 && hour >= 0 && hour <= 24) {
+      if (hour === 24 && minute > 0) return null;
+      return { hour, minute, isExplicit: true };
+    }
+    return null;
+  }
+
+  // Compact 3-4 digit HMM / HHMM (e.g. 630 -> 6:30, 0630 -> 6:30, 1930 -> 19:30)
+  if (/^\d{3,4}$/.test(clean)) {
+    const numericVal = Number(clean);
+    if (!hasPeriodContext && clean.length === 4 && numericVal >= 2020 && numericVal <= 2039) {
+      return null;
+    }
+    const hour =
+      clean.length === 3 ? Number(clean.slice(0, 1)) : Number(clean.slice(0, 2));
+    const minute = Number(clean.slice(-2));
+    if (minute < 0 || minute > 59 || hour > 24 || (hour === 24 && minute > 0)) {
+      return null;
+    }
+    if (!hasPeriodContext && hour < 5) {
+      return null;
+    }
+    if (hasPeriodContext && hour === 0) {
+      return null;
+    }
+    return { hour, minute, isExplicit: true };
+  }
+
+  // Bare 1-2 digit hour
+  if (/^\d{1,2}$/.test(clean)) {
+    const hour = Number(clean);
+    if (hour >= 0 && hour <= 24) {
+      return { hour, minute: 0, isExplicit: false };
+    }
+  }
+
+  return null;
+}
+
+const TIME_TOKEN_PATTERN =
+  "(?:\\d{1,2}:\\d{2}|\\d{1,2}\\.\\d{2}|\\d{1,2}\\s*시(?:\\s*(?:반|\\d{1,2}\\s*분?))?|\\d{3,4}|\\d{1,2})";
+const EXPLICIT_TIME_TOKEN_PATTERN =
+  "(?:\\d{1,2}:\\d{2}|\\d{1,2}\\.\\d{2}|\\d{1,2}\\s*시(?:\\s*(?:반|\\d{1,2}\\s*분?))?|\\d{3,4})";
+const PERIOD_WORDS_PATTERN = "(오전|아침|새벽|오후|저녁|야간|밤)";
 
 function normalizeTimePair(
   rawStartH: number,
@@ -127,6 +227,7 @@ function normalizeTimePair(
     return null;
   }
   if (endH === 24) {
+    if (rawEndM > 0) return null;
     return {
       startTime: `${pad2(startH)}:${pad2(rawStartM)}`,
       endTime: "23:59",
@@ -141,49 +242,81 @@ function normalizeTimePair(
   };
 }
 
+function normalizeSingleStartTime(
+  rawH: number,
+  rawM: number,
+  isPmContext: boolean
+): string | null {
+  if (rawM < 0 || rawM > 59) return null;
+  let hour = rawH;
+  if (isPmContext && hour >= 1 && hour <= 11) {
+    hour += 12;
+  }
+  if (hour < 0 || hour > 23) return null;
+  return `${pad2(hour)}:${pad2(rawM)}`;
+}
+
 function extractTimeRange(text: string): {
   startTime?: string;
   endTime?: string;
   rest: string;
 } {
-  // Pattern A: HH:MM ~ HH:MM or HH시(MM분)? ~ HH시(MM분)?
-  const explicitMatch = text.match(
-    /(?:(오전|아침|오후|저녁|야간|밤)\s*)?(?:(\d{1,2}):(\d{2})|(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분?)?)\s*[-~]\s*(?:(\d{1,2}):(\d{2})|(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분?)?)/
+  // Pattern A: Time range (e.g. 19-21, 630-830, 6.30~8.30, 6:30-9, 오후 6시30분~8시반)
+  const rangeRegex = new RegExp(
+    `(?:^|[\\s(·])${PERIOD_WORDS_PATTERN}?\\s*(${TIME_TOKEN_PATTERN})\\s*[-~]\\s*(?:${PERIOD_WORDS_PATTERN}\\s*)?(${TIME_TOKEN_PATTERN})(?![가-힣a-zA-Z0-9]|\\s*(?:번|코트|면|명|인|원))`,
+    "g"
   );
-  if (explicitMatch) {
-    const periodWord = explicitMatch[1] ?? "";
-    const isPm = ["오후", "저녁", "야간", "밤"].includes(periodWord);
-    const startH = Number(explicitMatch[2] ?? explicitMatch[4]);
-    const startM = Number(explicitMatch[3] ?? explicitMatch[5] ?? 0);
-    const endH = Number(explicitMatch[6] ?? explicitMatch[8]);
-    const endM = Number(explicitMatch[7] ?? explicitMatch[9] ?? 0);
-    const normalized = normalizeTimePair(startH, startM, endH, endM, isPm);
+  for (const match of text.matchAll(rangeRegex)) {
+    const startPeriod = match[1] ?? "";
+    const startRaw = match[2];
+    const endPeriod = match[3] ?? "";
+    const endRaw = match[4];
+
+    const startTok = parseSingleTimeToken(startRaw, Boolean(startPeriod));
+    const endTok = parseSingleTimeToken(endRaw, Boolean(endPeriod || startPeriod));
+    if (!startTok || !endTok) continue;
+
+    // Require at least one explicit format or period hint OR realistic bare hour range (>= 5 AM)
+    if (!startTok.isExplicit && !endTok.isExplicit && !startPeriod && !endPeriod) {
+      if (startTok.hour < 5 || endTok.hour > 24) continue;
+    }
+
+    const isPm = ["오후", "저녁", "야간", "밤"].includes(endPeriod || startPeriod);
+    const normalized = normalizeTimePair(
+      startTok.hour,
+      startTok.minute,
+      endTok.hour,
+      endTok.minute,
+      isPm
+    );
     if (normalized) {
+      const idx = match.index ?? 0;
       return {
         ...normalized,
-        rest: text.replace(explicitMatch[0], " "),
+        rest: text.slice(0, idx) + " " + text.slice(idx + match[0].length),
       };
     }
   }
 
-  // Pattern B: bare hour range like 19-21, 19~21, 오후 7-9 (never match court numbers like 3-4번/코트/면)
-  const bareMatch = text.match(
-    /(?:^|[\s(·])(?:(오전|아침|오후|저녁|야간|밤)\s*)?(\d{1,2})\s*[-~]\s*(\d{1,2})(?!\s*(?:번|코트|면|명|인|[가-힣a-zA-Z0-9]))/
+  // Pattern B: Single start time (e.g. 630, 6.30, 6:30, 오후 6시30분, 19시반)
+  const singleRegex = new RegExp(
+    `(?:^|[\\s(·])${PERIOD_WORDS_PATTERN}?\\s*(${EXPLICIT_TIME_TOKEN_PATTERN})(?![가-힣a-zA-Z0-9]|\\s*(?:번|코트|면|명|인|원))`,
+    "g"
   );
-  if (bareMatch) {
-    const periodWord = bareMatch[1] ?? "";
+  for (const match of text.matchAll(singleRegex)) {
+    const periodWord = match[1] ?? "";
+    const rawTok = match[2];
+    const tok = parseSingleTimeToken(rawTok, Boolean(periodWord));
+    if (!tok || !tok.isExplicit) continue;
+
     const isPm = ["오후", "저녁", "야간", "밤"].includes(periodWord);
-    const startH = Number(bareMatch[2]);
-    const endH = Number(bareMatch[3]);
-    // For bare H-H without 시/:, require realistic hour range (>= 5 AM or explicit 오전/오후)
-    if (periodWord || (startH >= 5 && endH <= 24)) {
-      const normalized = normalizeTimePair(startH, 0, endH, 0, isPm);
-      if (normalized) {
-        return {
-          ...normalized,
-          rest: text.replace(bareMatch[0], " "),
-        };
-      }
+    const startTime = normalizeSingleStartTime(tok.hour, tok.minute, isPm);
+    if (startTime) {
+      const idx = match.index ?? 0;
+      return {
+        startTime,
+        rest: text.slice(0, idx) + " " + text.slice(idx + match[0].length),
+      };
     }
   }
 
@@ -241,6 +374,7 @@ function cleanVenueText(raw: string): string {
     "오후",
     "저녁",
     "아침",
+    "새벽",
     "모임",
     "혼복",
     "남복",

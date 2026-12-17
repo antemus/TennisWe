@@ -6,6 +6,7 @@ import {
   AlertCircle,
   ArrowRight,
   CalendarDays,
+  ChevronRight,
   MapPin,
   Medal,
   Users,
@@ -423,42 +424,62 @@ export default function ClubHomePage() {
               비로그인/비회원 열람 중에는 회원 이름과 세부 전적이 마스킹됩니다.
             </p>
           )}
-          {topThree.map((member) => (
-            <div
-              key={member.id}
-              className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/90 px-3 py-2.5"
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-teal-700 text-xs font-bold text-white">
-                  {member.rank}
-                </span>
-                <div>
-                  <p className="text-sm font-bold text-slate-900">
-                    {canViewPrivateClub
-                      ? formatMemberDisplayName(
-                          member.nickname,
-                          member.depositorName,
-                          showRealNames
-                        )
-                      : maskDisplayName(member.nickname)}
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    {canViewPrivateClub
-                      ? `NTRP ${formatNtrp(member.ntrp)} · ${member.wins}승 ${member.draws}무 ${member.losses}패`
-                      : "NTRP · 전적 비공개"}
-                  </p>
+          {topThree.map((member) => {
+            const inner = (
+              <>
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-teal-700 text-xs font-bold text-white">
+                    {member.rank}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900">
+                      {canViewPrivateClub
+                        ? formatMemberDisplayName(
+                            member.nickname,
+                            member.depositorName,
+                            showRealNames
+                          )
+                        : maskDisplayName(member.nickname)}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {canViewPrivateClub
+                        ? `NTRP ${formatNtrp(member.ntrp)} · ${member.wins}승 ${member.draws}무 ${member.losses}패`
+                        : "NTRP · 전적 비공개"}
+                    </p>
+                  </div>
                 </div>
+                <div className="flex shrink-0 items-center gap-1.5 text-right">
+                  <div>
+                    <p className="text-sm font-bold text-teal-800">
+                      {canViewPrivateClub ? member.eloRating : "***"}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {canViewPrivateClub ? `승률 ${member.winRate}%` : "회원 공개"}
+                    </p>
+                  </div>
+                  {canViewPrivateClub && (
+                    <ChevronRight className="h-4 w-4 text-slate-300" />
+                  )}
+                </div>
+              </>
+            );
+            return canViewPrivateClub ? (
+              <Link
+                key={member.id}
+                href={`/c/${slug}/members/${member.id}`}
+                className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/90 px-3 py-2.5 transition hover:border-teal-300 hover:bg-teal-50/40"
+              >
+                {inner}
+              </Link>
+            ) : (
+              <div
+                key={member.id}
+                className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/90 px-3 py-2.5"
+              >
+                {inner}
               </div>
-              <div className="text-right">
-                <p className="text-sm font-bold text-teal-800">
-                  {canViewPrivateClub ? member.eloRating : "***"}
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  {canViewPrivateClub ? `승률 ${member.winRate}%` : "회원 공개"}
-                </p>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

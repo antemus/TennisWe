@@ -41,6 +41,14 @@ import type { SessionFeeType, SessionType } from "@/types/domain";
 
 type FilterKey = "all" | "flash" | "regular" | "completed";
 
+function addHoursToTimeStr(hhmm: string, hours = 2): string {
+  const [hStr, mStr] = hhmm.split(":");
+  const total = Math.min(23 * 60 + 59, Number(hStr) * 60 + Number(mStr) + hours * 60);
+  const hh = String(Math.floor(total / 60)).padStart(2, "0");
+  const mm = String(total % 60).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
 export default function ClubSessionsPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
@@ -132,9 +140,9 @@ export default function ClubSessionsPage() {
     if (parsed.dateStr && !manualFields.date) {
       setDateStr(parsed.dateStr);
     }
-    if (parsed.startTime && parsed.endTime && !manualFields.time) {
+    if (parsed.startTime && !manualFields.time) {
       setStartTime(parsed.startTime);
-      setEndTime(parsed.endTime);
+      setEndTime(parsed.endTime ?? addHoursToTimeStr(parsed.startTime, 2));
     }
     if (parsed.location && !manualFields.location) {
       setLocation(parsed.location);
@@ -153,9 +161,9 @@ export default function ClubSessionsPage() {
 
   function applyParsedTitleAll(parsed: ParsedSessionTitle) {
     if (parsed.dateStr) setDateStr(parsed.dateStr);
-    if (parsed.startTime && parsed.endTime) {
+    if (parsed.startTime) {
       setStartTime(parsed.startTime);
-      setEndTime(parsed.endTime);
+      setEndTime(parsed.endTime ?? addHoursToTimeStr(parsed.startTime, 2));
     }
     if (parsed.location) {
       setLocation(parsed.location);
@@ -380,9 +388,11 @@ export default function ClubSessionsPage() {
                   <Sparkles className="h-3 w-3 shrink-0 text-teal-700" />
                   <span className="font-bold">제목 인식:</span>
                   {parsedTitle.dateStr && <span>{parsedTitle.dateStr}</span>}
-                  {parsedTitle.startTime && parsedTitle.endTime && (
+                  {parsedTitle.startTime && (
                     <span>
-                      {parsedTitle.startTime}~{parsedTitle.endTime}
+                      {parsedTitle.endTime
+                        ? `${parsedTitle.startTime}~${parsedTitle.endTime}`
+                        : `${parsedTitle.startTime} 시작`}
                     </span>
                   )}
                   {parsedTitle.location && (

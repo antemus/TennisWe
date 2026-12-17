@@ -1287,23 +1287,25 @@ export async function submitGuestRequestDb(
     throw new Error("로그인 후 게스트 신청이 가능합니다.");
   }
 
-  const { data: existingReqs } = await supabase
-    .from("guest_requests")
-    .select("id, status")
-    .eq("session_id", input.sessionId)
-    .eq("user_id", user.id)
-    .in("status", ["pending", "approved"])
-    .limit(1);
+  if (!input.isProxyByMember) {
+    const { data: existingReqs } = await supabase
+      .from("guest_requests")
+      .select("id, status")
+      .eq("session_id", input.sessionId)
+      .eq("user_id", user.id)
+      .in("status", ["pending", "approved"])
+      .limit(1);
 
-  const existingReq = existingReqs?.[0] as
-    | { id: number; status: "pending" | "approved" }
-    | undefined;
-  if (existingReq) {
-    throw new Error(
-      existingReq.status === "approved"
-        ? "이미 이 모임에 게스트로 승인되었습니다."
-        : "이미 이 모임에 게스트 신청을 제출했습니다. 운영진 승인을 기다려 주세요."
-    );
+    const existingReq = existingReqs?.[0] as
+      | { id: number; status: "pending" | "approved" }
+      | undefined;
+    if (existingReq) {
+      throw new Error(
+        existingReq.status === "approved"
+          ? "이미 이 모임에 게스트로 승인되었습니다."
+          : "이미 이 모임에 게스트 신청을 제출했습니다. 운영진 승인을 기다려 주세요."
+      );
+    }
   }
 
   const basePayload = {
@@ -1321,19 +1323,20 @@ export async function submitGuestRequestDb(
   };
   const cleanDepositor = input.depositorName?.trim() || null;
   const cleanCareerStartYm = input.careerStartYm?.trim() || null;
+  const insertUserId = input.isProxyByMember ? null : user.id;
 
   let { error } = await supabase.from("guest_requests").insert({
     ...basePayload,
     depositor_name: cleanDepositor,
     career_start_ym: cleanCareerStartYm,
-    user_id: user.id,
+    user_id: insertUserId,
   });
 
   if (error && isMissingSchemaError(error, "career_start_ym")) {
     const retry = await supabase.from("guest_requests").insert({
       ...basePayload,
       depositor_name: cleanDepositor,
-      user_id: user.id,
+      user_id: insertUserId,
     });
     error = retry.error;
   }
@@ -1341,7 +1344,7 @@ export async function submitGuestRequestDb(
   if (error && isMissingSchemaError(error, "depositor_name")) {
     const retry = await supabase.from("guest_requests").insert({
       ...basePayload,
-      user_id: user.id,
+      user_id: insertUserId,
     });
     error = retry.error;
   }
@@ -1352,6 +1355,14 @@ export async function submitGuestRequestDb(
   }
 
   if (error) {
+    if (
+      input.isProxyByMember &&
+      error.message.toLowerCase().includes("row-level security")
+    ) {
+      throw new Error(
+        "정회원 대리(지인) 게스트 신청 권한이 DB에 아직 반영되지 않았습니다. Supabase SQL Editor에서 202612170001_member_proxy_guest_request.sql을 실행해 주세요."
+      );
+    }
     throw new Error(error.message);
   }
 }

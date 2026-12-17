@@ -1440,7 +1440,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }
       const result = submitGuestRequestInSnapshot(current, {
         ...input,
-        userId: user?.id ?? null,
+        userId: input.isProxyByMember ? null : (user?.id ?? null),
       });
       persistSnapshots({ ...snapshots, [slug]: result.snapshot });
     },

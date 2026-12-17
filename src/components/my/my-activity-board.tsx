@@ -103,8 +103,8 @@ export function MyActivityBoard({
 
   const [activeTab, setActiveTab] = useState<ActivityTab>(initialTab);
   const [sessionFilter, setSessionFilter] = useState<
-    "all" | "participating" | "created"
-  >("all");
+    "participating" | "created" | "all"
+  >("participating");
   const [paymentFilter, setPaymentFilter] = useState<"unpaid" | "all">("unpaid");
   const [showPastSessions, setShowPastSessions] = useState(false);
   const [showPastCreated, setShowPastCreated] = useState(false);
@@ -219,24 +219,12 @@ export function MyActivityBoard({
         <span className="shrink-0 text-xs font-bold text-slate-700">
           모임 구분
         </span>
-        <div className="flex rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-bold">
-          <button
-            type="button"
-            onClick={() => setSessionFilter("all")}
-            className={cn(
-              "rounded-lg px-2.5 py-1 transition",
-              sessionFilter === "all"
-                ? "bg-white text-slate-900 shadow-2xs"
-                : "text-slate-500"
-            )}
-          >
-            전체
-          </button>
+        <div className="flex shrink-0 rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-bold">
           <button
             type="button"
             onClick={() => setSessionFilter("participating")}
             className={cn(
-              "rounded-lg px-2.5 py-1 transition",
+              "whitespace-nowrap rounded-lg px-2.5 py-1 transition",
               sessionFilter === "participating"
                 ? "bg-white text-teal-800 shadow-2xs"
                 : "text-slate-500"
@@ -248,13 +236,25 @@ export function MyActivityBoard({
             type="button"
             onClick={() => setSessionFilter("created")}
             className={cn(
-              "rounded-lg px-2.5 py-1 transition",
+              "whitespace-nowrap rounded-lg px-2.5 py-1 transition",
               sessionFilter === "created"
                 ? "bg-white text-teal-800 shadow-2xs"
                 : "text-slate-500"
             )}
           >
             내가 등록 ({upcomingCreated.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSessionFilter("all")}
+            className={cn(
+              "whitespace-nowrap rounded-lg px-2.5 py-1 transition",
+              sessionFilter === "all"
+                ? "bg-white text-slate-900 shadow-2xs"
+                : "text-slate-500"
+            )}
+          >
+            전체
           </button>
         </div>
       </div>

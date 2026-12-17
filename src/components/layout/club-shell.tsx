@@ -484,14 +484,6 @@ export function ClubShell({ slug, children }: ClubShellProps) {
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              {user && (
-                <Link
-                  href="/my"
-                  className="inline-flex items-center rounded-lg bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
-                >
-                  내 활동
-                </Link>
-              )}
               {myMember && (
                 <button
                   type="button"

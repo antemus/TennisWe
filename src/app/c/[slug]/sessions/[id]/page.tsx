@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Clock,
   Lock,
@@ -86,6 +87,14 @@ const STATUS_BUTTONS: { value: SessionStatus; label: string }[] = [
 ];
 
 const CANCEL_REASON_PRESETS = ["우천", "인원 부족", "코트 사정", "기상 악화"] as const;
+
+function addHoursToTimeStr(hhmm: string, hours = 2): string {
+  const [hStr, mStr] = hhmm.split(":");
+  const total = Math.min(23 * 60 + 59, Number(hStr) * 60 + Number(mStr) + hours * 60);
+  const hh = String(Math.floor(total / 60)).padStart(2, "0");
+  const mm = String(total % 60).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
 
 export default function SessionDetailPage() {
   const params = useParams<{ slug: string; id: string }>();
@@ -175,8 +184,10 @@ export default function SessionDetailPage() {
   const [guestNote, setGuestNote] = useState("");
   const [guestAutoFilledFor, setGuestAutoFilledFor] = useState<string | null>(null);
 
+  const isClubMemberSessionRole = isClubMemberRole(role);
+
   useEffect(() => {
-    if (!user || !profileLoaded) return;
+    if (!user || !profileLoaded || isClubMemberSessionRole) return;
     const syncKey = `${user.id}:${profileRevision}`;
     if (guestAutoFilledFor === syncKey) return;
     setGuestName((prev) => prev || userProfile.nickname || displayName || "");
@@ -200,7 +211,15 @@ export default function SessionDetailPage() {
       setGuestPhoneLast4(userProfile.phoneLast4);
     }
     setGuestAutoFilledFor(syncKey);
-  }, [displayName, guestAutoFilledFor, profileLoaded, profileRevision, user, userProfile]);
+  }, [
+    displayName,
+    guestAutoFilledFor,
+    isClubMemberSessionRole,
+    profileLoaded,
+    profileRevision,
+    user,
+    userProfile,
+  ]);
 
   const snapshot = resolveSnapshot(slug);
   const session = snapshot?.sessions.find((s) => s.id === sessionId);
@@ -718,20 +737,24 @@ export default function SessionDetailPage() {
     if (!session) return;
     const resolvedCareerMonths =
       careerStartYmToMonths(guestCareerStartYm) ?? guestCareerMonths;
+    const isProxyByMember = isClubMemberRole(role);
     try {
       const input = {
         sessionId: session.id,
         name: guestName,
-        depositorName: guestDepositorName.trim() || displayName || "",
+        depositorName: isProxyByMember
+          ? guestDepositorName.trim()
+          : guestDepositorName.trim() || displayName || "",
         gender: guestGender,
         ntrp: guestNtrp,
         careerMonths: resolvedCareerMonths,
         careerStartYm: guestCareerStartYm,
         phoneLast4: guestPhoneLast4,
         note: guestNote,
+        isProxyByMember,
       };
       await submitGuestRequest(slug, input);
-      if (user) {
+      if (user && !isProxyByMember) {
         await updateUserProfile({
           gender: guestGender,
           ntrp: guestNtrp,
@@ -742,6 +765,10 @@ export default function SessionDetailPage() {
       }
       setGuestName("");
       setGuestDepositorName("");
+      setGuestGender("M");
+      setGuestNtrp(3.0);
+      setGuestCareerStartYm(careerMonthsToStartYm(24));
+      setGuestCareerMonths(24);
       setGuestPhoneLast4("");
       setGuestNote("");
       setShowGuestForm(false);
@@ -1017,9 +1044,11 @@ export default function SessionDetailPage() {
                       type="button"
                       onClick={() => {
                         if (parsed.dateStr) setEditDateStr(parsed.dateStr);
-                        if (parsed.startTime && parsed.endTime) {
+                        if (parsed.startTime) {
                           setEditStartTime(parsed.startTime);
-                          setEditEndTime(parsed.endTime);
+                          setEditEndTime(
+                            parsed.endTime ?? addHoursToTimeStr(parsed.startTime, 2)
+                          );
                         }
                         if (parsed.location) {
                           setEditLocation(parsed.location);
@@ -1509,10 +1538,25 @@ export default function SessionDetailPage() {
           {canOpenGuestTestForm && (
             <button
               type="button"
-              onClick={() => setShowGuestForm((prev) => !prev)}
+              onClick={() => {
+                setShowGuestForm((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    setGuestName("");
+                    setGuestDepositorName("");
+                    setGuestGender("M");
+                    setGuestNtrp(3.0);
+                    setGuestCareerStartYm(careerMonthsToStartYm(24));
+                    setGuestCareerMonths(24);
+                    setGuestPhoneLast4("");
+                    setGuestNote("");
+                  }
+                  return next;
+                });
+              }}
               className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
             >
-              {showGuestForm ? "접기" : "게스트 폼 테스트"}
+              {showGuestForm ? "접기" : "지인 게스트 신청"}
             </button>
           )}
         </div>
@@ -1529,7 +1573,7 @@ export default function SessionDetailPage() {
               <KakaoLoginButton nextPath={`/c/${slug}/sessions/${session.id}`} />
             )}
           </div>
-        ) : myActiveGuestRequest ? (
+        ) : !isClubMemberSessionRole && myActiveGuestRequest ? (
           <div className="mt-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">
             <p className="font-bold">
               {myActiveGuestRequest.status === "approved"
@@ -1542,13 +1586,15 @@ export default function SessionDetailPage() {
             {myConfirmedGuestParticipant &&
               renderSelfAttendanceBox(myConfirmedGuestParticipant)}
           </div>
-        ) : myConfirmedGuestParticipant ? (
+        ) : !isClubMemberSessionRole && myConfirmedGuestParticipant ? (
           <div className="mt-2.5">
             {renderSelfAttendanceBox(myConfirmedGuestParticipant)}
           </div>
         ) : !guestFormVisible ? (
           <p className="mt-1.5 text-xs text-slate-500">
-            로그인한 외부 게스트가 링크로 신청하면 운영진 승인 후 명단에 편입됩니다.
+            {isClubMemberSessionRole
+              ? "동반 지인 등 다른 게스트를 대신 신청하려면 위 '지인 게스트 신청' 버튼을 눌러 정보를 입력해 주세요."
+              : "로그인한 외부 게스트가 링크로 신청하면 운영진 승인 후 명단에 편입됩니다."}
           </p>
         ) : session.status !== "open" ? (
           <p className="mt-2 text-xs text-slate-500">
@@ -1558,6 +1604,12 @@ export default function SessionDetailPage() {
           </p>
         ) : (
           <form onSubmit={handleGuestSubmit} className="mt-3 space-y-2.5">
+            {isClubMemberSessionRole && (
+              <p className="rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2 text-[11px] leading-relaxed text-teal-900">
+                본인이 정회원인 모임입니다. 동반 지인 등 <strong>다른 게스트의 정보</strong>를
+                직접 입력해 신청할 수 있습니다. (내 프로필은 변경되지 않습니다.)
+              </p>
+            )}
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_76px] gap-1.5">
               <div className="min-w-0">
                 <label className="block text-[11px] font-semibold text-slate-600">닉네임 *</label>
@@ -1696,9 +1748,23 @@ export default function SessionDetailPage() {
               <div className="min-w-0">
                 <p className="break-words text-xs leading-snug font-bold text-slate-900">
                   {index + 1}.{" "}
-                  {canViewThisSession
-                    ? formatMemberDisplayName(p.displayName, realName, showRealNames)
-                    : maskDisplayName(p.displayName)}
+                  {(() => {
+                    const label = canViewThisSession
+                      ? formatMemberDisplayName(p.displayName, realName, showRealNames)
+                      : maskDisplayName(p.displayName);
+                    if (isClubMemberSessionRole && p.memberId != null && !p.isGuest) {
+                      return (
+                        <Link
+                          href={`/c/${slug}/members/${p.memberId}`}
+                          className="inline-flex items-center gap-0.5 hover:text-teal-700 hover:underline"
+                        >
+                          <span>{label}</span>
+                          <ChevronRight className="h-3 w-3 shrink-0 text-slate-400" />
+                        </Link>
+                      );
+                    }
+                    return label;
+                  })()}
                 </p>
                 <p className="text-[11px] text-slate-500">
                   {canViewThisSession
@@ -1772,9 +1838,23 @@ export default function SessionDetailPage() {
                     대기 {p.waitlistOrder ?? idx + 1}번
                   </span>
                   <span className="text-xs font-bold text-slate-900">
-                    {canViewThisSession
-                      ? formatMemberDisplayName(p.displayName, realName, showRealNames)
-                      : maskDisplayName(p.displayName)}
+                    {(() => {
+                      const label = canViewThisSession
+                        ? formatMemberDisplayName(p.displayName, realName, showRealNames)
+                        : maskDisplayName(p.displayName);
+                      if (isClubMemberSessionRole && p.memberId != null && !p.isGuest) {
+                        return (
+                          <Link
+                            href={`/c/${slug}/members/${p.memberId}`}
+                            className="inline-flex items-center gap-0.5 hover:text-teal-700 hover:underline"
+                          >
+                            <span>{label}</span>
+                            <ChevronRight className="h-3 w-3 shrink-0 text-slate-400" />
+                          </Link>
+                        );
+                      }
+                      return label;
+                    })()}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">

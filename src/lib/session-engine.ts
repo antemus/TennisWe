@@ -49,6 +49,7 @@ export interface SubmitGuestRequestInput {
   careerStartYm?: string | null;
   phoneLast4: string;
   note: string;
+  isProxyByMember?: boolean;
 }
 
 function nextId(items: { id: number }[]): number {
@@ -478,11 +479,12 @@ export function submitGuestRequestInSnapshot(
 
   const cleanPhoneLast4 = input.phoneLast4.trim().slice(0, 4);
   const normalizedName = name.toLowerCase();
+  const effectiveUserId = input.isProxyByMember ? null : (input.userId ?? null);
   const duplicateRequest = snapshot.guestRequests.find((g) => {
     if (g.sessionId !== input.sessionId) return false;
     if (g.status !== "pending" && g.status !== "approved") return false;
-    if (input.userId && g.userId) {
-      return g.userId === input.userId;
+    if (effectiveUserId && g.userId) {
+      return g.userId === effectiveUserId;
     }
     return (
       g.name.trim().toLowerCase() === normalizedName &&
@@ -501,7 +503,7 @@ export function submitGuestRequestInSnapshot(
     id: nextId(snapshot.guestRequests),
     clubId: snapshot.club.id,
     sessionId: input.sessionId,
-    userId: input.userId ?? null,
+    userId: effectiveUserId,
     name,
     depositorName: input.depositorName?.trim() || undefined,
     gender: input.gender,
