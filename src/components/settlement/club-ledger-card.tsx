@@ -66,7 +66,7 @@ export function ClubLedgerCard({
     useDemo();
 
   const [ledgerFilter, setLedgerFilter] = useState<"all" | LedgerEntryType>("all");
-  const [periodPreset, setPeriodPreset] = useState<LedgerPeriodPreset>("all");
+  const [periodPreset, setPeriodPreset] = useState<LedgerPeriodPreset>("recent_3m");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [visibleLedgerCount, setVisibleLedgerCount] = useState(15);
