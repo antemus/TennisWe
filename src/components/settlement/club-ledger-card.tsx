@@ -30,11 +30,11 @@ import type {
 } from "@/types/domain";
 
 const PERIOD_PRESETS: { key: LedgerPeriodPreset; label: string }[] = [
-  { key: "all", label: "전체 기간" },
   { key: "this_month", label: "이번 달" },
   { key: "recent_3m", label: "최근 3개월" },
   { key: "this_year", label: "올해" },
   { key: "custom", label: "기간 지정" },
+  { key: "all", label: "전체 기간" },
 ];
 
 interface BulkRowOverride {

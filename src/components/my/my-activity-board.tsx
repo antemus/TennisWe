@@ -1214,18 +1214,6 @@ export function MyActivityBoard({
         <div className="flex shrink-0 rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-bold">
           <button
             type="button"
-            onClick={() => handleSelectRequestStatusFilter("all")}
-            className={cn(
-              "shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 transition",
-              requestStatusFilter === "all"
-                ? "bg-white text-slate-900 shadow-2xs"
-                : "text-slate-500"
-            )}
-          >
-            전체 ({allRequestsTotal})
-          </button>
-          <button
-            type="button"
             onClick={() => handleSelectRequestStatusFilter("pending")}
             className={cn(
               "shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 transition",
@@ -1247,6 +1235,18 @@ export function MyActivityBoard({
             )}
           >
             처리완료 ({resolvedRequestsTotal})
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSelectRequestStatusFilter("all")}
+            className={cn(
+              "shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 transition",
+              requestStatusFilter === "all"
+                ? "bg-white text-slate-900 shadow-2xs"
+                : "text-slate-500"
+            )}
+          >
+            전체 ({allRequestsTotal})
           </button>
         </div>
       </div>
