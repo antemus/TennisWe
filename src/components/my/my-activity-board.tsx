@@ -121,7 +121,7 @@ export function MyActivityBoard({
   const [duesVisibleCount, setDuesVisibleCount] = useState(10);
   const [requestStatusFilter, setRequestStatusFilter] = useState<
     "all" | "pending" | "resolved"
-  >("all");
+  >("pending");
   const [guestReqVisibleCount, setGuestReqVisibleCount] = useState(10);
   const [clubReqVisibleCount, setClubReqVisibleCount] = useState(10);
   const [feedback, setFeedback] = useState<string | null>(null);
