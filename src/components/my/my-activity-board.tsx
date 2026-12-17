@@ -16,6 +16,11 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
+import { LoadMoreFooter } from "@/components/ui/load-more-footer";
+import {
+  getNextVisibleCount,
+  sliceVisibleItems,
+} from "@/lib/list-pagination";
 import {
   splitUpcomingAndPastCreatedSessions,
   splitUpcomingAndPastParticipations,
@@ -108,6 +113,17 @@ export function MyActivityBoard({
   const [paymentFilter, setPaymentFilter] = useState<"unpaid" | "all">("unpaid");
   const [showPastSessions, setShowPastSessions] = useState(false);
   const [showPastCreated, setShowPastCreated] = useState(false);
+  const [upcomingVisibleCount, setUpcomingVisibleCount] = useState(10);
+  const [upcomingCreatedVisibleCount, setUpcomingCreatedVisibleCount] = useState(10);
+  const [pastVisibleCount, setPastVisibleCount] = useState(5);
+  const [pastCreatedVisibleCount, setPastCreatedVisibleCount] = useState(5);
+  const [settlementsVisibleCount, setSettlementsVisibleCount] = useState(10);
+  const [duesVisibleCount, setDuesVisibleCount] = useState(10);
+  const [requestStatusFilter, setRequestStatusFilter] = useState<
+    "all" | "pending" | "resolved"
+  >("all");
+  const [guestReqVisibleCount, setGuestReqVisibleCount] = useState(10);
+  const [clubReqVisibleCount, setClubReqVisibleCount] = useState(10);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
@@ -136,6 +152,76 @@ export function MyActivityBoard({
     paymentFilter === "unpaid"
       ? activity.membershipDues.filter((due) => !due.isPaid)
       : activity.membershipDues;
+
+  const filteredGuestRequests =
+    requestStatusFilter === "pending"
+      ? activity.guestRequests.filter((req) => req.status === "pending")
+      : requestStatusFilter === "resolved"
+        ? activity.guestRequests.filter((req) => req.status !== "pending")
+        : activity.guestRequests;
+  const filteredMemberships =
+    requestStatusFilter === "pending"
+      ? activity.memberships.filter((m) => m.status === "pending")
+      : requestStatusFilter === "resolved"
+        ? activity.memberships.filter((m) => m.status !== "pending")
+        : activity.memberships;
+  const pendingRequestsTotal =
+    activity.guestRequests.filter((req) => req.status === "pending").length +
+    activity.memberships.filter((m) => m.status === "pending").length;
+  const allRequestsTotal =
+    activity.guestRequests.length + activity.memberships.length;
+  const resolvedRequestsTotal = Math.max(
+    0,
+    allRequestsTotal - pendingRequestsTotal
+  );
+
+  const upcomingCreatedSlice = sliceVisibleItems(
+    upcomingCreated,
+    upcomingCreatedVisibleCount
+  );
+  const pastCreatedSlice = sliceVisibleItems(
+    pastCreated,
+    pastCreatedVisibleCount
+  );
+  const upcomingSlice = sliceVisibleItems(upcoming, upcomingVisibleCount);
+  const pastSlice = sliceVisibleItems(past, pastVisibleCount);
+  const settlementsSlice = sliceVisibleItems(
+    visibleSettlements,
+    settlementsVisibleCount
+  );
+  const duesSlice = sliceVisibleItems(visibleDues, duesVisibleCount);
+  const guestRequestsSlice = sliceVisibleItems(
+    filteredGuestRequests,
+    guestReqVisibleCount
+  );
+  const membershipsSlice = sliceVisibleItems(
+    filteredMemberships,
+    clubReqVisibleCount
+  );
+
+  function handleSelectSessionFilter(
+    nextFilter: "participating" | "created" | "all"
+  ) {
+    setSessionFilter(nextFilter);
+    setUpcomingVisibleCount(10);
+    setUpcomingCreatedVisibleCount(10);
+    setPastVisibleCount(5);
+    setPastCreatedVisibleCount(5);
+  }
+
+  function handleSelectPaymentFilter(nextFilter: "unpaid" | "all") {
+    setPaymentFilter(nextFilter);
+    setSettlementsVisibleCount(10);
+    setDuesVisibleCount(10);
+  }
+
+  function handleSelectRequestStatusFilter(
+    nextFilter: "all" | "pending" | "resolved"
+  ) {
+    setRequestStatusFilter(nextFilter);
+    setGuestReqVisibleCount(10);
+    setClubReqVisibleCount(10);
+  }
 
   async function handleCopyBank(key: string, bankInfo: string) {
     if (!bankInfo.trim()) return;
@@ -222,7 +308,7 @@ export function MyActivityBoard({
         <div className="flex shrink-0 rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-bold">
           <button
             type="button"
-            onClick={() => setSessionFilter("participating")}
+            onClick={() => handleSelectSessionFilter("participating")}
             className={cn(
               "whitespace-nowrap rounded-lg px-2.5 py-1 transition",
               sessionFilter === "participating"
@@ -234,7 +320,7 @@ export function MyActivityBoard({
           </button>
           <button
             type="button"
-            onClick={() => setSessionFilter("created")}
+            onClick={() => handleSelectSessionFilter("created")}
             className={cn(
               "whitespace-nowrap rounded-lg px-2.5 py-1 transition",
               sessionFilter === "created"
@@ -246,7 +332,7 @@ export function MyActivityBoard({
           </button>
           <button
             type="button"
-            onClick={() => setSessionFilter("all")}
+            onClick={() => handleSelectSessionFilter("all")}
             className={cn(
               "whitespace-nowrap rounded-lg px-2.5 py-1 transition",
               sessionFilter === "all"
@@ -304,7 +390,7 @@ export function MyActivityBoard({
               </div>
             ) : (
               <div className={cn("space-y-2", !embedded && "mt-3 space-y-2.5")}>
-                {upcomingCreated.map((item) => {
+                {upcomingCreatedSlice.visibleItems.map((item) => {
                   const statusBadge = formatCreatedSessionStatusBadge(
                     item.sessionStatus
                   );
@@ -370,6 +456,18 @@ export function MyActivityBoard({
                     </Link>
                   );
                 })}
+                <LoadMoreFooter
+                  totalCount={upcomingCreated.length}
+                  visibleCount={upcomingCreatedVisibleCount}
+                  initialCount={10}
+                  step={10}
+                  onLoadMore={() =>
+                    setUpcomingCreatedVisibleCount((c) =>
+                      getNextVisibleCount(c, 10, upcomingCreated.length)
+                    )
+                  }
+                  onCollapse={() => setUpcomingCreatedVisibleCount(10)}
+                />
               </div>
             )}
           </section>
@@ -389,7 +487,7 @@ export function MyActivityBoard({
                 </button>
                 {showPastCreated && (
                   <div className="mt-2 space-y-2">
-                    {pastCreated.slice(0, 10).map((item) => {
+                    {pastCreatedSlice.visibleItems.map((item) => {
                       const statusBadge = formatCreatedSessionStatusBadge(
                         item.sessionStatus
                       );
@@ -427,6 +525,18 @@ export function MyActivityBoard({
                         </Link>
                       );
                     })}
+                    <LoadMoreFooter
+                      totalCount={pastCreated.length}
+                      visibleCount={pastCreatedVisibleCount}
+                      initialCount={5}
+                      step={10}
+                      onLoadMore={() =>
+                        setPastCreatedVisibleCount((c) =>
+                          getNextVisibleCount(c, 10, pastCreated.length)
+                        )
+                      }
+                      onCollapse={() => setPastCreatedVisibleCount(5)}
+                    />
                   </div>
                 )}
               </div>
@@ -436,7 +546,7 @@ export function MyActivityBoard({
                   지난 등록 모임 ({pastCreated.length})
                 </h2>
                 <div className="mt-3 space-y-2">
-                  {pastCreated.slice(0, 15).map((item) => {
+                  {pastCreatedSlice.visibleItems.map((item) => {
                     const statusBadge = formatCreatedSessionStatusBadge(
                       item.sessionStatus
                     );
@@ -474,6 +584,18 @@ export function MyActivityBoard({
                       </Link>
                     );
                   })}
+                  <LoadMoreFooter
+                    totalCount={pastCreated.length}
+                    visibleCount={pastCreatedVisibleCount}
+                    initialCount={5}
+                    step={10}
+                    onLoadMore={() =>
+                      setPastCreatedVisibleCount((c) =>
+                        getNextVisibleCount(c, 10, pastCreated.length)
+                      )
+                    }
+                    onCollapse={() => setPastCreatedVisibleCount(5)}
+                  />
                 </div>
               </section>
             ))}
@@ -531,7 +653,7 @@ export function MyActivityBoard({
               </div>
             ) : (
               <div className={cn("space-y-2", !embedded && "mt-3 space-y-2.5")}>
-                {upcoming.map((item) => (
+                {upcomingSlice.visibleItems.map((item) => (
                   <Link
                     key={item.participantId}
                     href={`/c/${item.clubSlug}/sessions/${item.sessionId}`}
@@ -585,6 +707,18 @@ export function MyActivityBoard({
                     </p>
                   </Link>
                 ))}
+                <LoadMoreFooter
+                  totalCount={upcoming.length}
+                  visibleCount={upcomingVisibleCount}
+                  initialCount={10}
+                  step={10}
+                  onLoadMore={() =>
+                    setUpcomingVisibleCount((c) =>
+                      getNextVisibleCount(c, 10, upcoming.length)
+                    )
+                  }
+                  onCollapse={() => setUpcomingVisibleCount(10)}
+                />
               </div>
             )}
           </section>
@@ -604,7 +738,7 @@ export function MyActivityBoard({
                 </button>
                 {showPastSessions && (
                   <div className="mt-2 space-y-2">
-                    {past.slice(0, 10).map((item) => (
+                    {pastSlice.visibleItems.map((item) => (
                       <Link
                         key={item.participantId}
                         href={`/c/${item.clubSlug}/sessions/${item.sessionId}`}
@@ -636,6 +770,18 @@ export function MyActivityBoard({
                         <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                       </Link>
                     ))}
+                    <LoadMoreFooter
+                      totalCount={past.length}
+                      visibleCount={pastVisibleCount}
+                      initialCount={5}
+                      step={10}
+                      onLoadMore={() =>
+                        setPastVisibleCount((c) =>
+                          getNextVisibleCount(c, 10, past.length)
+                        )
+                      }
+                      onCollapse={() => setPastVisibleCount(5)}
+                    />
                   </div>
                 )}
               </div>
@@ -645,7 +791,7 @@ export function MyActivityBoard({
                   지난 참여 모임 ({past.length})
                 </h2>
                 <div className="mt-3 space-y-2">
-                  {past.slice(0, 15).map((item) => (
+                  {pastSlice.visibleItems.map((item) => (
                     <Link
                       key={item.participantId}
                       href={`/c/${item.clubSlug}/sessions/${item.sessionId}`}
@@ -677,6 +823,18 @@ export function MyActivityBoard({
                       <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                     </Link>
                   ))}
+                  <LoadMoreFooter
+                    totalCount={past.length}
+                    visibleCount={pastVisibleCount}
+                    initialCount={5}
+                    step={10}
+                    onLoadMore={() =>
+                      setPastVisibleCount((c) =>
+                        getNextVisibleCount(c, 10, past.length)
+                      )
+                    }
+                    onCollapse={() => setPastVisibleCount(5)}
+                  />
                 </div>
               </section>
             ))}
@@ -699,9 +857,9 @@ export function MyActivityBoard({
         <div className="flex rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-bold">
           <button
             type="button"
-            onClick={() => setPaymentFilter("unpaid")}
+            onClick={() => handleSelectPaymentFilter("unpaid")}
             className={cn(
-              "rounded-lg px-2.5 py-1 transition",
+              "whitespace-nowrap rounded-lg px-2.5 py-1 transition",
               paymentFilter === "unpaid"
                 ? "bg-white text-amber-800 shadow-2xs"
                 : "text-slate-500"
@@ -711,9 +869,9 @@ export function MyActivityBoard({
           </button>
           <button
             type="button"
-            onClick={() => setPaymentFilter("all")}
+            onClick={() => handleSelectPaymentFilter("all")}
             className={cn(
-              "rounded-lg px-2.5 py-1 transition",
+              "whitespace-nowrap rounded-lg px-2.5 py-1 transition",
               paymentFilter === "all"
                 ? "bg-white text-slate-900 shadow-2xs"
                 : "text-slate-500"
@@ -764,7 +922,7 @@ export function MyActivityBoard({
           </p>
         ) : (
           <div className={cn("space-y-2", !embedded && "mt-3 space-y-2.5")}>
-            {visibleSettlements.map((item) => {
+            {settlementsSlice.visibleItems.map((item) => {
               const copyId = `s-${item.itemId}`;
               const reqKey = `settle:${item.itemId}`;
               return (
@@ -869,6 +1027,18 @@ export function MyActivityBoard({
                 </div>
               );
             })}
+            <LoadMoreFooter
+              totalCount={visibleSettlements.length}
+              visibleCount={settlementsVisibleCount}
+              initialCount={10}
+              step={10}
+              onLoadMore={() =>
+                setSettlementsVisibleCount((c) =>
+                  getNextVisibleCount(c, 10, visibleSettlements.length)
+                )
+              }
+              onCollapse={() => setSettlementsVisibleCount(10)}
+            />
           </div>
         )}
       </section>
@@ -912,7 +1082,7 @@ export function MyActivityBoard({
           </p>
         ) : (
           <div className={cn("space-y-2", !embedded && "mt-3 space-y-2.5")}>
-            {visibleDues.map((due) => {
+            {duesSlice.visibleItems.map((due) => {
               const copyId = `d-${due.dueId}`;
               const reqKey = `due:${due.dueId}`;
               return (
@@ -1010,6 +1180,18 @@ export function MyActivityBoard({
                 </div>
               );
             })}
+            <LoadMoreFooter
+              totalCount={visibleDues.length}
+              visibleCount={duesVisibleCount}
+              initialCount={10}
+              step={10}
+              onLoadMore={() =>
+                setDuesVisibleCount((c) =>
+                  getNextVisibleCount(c, 10, visibleDues.length)
+                )
+              }
+              onCollapse={() => setDuesVisibleCount(10)}
+            />
           </div>
         )}
       </section>
@@ -1018,6 +1200,57 @@ export function MyActivityBoard({
 
   const applicationsContent = (
     <div className={cn("space-y-3", !embedded && "space-y-4")}>
+      <div
+        className={cn(
+          "flex flex-wrap items-center justify-between gap-2",
+          embedded
+            ? "rounded-xl bg-slate-50 px-3 py-2"
+            : "rounded-2xl border border-slate-300/80 bg-white px-4 py-2.5 shadow-sm"
+        )}
+      >
+        <span className="shrink-0 text-xs font-bold text-slate-700">
+          신청 상태
+        </span>
+        <div className="flex shrink-0 rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-bold">
+          <button
+            type="button"
+            onClick={() => handleSelectRequestStatusFilter("all")}
+            className={cn(
+              "shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 transition",
+              requestStatusFilter === "all"
+                ? "bg-white text-slate-900 shadow-2xs"
+                : "text-slate-500"
+            )}
+          >
+            전체 ({allRequestsTotal})
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSelectRequestStatusFilter("pending")}
+            className={cn(
+              "shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 transition",
+              requestStatusFilter === "pending"
+                ? "bg-white text-amber-800 shadow-2xs"
+                : "text-slate-500"
+            )}
+          >
+            대기중 ({pendingRequestsTotal})
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSelectRequestStatusFilter("resolved")}
+            className={cn(
+              "shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 transition",
+              requestStatusFilter === "resolved"
+                ? "bg-white text-teal-800 shadow-2xs"
+                : "text-slate-500"
+            )}
+          >
+            처리완료 ({resolvedRequestsTotal})
+          </button>
+        </div>
+      </div>
+
       <section
         className={cn(
           embedded
@@ -1038,22 +1271,26 @@ export function MyActivityBoard({
             )}
           >
             <Clock className="h-4 w-4 text-amber-600" />
-            게스트 신청 내역 ({activity.guestRequests.length})
+            게스트 신청 내역 ({filteredGuestRequests.length})
           </h3>
         </div>
 
-        {activity.guestRequests.length === 0 ? (
+        {filteredGuestRequests.length === 0 ? (
           <p
             className={cn(
               "rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-500",
               !embedded && "mt-3"
             )}
           >
-            신청한 게스트 모임 내역이 없습니다.
+            {requestStatusFilter === "pending"
+              ? "승인 대기 중인 게스트 신청이 없습니다."
+              : requestStatusFilter === "resolved"
+                ? "처리 완료된 게스트 신청 내역이 없습니다."
+                : "신청한 게스트 모임 내역이 없습니다."}
           </p>
         ) : (
           <div className={cn("space-y-2", !embedded && "mt-3")}>
-            {activity.guestRequests.map((req) => (
+            {guestRequestsSlice.visibleItems.map((req) => (
               <Link
                 key={req.id}
                 href={`/c/${req.clubSlug}/sessions/${req.sessionId}`}
@@ -1095,6 +1332,18 @@ export function MyActivityBoard({
                 )}
               </Link>
             ))}
+            <LoadMoreFooter
+              totalCount={filteredGuestRequests.length}
+              visibleCount={guestReqVisibleCount}
+              initialCount={10}
+              step={10}
+              onLoadMore={() =>
+                setGuestReqVisibleCount((c) =>
+                  getNextVisibleCount(c, 10, filteredGuestRequests.length)
+                )
+              }
+              onCollapse={() => setGuestReqVisibleCount(10)}
+            />
           </div>
         )}
       </section>
@@ -1119,22 +1368,26 @@ export function MyActivityBoard({
             )}
           >
             <Users className="h-4 w-4 text-teal-700" />
-            클럽 가입 신청 · 상태 ({activity.memberships.length})
+            클럽 가입 신청 · 상태 ({filteredMemberships.length})
           </h3>
         </div>
 
-        {activity.memberships.length === 0 ? (
+        {filteredMemberships.length === 0 ? (
           <p
             className={cn(
               "rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-500",
               !embedded && "mt-3"
             )}
           >
-            가입하거나 신청한 클럽이 없습니다.
+            {requestStatusFilter === "pending"
+              ? "승인 대기 중인 클럽 가입 신청이 없습니다."
+              : requestStatusFilter === "resolved"
+                ? "처리 완료된 클럽 가입 내역이 없습니다."
+                : "가입하거나 신청한 클럽이 없습니다."}
           </p>
         ) : (
           <div className={cn("space-y-2", !embedded && "mt-3")}>
-            {activity.memberships.map((m) => (
+            {membershipsSlice.visibleItems.map((m) => (
               <Link
                 key={m.memberId}
                 href={`/c/${m.clubSlug}`}
@@ -1174,6 +1427,18 @@ export function MyActivityBoard({
                 </span>
               </Link>
             ))}
+            <LoadMoreFooter
+              totalCount={filteredMemberships.length}
+              visibleCount={clubReqVisibleCount}
+              initialCount={10}
+              step={10}
+              onLoadMore={() =>
+                setClubReqVisibleCount((c) =>
+                  getNextVisibleCount(c, 10, filteredMemberships.length)
+                )
+              }
+              onCollapse={() => setClubReqVisibleCount(10)}
+            />
           </div>
         )}
       </section>

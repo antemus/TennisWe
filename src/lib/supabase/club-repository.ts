@@ -1054,6 +1054,10 @@ interface RawGuestRecruitRow {
   starts_at: string;
   ends_at: string;
   location: string;
+  location_address?: string | null;
+  location_lat?: number | string | null;
+  location_lng?: number | string | null;
+  location_map_url?: string | null;
   court_info: string | null;
   court_count: number;
   capacity: number;
@@ -1067,8 +1071,18 @@ interface RawGuestRecruitRow {
   confirmed_count: number;
 }
 
+function toFiniteCoord(value: number | string | null | undefined): number | null {
+  if (value == null || value === "") return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 function mapGuestRecruitRow(row: RawGuestRecruitRow): GuestRecruitSessionItem {
   return {
+    locationAddress: row.location_address ?? "",
+    locationLat: toFiniteCoord(row.location_lat),
+    locationLng: toFiniteCoord(row.location_lng),
+    locationMapUrl: row.location_map_url ?? "",
     id: row.id,
     clubId: row.club_id,
     clubSlug: row.club_slug,

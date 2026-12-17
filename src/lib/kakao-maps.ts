@@ -5,11 +5,28 @@ export interface KakaoLatLng {
   getLng: () => number;
 }
 
+export interface KakaoLatLngBounds {
+  extend: (latlng: KakaoLatLng) => void;
+  isEmpty: () => boolean;
+}
+
+export interface KakaoCustomOverlayInstance {
+  setMap: (map: KakaoMapInstance | null) => void;
+  setPosition: (latlng: KakaoLatLng) => void;
+}
+
 export interface KakaoMapInstance {
   setCenter: (latlng: KakaoLatLng) => void;
   panTo: (latlng: KakaoLatLng) => void;
   setLevel: (level: number) => void;
   relayout: () => void;
+  setBounds: (
+    bounds: KakaoLatLngBounds,
+    paddingTop?: number,
+    paddingRight?: number,
+    paddingBottom?: number,
+    paddingLeft?: number
+  ) => void;
 }
 
 export interface KakaoMarkerInstance {
@@ -36,6 +53,15 @@ export interface KakaoCoord2AddressResult {
 export interface KakaoMapsNamespace {
   load: (callback: () => void) => void;
   LatLng: new (lat: number, lng: number) => KakaoLatLng;
+  LatLngBounds: new () => KakaoLatLngBounds;
+  CustomOverlay: new (options: {
+    position: KakaoLatLng;
+    content: HTMLElement;
+    map?: KakaoMapInstance;
+    yAnchor?: number;
+    xAnchor?: number;
+    zIndex?: number;
+  }) => KakaoCustomOverlayInstance;
   Map: new (
     container: HTMLElement,
     options: { center: KakaoLatLng; level: number }
@@ -155,6 +181,7 @@ export function loadKakaoMapsSdk(): Promise<
       existing.addEventListener(
         "error",
         () => {
+          existing.remove();
           sdkLoadPromise = null;
           resolve({ status: "load_failed" });
         },
@@ -171,6 +198,7 @@ export function loadKakaoMapsSdk(): Promise<
     script.dataset.kakaoMapsSdk = "true";
     script.onload = finishReady;
     script.onerror = () => {
+      script.remove();
       sdkLoadPromise = null;
       resolve({ status: "load_failed" });
     };

@@ -8,6 +8,8 @@ import {
   CalendarDays,
   ChevronRight,
   Lock,
+  List,
+  Map as MapIcon,
   MapPin,
   Plus,
   RefreshCw,
@@ -26,6 +28,9 @@ import { FirstLoginProfileModal } from "@/components/profile/first-login-profile
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { GuestApplyForm } from "@/components/session/guest-apply-form";
+import { GuestRecruitMapView } from "@/components/map/guest-recruit-map-view";
+import { LoadMoreFooter } from "@/components/ui/load-more-footer";
+import { getNextVisibleCount, sliceVisibleItems } from "@/lib/list-pagination";
 import { siteConfig } from "@/config/site";
 import {
   MAX_OWNED_CLUBS_PER_USER,
@@ -110,6 +115,9 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [activeGuestSessionId, setActiveGuestSessionId] = useState<number | null>(null);
   const [guestAppliedIds, setGuestAppliedIds] = useState<Record<number, string>>({});
   const [guestRegionFilter, setGuestRegionFilter] = useState<string>("all");
+  const [guestViewMode, setGuestViewMode] = useState<"list" | "map">("list");
+  const [guestListVisibleCount, setGuestListVisibleCount] = useState(10);
+  const [clubListVisibleCount, setClubListVisibleCount] = useState(12);
   const [guestRegionManual, setGuestRegionManual] = useState<boolean>(false);
   const [guestRegionSource, setGuestRegionSource] = useState<
     "none" | "profile" | "club" | "manual"
@@ -857,10 +865,11 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   value={guestRegionFilter}
                   onChange={(e) => {
                     setGuestRegionFilter(e.target.value);
+                    setGuestListVisibleCount(10);
                     setGuestRegionManual(true);
                     setGuestRegionSource("manual");
                   }}
-                  className="flex-1 rounded-xl border border-amber-200 bg-amber-50/40 px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600"
+                  className="min-w-0 flex-1 rounded-xl border border-amber-200 bg-amber-50/40 px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600"
                 >
                   <option value="all">전체 지역</option>
                   {KOREA_REGIONS.map((reg) => (
@@ -869,6 +878,30 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                     </option>
                   ))}
                 </select>
+                <div className="flex shrink-0 rounded-xl bg-slate-100 p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setGuestViewMode("list")}
+                    aria-pressed={guestViewMode === "list"}
+                    className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 transition ${
+                      guestViewMode === "list" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"
+                    }`}
+                  >
+                    <List className="h-3 w-3" />
+                    목록
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGuestViewMode("map")}
+                    aria-pressed={guestViewMode === "map"}
+                    className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 transition ${
+                      guestViewMode === "map" ? "bg-white text-teal-800 shadow-2xs" : "text-slate-500"
+                    }`}
+                  >
+                    <MapIcon className="h-3 w-3" />
+                    지도
+                  </button>
+                </div>
                 {guestRegionFilter !== "all" && (
                   <button
                     type="button"
@@ -905,9 +938,23 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                     </button>
                   )}
                 </div>
+              ) : guestViewMode === "map" ? (
+                <GuestRecruitMapView
+                  sessions={filteredGuestSessions}
+                  regionFilter={guestRegionFilter}
+                  myGuestRequests={myActivity.guestRequests}
+                  guestAppliedIds={guestAppliedIds}
+                  onGuestApplied={(sessionId, applicantName) => {
+                    setGuestAppliedIds((prev) => ({
+                      ...prev,
+                      [sessionId]: applicantName,
+                    }));
+                    void loadMyActivity();
+                  }}
+                />
               ) : (
                 <div className="mt-2.5 space-y-2.5">
-                  {filteredGuestSessions.map((item) => {
+                  {sliceVisibleItems(filteredGuestSessions, guestListVisibleCount).visibleItems.map((item) => {
                     const isOpen = activeGuestSessionId === item.id;
                     const existingGuestReq = myActivity.guestRequests.find(
                       (req) =>
@@ -1034,6 +1081,18 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                       </div>
                     );
                   })}
+                  <LoadMoreFooter
+                    totalCount={filteredGuestSessions.length}
+                    visibleCount={guestListVisibleCount}
+                    initialCount={10}
+                    step={10}
+                    onLoadMore={() =>
+                      setGuestListVisibleCount((c) =>
+                        getNextVisibleCount(c, 10, filteredGuestSessions.length)
+                      )
+                    }
+                    onCollapse={() => setGuestListVisibleCount(10)}
+                  />
                 </div>
               )}
             </section>
@@ -1088,7 +1147,10 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                         type="text"
                         aria-label="클럽명 지역 소개 검색"
                         value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onChange={(e) => {
+                          setSearchQuery(e.target.value);
+                          setClubListVisibleCount(12);
+                        }}
                         placeholder="클럽명 · 지역 · 소개 검색"
                         className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-1.5 pr-3 pl-8 text-xs outline-none focus:border-teal-600 focus:bg-white"
                       />
@@ -1097,7 +1159,10 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                       <select
                         aria-label="지역 필터"
                         value={regionFilter}
-                        onChange={(e) => setRegionFilter(e.target.value)}
+                        onChange={(e) => {
+                          setRegionFilter(e.target.value);
+                          setClubListVisibleCount(12);
+                        }}
                         className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600"
                       >
                         <option value="all">전체 지역</option>
@@ -1110,7 +1175,10 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                       <div className="flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-semibold">
                         <button
                           type="button"
-                          onClick={() => setVisibilityFilter("all")}
+                          onClick={() => {
+                            setVisibilityFilter("all");
+                            setClubListVisibleCount(12);
+                          }}
                           className={`rounded-lg px-2.5 py-1 transition ${
                             visibilityFilter === "all"
                               ? "bg-white text-slate-900 shadow-2xs"
@@ -1121,7 +1189,10 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setVisibilityFilter("public")}
+                          onClick={() => {
+                            setVisibilityFilter("public");
+                            setClubListVisibleCount(12);
+                          }}
                           className={`rounded-lg px-2.5 py-1 transition ${
                             visibilityFilter === "public"
                               ? "bg-white text-slate-900 shadow-2xs"
@@ -1133,7 +1204,10 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                       </div>
                       <button
                         type="button"
-                        onClick={() => setRecruitingOnly((v) => !v)}
+                        onClick={() => {
+                          setRecruitingOnly((v) => !v);
+                          setClubListVisibleCount(12);
+                        }}
                         className={`shrink-0 rounded-xl px-2.5 py-1.5 text-[11px] font-bold ring-1 transition ${
                           recruitingOnly
                             ? "bg-lime-100 text-teal-900 ring-lime-300"
@@ -1157,9 +1231,22 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   </p>
                 ) : (
                   <div className="mt-2.5 space-y-2">
-                    {filteredClubs.map((club) => (
+                    {sliceVisibleItems(filteredClubs, clubListVisibleCount).visibleItems.map((club) => (
                       <ClubDirectoryCard key={club.id} club={club} />
                     ))}
+                    <LoadMoreFooter
+                      totalCount={filteredClubs.length}
+                      visibleCount={clubListVisibleCount}
+                      initialCount={12}
+                      step={12}
+                      unitLabel="개"
+                      onLoadMore={() =>
+                        setClubListVisibleCount((c) =>
+                          getNextVisibleCount(c, 12, filteredClubs.length)
+                        )
+                      }
+                      onCollapse={() => setClubListVisibleCount(12)}
+                    />
                   </div>
                 )}
               </section>

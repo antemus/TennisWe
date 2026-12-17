@@ -9,8 +9,13 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
+import { LoadMoreFooter } from "@/components/ui/load-more-footer";
 import { NumericInput, NumericStringInput } from "@/components/ui/numeric-input";
 import { formatSessionNotice } from "@/lib/kakao-template";
+import {
+  getNextVisibleCount,
+  sliceVisibleItems,
+} from "@/lib/list-pagination";
 import {
   extractRecentClubLocations,
   type SelectedCourtLocation,
@@ -60,6 +65,7 @@ export default function ClubSessionsPage() {
   const canCreateSession = role === "admin" || role === "member";
 
   const [filter, setFilter] = useState<FilterKey>("all");
+  const [visibleSessionCount, setVisibleSessionCount] = useState(10);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -769,9 +775,12 @@ export default function ClubSessionsPage() {
           <button
             key={item.key}
             type="button"
-            onClick={() => setFilter(item.key)}
+            onClick={() => {
+              setFilter(item.key);
+              setVisibleSessionCount(10);
+            }}
             className={cn(
-              "shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition",
+              "shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition",
               filter === item.key
                 ? "bg-slate-900 text-white"
                 : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
@@ -789,7 +798,7 @@ export default function ClubSessionsPage() {
             해당 조건의 모임이 없습니다.
           </div>
         ) : (
-          filtered.map((session) => {
+          sliceVisibleItems(filtered, visibleSessionCount).visibleItems.map((session) => {
             const sessionParticipants = participants.filter(
               (p) => p.sessionId === session.id && p.status !== "canceled"
             );
@@ -979,6 +988,18 @@ export default function ClubSessionsPage() {
             );
           })
         )}
+        <LoadMoreFooter
+          totalCount={filtered.length}
+          visibleCount={visibleSessionCount}
+          initialCount={10}
+          step={10}
+          onLoadMore={() =>
+            setVisibleSessionCount((c) =>
+              getNextVisibleCount(c, 10, filtered.length)
+            )
+          }
+          onCollapse={() => setVisibleSessionCount(10)}
+        />
       </div>
 
       <CourtLocationPickerModal

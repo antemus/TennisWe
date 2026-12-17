@@ -3,7 +3,12 @@
 import { BookOpen, Calendar, ClipboardPaste, Plus, Trash2, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
+import { LoadMoreFooter } from "@/components/ui/load-more-footer";
 import { NumericInput } from "@/components/ui/numeric-input";
+import {
+  getNextVisibleCount,
+  sliceVisibleItems,
+} from "@/lib/list-pagination";
 import {
   LEDGER_CATEGORIES,
   computeClubLedgerSummary,
@@ -64,6 +69,7 @@ export function ClubLedgerCard({
   const [periodPreset, setPeriodPreset] = useState<LedgerPeriodPreset>("all");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
+  const [visibleLedgerCount, setVisibleLedgerCount] = useState(15);
 
   const [showLedgerForm, setShowLedgerForm] = useState(false);
   const [ledgerEntryType, setLedgerEntryType] = useState<LedgerEntryType>("expense");
@@ -564,9 +570,12 @@ export function ClubLedgerCard({
             <button
               key={f.key}
               type="button"
-              onClick={() => setLedgerFilter(f.key)}
+              onClick={() => {
+                setLedgerFilter(f.key);
+                setVisibleLedgerCount(15);
+              }}
               className={cn(
-                "rounded-full px-3 py-1 text-[11px] font-semibold transition",
+                "shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold transition",
                 ledgerFilter === f.key
                   ? "bg-slate-900 text-white"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -583,9 +592,12 @@ export function ClubLedgerCard({
             <button
               key={p.key}
               type="button"
-              onClick={() => setPeriodPreset(p.key)}
+              onClick={() => {
+                setPeriodPreset(p.key);
+                setVisibleLedgerCount(15);
+              }}
               className={cn(
-                "rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition",
+                "shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition",
                 periodPreset === p.key
                   ? "bg-teal-700 text-white"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -602,7 +614,10 @@ export function ClubLedgerCard({
               aria-label="조회 시작일"
               type="date"
               value={customFrom}
-              onChange={(e) => setCustomFrom(e.target.value)}
+              onChange={(e) => {
+                setCustomFrom(e.target.value);
+                setVisibleLedgerCount(15);
+              }}
               className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] outline-none"
             />
             <span className="text-slate-400">~</span>
@@ -610,7 +625,10 @@ export function ClubLedgerCard({
               aria-label="조회 종료일"
               type="date"
               value={customTo}
-              onChange={(e) => setCustomTo(e.target.value)}
+              onChange={(e) => {
+                setCustomTo(e.target.value);
+                setVisibleLedgerCount(15);
+              }}
               className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] outline-none"
             />
             {(customFrom || customTo) && (
@@ -619,6 +637,7 @@ export function ClubLedgerCard({
                 onClick={() => {
                   setCustomFrom("");
                   setCustomTo("");
+                  setVisibleLedgerCount(15);
                 }}
                 className="ml-auto text-[11px] font-semibold text-slate-500 hover:text-slate-800"
               >
@@ -676,7 +695,8 @@ export function ClubLedgerCard({
               </span>
             </li>
           )}
-        {filteredLedgerEntries.map((entry) => (
+        {sliceVisibleItems(filteredLedgerEntries, visibleLedgerCount).visibleItems.map(
+          (entry) => (
           <li
             key={entry.id}
             className="flex items-center justify-between gap-2 py-2.5 text-xs"
@@ -739,6 +759,18 @@ export function ClubLedgerCard({
             </li>
           )}
       </ul>
+      <LoadMoreFooter
+        totalCount={filteredLedgerEntries.length}
+        visibleCount={visibleLedgerCount}
+        initialCount={15}
+        step={15}
+        onLoadMore={() =>
+          setVisibleLedgerCount((c) =>
+            getNextVisibleCount(c, 15, filteredLedgerEntries.length)
+          )
+        }
+        onCollapse={() => setVisibleLedgerCount(15)}
+      />
     </section>
   );
 }
