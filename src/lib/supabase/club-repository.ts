@@ -33,6 +33,7 @@ import {
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { resolveEffectiveCareerMonths, slugifyClubName } from "@/lib/utils";
 import type {
+  AttendanceNoticeKind,
   Club,
   ClubMember,
   ClubRole,
@@ -1187,7 +1188,10 @@ export async function joinSessionDb(
 
 export async function cancelSelfSessionDb(
   sessionId: number
-): Promise<{ promotedDisplayName: string | null }> {
+): Promise<{
+  promotedDisplayName: string | null;
+  cancelNoticeStatus: AttendanceNoticeKind;
+}> {
   const supabase = getClientOrThrow();
   const { data, error } = await supabase.rpc("cancel_session", {
     p_session_id: sessionId,
@@ -1195,15 +1199,45 @@ export async function cancelSelfSessionDb(
   if (error) {
     throw new Error(error.message);
   }
-  const result = (data ?? {}) as { promoted_display_name?: string | null };
-  return { promotedDisplayName: result.promoted_display_name ?? null };
+  const result = (data ?? {}) as {
+    promoted_display_name?: string | null;
+    cancel_notice_status?: AttendanceNoticeKind | null;
+  };
+  return {
+    promotedDisplayName: result.promoted_display_name ?? null,
+    cancelNoticeStatus: result.cancel_notice_status ?? "none",
+  };
 }
 
 export async function adminCancelParticipantDb(
   sessionId: number,
   participantId: number
-): Promise<{ promotedDisplayName: string | null }> {
+): Promise<{
+  promotedDisplayName: string | null;
+  cancelNoticeStatus: AttendanceNoticeKind;
+}> {
   const supabase = getClientOrThrow();
+
+  const { data: rpcData, error: rpcErr } = await supabase.rpc(
+    "admin_cancel_participant",
+    {
+      p_session_id: sessionId,
+      p_participant_id: participantId,
+    }
+  );
+  if (!rpcErr && rpcData) {
+    const res = rpcData as {
+      promoted_display_name?: string | null;
+      cancel_notice_status?: AttendanceNoticeKind | null;
+    };
+    return {
+      promotedDisplayName: res.promoted_display_name ?? null,
+      cancelNoticeStatus: res.cancel_notice_status ?? "none",
+    };
+  }
+  if (rpcErr && !isMissingSchemaError(rpcErr, "admin_cancel_participant")) {
+    throw new Error(rpcErr.message);
+  }
 
   const { data: target, error: tErr } = await supabase
     .from("session_participants")
@@ -1258,7 +1292,7 @@ export async function adminCancelParticipantDb(
     const [{ data: sessRow }, { count: confirmedAfter }] = await Promise.all([
       supabase
         .from("sessions")
-        .select("status, capacity, ends_at")
+        .select("status, capacity, starts_at, ends_at")
         .eq("id", sessionId)
         .single(),
       supabase
@@ -1271,11 +1305,14 @@ export async function adminCancelParticipantDb(
     const sessInfo = sessRow as {
       status?: string;
       capacity?: number;
+      starts_at?: string;
       ends_at?: string;
     } | null;
     if (
       sessInfo?.status === "closed" &&
       (confirmedAfter ?? 0) < (sessInfo.capacity ?? 0) &&
+      sessInfo.starts_at &&
+      Date.parse(sessInfo.starts_at) > Date.now() &&
       sessInfo.ends_at &&
       Date.parse(sessInfo.ends_at) > Date.now()
     ) {
@@ -1286,7 +1323,7 @@ export async function adminCancelParticipantDb(
     }
   }
 
-  return { promotedDisplayName };
+  return { promotedDisplayName, cancelNoticeStatus: "none" };
 }
 
 export async function submitGuestRequestDb(
@@ -1374,7 +1411,7 @@ export async function submitGuestRequestDb(
       error.message.toLowerCase().includes("row-level security")
     ) {
       throw new Error(
-        "정회원 대리(지인) 게스트 신청 권한이 DB에 아직 반영되지 않았습니다. Supabase SQL Editor에서 202612170001_member_proxy_guest_request.sql을 실행해 주세요."
+        "정회원 대리(지인) 게스트 신청 권한이 DB에 아직 반영되지 않았습니다. Supabase SQL Editor에서 202612170001_member_proxy_guest_request.sql 및 202612180001_cancel_notice_and_session_status.sql을 실행해 주세요."
       );
     }
     throw new Error(error.message);
@@ -1609,6 +1646,56 @@ export async function replaceBracketDb(
   }
 
   for (const match of matches) {
+    await insertMatchRowWithPlayers(supabase, sessionId, match);
+  }
+}
+
+export async function replaceUnscoredBracketDb(
+  sessionId: number,
+  newUnscoredMatches: Match[]
+): Promise<void> {
+  const supabase = getClientOrThrow();
+
+  const { data: existingMatches, error: fetchErr } = await supabase
+    .from("matches")
+    .select("id, status, team_a_score, team_b_score")
+    .eq("session_id", sessionId);
+
+  if (fetchErr) {
+    throw new Error(
+      `대진표 조회 오류(${fetchErr.message}). ${BRACKET_MIGRATION_HINT}`
+    );
+  }
+
+  const unscoredIds = (
+    (existingMatches ?? []) as Array<{
+      id: number;
+      status: string;
+      team_a_score: number | null;
+      team_b_score: number | null;
+    }>
+  )
+    .filter(
+      (row) =>
+        row.status !== "completed" &&
+        row.team_a_score == null &&
+        row.team_b_score == null
+    )
+    .map((row) => row.id);
+
+  if (unscoredIds.length > 0) {
+    const { error: delErr } = await supabase
+      .from("matches")
+      .delete()
+      .in("id", unscoredIds);
+    if (delErr) {
+      throw new Error(
+        `남은 경기 초기화 오류(${delErr.message}). ${BRACKET_MIGRATION_HINT}`
+      );
+    }
+  }
+
+  for (const match of newUnscoredMatches) {
     await insertMatchRowWithPlayers(supabase, sessionId, match);
   }
 }

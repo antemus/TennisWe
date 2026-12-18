@@ -165,6 +165,8 @@ export interface SessionParticipant {
   earlyLeaveStatus?: AttendanceNoticeKind;
   availableFromRound?: number | null;
   availableUntilRound?: number | null;
+  cancelStatus?: AttendanceNoticeKind;
+  canceledAt?: string | null;
 }
 
 export interface UpdateParticipantAttendanceInput {

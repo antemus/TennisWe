@@ -36,10 +36,12 @@ import {
   countSessionScoredMatches,
   deleteMatchInSnapshot,
   isBeforePreNoticeDeadline,
+  isMatchScored,
   isSessionMemberBracketEditExpired,
   ntrpToInitialElo,
   recordMatchScoreInSnapshot,
   replaceSessionMatchesInSnapshot,
+  replaceUnscoredSessionMatchesInSnapshot,
   setParticipantAttendanceNoticeInSnapshot,
   updateMatchInSnapshot,
   updateParticipantAttendanceInSnapshot,
@@ -106,6 +108,7 @@ import {
   recordMatchScoreDb,
   removeMembershipDueDb,
   replaceBracketDb,
+  replaceUnscoredBracketDb,
   requestMembershipDuePaymentDb,
   requestSettlementPaymentDb,
   reviewGuestRequestDb,
@@ -129,6 +132,7 @@ import {
 } from "@/lib/supabase/club-repository";
 import { resolveEffectiveCareerMonths, slugifyClubName } from "@/lib/utils";
 import type {
+  AttendanceNoticeKind,
   Club,
   ClubMember,
   ClubSnapshot,
@@ -273,6 +277,7 @@ interface DemoContextValue {
   ) => Promise<{
     canceledName: string;
     promotedName: string | null;
+    cancelNoticeStatus: AttendanceNoticeKind;
   }>;
   submitGuestRequest: (slug: string, input: SubmitGuestRequestInput) => Promise<void>;
   reviewGuestRequest: (
@@ -297,6 +302,8 @@ interface DemoContextValue {
   ) => Promise<{
     matches: Match[];
     fairness: BracketFairnessSummary;
+    generatedCount: number;
+    preservedCount: number;
   }>;
   recordMatchScore: (
     slug: string,
@@ -1411,6 +1418,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         return {
           canceledName,
           promotedName: res.promotedDisplayName,
+          cancelNoticeStatus: res.cancelNoticeStatus,
         };
       }
 
@@ -1419,6 +1427,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       return {
         canceledName: result.canceled.displayName,
         promotedName: result.promoted?.displayName ?? null,
+        cancelNoticeStatus: result.canceled.cancelStatus ?? "none",
       };
     },
     [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
@@ -1502,15 +1511,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const current = requireSnapshot(slug);
       const effectiveRole = assertCanManageBracket(slug, current, sessionId);
       const scoredCount = countSessionScoredMatches(current.matches, sessionId);
-      if (scoredCount > 0) {
-        if (!options.allowOverwriteScored) {
-          throw new Error(
-            `이미 점수가 입력된 경기가 ${scoredCount}건 있어 대진표를 바로 다시 섞을 수 없습니다.`
-          );
-        }
-        if (effectiveRole !== "admin") {
-          throw new Error("점수가 기록된 대진표 초기화는 운영진만 실행할 수 있습니다.");
-        }
+      if (scoredCount > 0 && options.allowOverwriteScored && effectiveRole !== "admin") {
+        throw new Error("점수가 기록된 대진표 초기화는 운영진만 실행할 수 있습니다.");
       }
       const confirmed = current.participants.filter(
         (p) => p.sessionId === sessionId && p.status === "confirmed"
@@ -1534,6 +1536,47 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const startMatchId =
         current.matches.reduce((max, m) => Math.max(max, m.id), 0) + 1;
 
+      if (scoredCount > 0 && !options.allowOverwriteScored) {
+        const lockedMatches = current.matches.filter(
+          (m) => m.sessionId === sessionId && isMatchScored(m)
+        );
+        const newMatches = generateBracketMatches(players, {
+          sessionId,
+          format: options.format,
+          rounds: options.rounds,
+          courtCount: options.courtCount,
+          startMatchId,
+          seed: options.seed,
+          lockedMatches,
+        });
+        const combinedMatches = [...lockedMatches, ...newMatches];
+        const fairness = summarizeBracketFairness(players, combinedMatches);
+
+        if (getClubMode(slug) === "live") {
+          await replaceUnscoredBracketDb(sessionId, newMatches);
+          await refreshClub(slug);
+          return {
+            matches: combinedMatches,
+            fairness,
+            generatedCount: newMatches.length,
+            preservedCount: lockedMatches.length,
+          };
+        }
+
+        const updated = replaceUnscoredSessionMatchesInSnapshot(
+          current,
+          sessionId,
+          newMatches
+        );
+        persistSnapshots({ ...snapshots, [slug]: updated });
+        return {
+          matches: combinedMatches,
+          fairness,
+          generatedCount: newMatches.length,
+          preservedCount: lockedMatches.length,
+        };
+      }
+
       const matches = generateBracketMatches(players, {
         sessionId,
         format: options.format,
@@ -1548,12 +1591,22 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       if (getClubMode(slug) === "live") {
         await replaceBracketDb(sessionId, matches);
         await refreshClub(slug);
-        return { matches, fairness };
+        return {
+          matches,
+          fairness,
+          generatedCount: matches.length,
+          preservedCount: 0,
+        };
       }
 
       const updated = replaceSessionMatchesInSnapshot(current, sessionId, matches);
       persistSnapshots({ ...snapshots, [slug]: updated });
-      return { matches, fairness };
+      return {
+        matches,
+        fairness,
+        generatedCount: matches.length,
+        preservedCount: 0,
+      };
     },
     [
       assertCanManageBracket,

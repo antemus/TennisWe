@@ -101,6 +101,8 @@ describe("club-mapper", () => {
           early_leave_status: "pre",
           available_from_round: 2,
           available_until_round: 3,
+          cancel_notice_status: "post",
+          canceled_at: "2026-12-18T18:30:00+09:00",
         },
       ],
       guestRequests: [],
@@ -198,6 +200,10 @@ describe("club-mapper", () => {
     expect(snapshot.participants[1].earlyLeaveStatus).toBe("pre");
     expect(snapshot.participants[1].availableFromRound).toBe(2);
     expect(snapshot.participants[1].availableUntilRound).toBe(3);
+    expect(snapshot.participants[0].cancelStatus).toBe("none");
+    expect(snapshot.participants[1].cancelStatus).toBe("post");
+    expect(snapshot.participants[1].canceledAt).toBe("2026-12-18T18:30:00+09:00");
+    expect(snapshot.sessions[0].status).toBe("closed");
     expect(snapshot.matches[0].players[0].displayName).toBe("박방장");
     expect(snapshot.membershipDues[0].memberName).toBe("김회원");
     expect(snapshot.settlementItems[0].weight).toBe(1);

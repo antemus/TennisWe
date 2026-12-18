@@ -38,7 +38,10 @@ import {
   isBeforePreNoticeDeadline,
 } from "@/lib/elo";
 import { extractRecentClubLocations } from "@/lib/map-utils";
-import { parseSessionTitle } from "@/lib/session-title-parser";
+import {
+  insertWeekdayIntoSessionTitle,
+  parseSessionTitle,
+} from "@/lib/session-title-parser";
 import {
   canViewRealName,
   canViewSessionPrivateData,
@@ -253,6 +256,9 @@ export default function SessionDetailPage() {
   const waitlisted = sessionParticipants
     .filter((p) => p.status === "waitlisted")
     .sort((a, b) => (a.waitlistOrder ?? 999) - (b.waitlistOrder ?? 999));
+  const postCanceledParticipants = sessionParticipants.filter(
+    (p) => p.status === "canceled" && p.cancelStatus === "post"
+  );
 
   const myParticipation = selectedMember
     ? sessionParticipants.find(
@@ -532,12 +538,12 @@ export default function SessionDetailPage() {
                       ? "시작 직전"
                       : `시작 ${preNoticePolicy.cutoffHours}시간 전`}
                   </strong>
-                  ({preNoticePolicy.deadlineLabel}까지) 등록하면 <strong>사전</strong>으로
-                  처리되어 사후 지참/조퇴 이력에 포함되지 않으며, 대진표 편성에 자동 반영됩니다.
+                  ({preNoticePolicy.deadlineLabel}까지) 등록·취소하면 <strong>사전</strong>으로
+                  처리되어 사후 지참·조퇴·취소 이력에 포함되지 않으며, 대진표 편성에 자동 반영됩니다.
                 </>
               ) : (
                 <>
-                  마감 시간 전에 등록하면 <strong>사전</strong>으로 처리되어 사후 지참/조퇴
+                  마감 시간 전에 등록·취소하면 <strong>사전</strong>으로 처리되어 사후 지참·조퇴·취소
                   이력에 포함되지 않으며, 대진표 편성에 자동 반영됩니다.
                 </>
               )}
@@ -546,8 +552,8 @@ export default function SessionDetailPage() {
         ) : (
           <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
             {preNoticePolicy
-              ? `사전 예정 마감(${preNoticePolicy.deadlineLabel}, 시작 ${preNoticePolicy.cutoffHours}시간 전)이 지나 사전 등록이 마감되었습니다. 대진표 화면에서 지참·조퇴 체크 시 `
-              : "사전 예정 등록이 마감되었습니다. 대진표 화면에서 지참·조퇴 체크 시 "}
+              ? `사전 예정 마감(${preNoticePolicy.deadlineLabel}, 시작 ${preNoticePolicy.cutoffHours}시간 전)이 지나 사전 등록이 마감되었습니다. 대진표에서 지참·조퇴 체크하거나 참석 취소 시 `
+              : "사전 예정 등록이 마감되었습니다. 대진표에서 지참·조퇴 체크하거나 참석 취소 시 "}
             <strong>사후</strong>로 자동 기록됩니다.
           </p>
         )}
@@ -627,7 +633,7 @@ export default function SessionDetailPage() {
     try {
       await updateSession(slug, session.id, {
         type: role === "member" ? "flash" : editType,
-        title: editTitle,
+        title: insertWeekdayIntoSessionTitle(editTitle),
         startsAt: `${editDateStr}T${editStartTime}:00+09:00`,
         endsAt: `${editDateStr}T${editEndTime}:00+09:00`,
         location: editLocation,
@@ -709,19 +715,36 @@ export default function SessionDetailPage() {
     }
   }
 
-  async function handleCancelParticipant(participantId: number, isSelf = false) {
+  async function handleCancelParticipant(
+    participantId: number,
+    isSelf = false,
+    wasConfirmed = false
+  ) {
     if (!session) return;
+    if (
+      isSelf &&
+      wasConfirmed &&
+      !sessionBeforePreDeadline &&
+      typeof window !== "undefined" &&
+      !window.confirm(
+        "사전 마감 시간이 지나 참석 취소 시 '사후 취소'로 기록됩니다. 정말 취소하시겠습니까?"
+      )
+    ) {
+      return;
+    }
     try {
       const res = await cancelParticipation(slug, session.id, participantId, isSelf);
+      const postSuffix =
+        res.cancelNoticeStatus === "post" ? " (사후 취소로 기록됨)" : "";
       if (res.promotedName) {
         setFeedback({
           type: "promoted",
-          text: `🎉 ${res.canceledName} 님 취소로 ${res.promotedName} 님이 대기 1순위에서 자동 확정되었습니다!`,
+          text: `🎉 ${res.canceledName} 님 취소로 ${res.promotedName} 님이 대기 1순위에서 자동 확정되었습니다!${postSuffix}`,
         });
       } else {
         setFeedback({
           type: "info",
-          text: `${res.canceledName} 님의 신청이 취소되었습니다.`,
+          text: `${res.canceledName} 님의 신청이 취소되었습니다.${postSuffix}`,
         });
       }
     } catch (err) {
@@ -844,20 +867,18 @@ export default function SessionDetailPage() {
             className={cn(
               "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold",
               session.status === "open"
-                ? isFull
+                ? "bg-emerald-100 text-emerald-800"
+                : session.status === "closed"
                   ? "bg-amber-100 text-amber-800"
-                  : "bg-emerald-100 text-emerald-800"
-                : session.status === "canceled"
-                  ? "bg-rose-100 text-rose-800"
-                  : "bg-slate-100 text-slate-700"
+                  : session.status === "canceled"
+                    ? "bg-rose-100 text-rose-800"
+                    : "bg-slate-100 text-slate-700"
             )}
           >
             {session.status === "open"
-              ? isFull
-                ? "대기접수"
-                : "모집중"
+              ? "모집중"
               : session.status === "closed"
-                ? "모집마감"
+                ? "마감"
                 : session.status === "canceled"
                   ? "모임취소"
                   : "종료"}
@@ -1043,6 +1064,7 @@ export default function SessionDetailPage() {
                     <button
                       type="button"
                       onClick={() => {
+                        if (parsed.titleWithWeekday) setEditTitle(parsed.titleWithWeekday);
                         if (parsed.dateStr) setEditDateStr(parsed.dateStr);
                         if (parsed.startTime) {
                           setEditStartTime(parsed.startTime);
@@ -1071,7 +1093,22 @@ export default function SessionDetailPage() {
                 type="text"
                 required
                 value={editTitle}
-                onChange={(e) => setEditTitle(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  const formatted =
+                    next.length > editTitle.length
+                      ? insertWeekdayIntoSessionTitle(next, {
+                          requireTrailingWhitespace: true,
+                        })
+                      : next;
+                  setEditTitle(formatted);
+                }}
+                onBlur={() => {
+                  const withWeekday = insertWeekdayIntoSessionTitle(editTitle);
+                  if (withWeekday !== editTitle) {
+                    setEditTitle(withWeekday);
+                  }
+                }}
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
               />
             </div>
@@ -1468,7 +1505,13 @@ export default function SessionDetailPage() {
             {myParticipation ? (
               <button
                 type="button"
-                onClick={() => void handleCancelParticipant(myParticipation.id, true)}
+                onClick={() =>
+                  void handleCancelParticipant(
+                    myParticipation.id,
+                    true,
+                    myParticipation.status === "confirmed"
+                  )
+                }
                 className="shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
               >
                 {myParticipation.status === "confirmed" ? "참석 취소" : "대기 취소"}
@@ -1596,11 +1639,15 @@ export default function SessionDetailPage() {
               ? "동반 지인 등 다른 게스트를 대신 신청하려면 위 '지인 게스트 신청' 버튼을 눌러 정보를 입력해 주세요."
               : "로그인한 외부 게스트가 링크로 신청하면 운영진 승인 후 명단에 편입됩니다."}
           </p>
-        ) : session.status !== "open" ? (
+        ) : !(isClubMemberSessionRole
+            ? session.status === "open" || session.status === "closed"
+            : session.status === "open") ? (
           <p className="mt-2 text-xs text-slate-500">
             {session.status === "canceled"
               ? "취소된 모임이어서 게스트 신청을 받을 수 없습니다."
-              : "현재 모집 중인 모임이 아니어서 게스트 신청이 마감되었습니다."}
+              : session.status === "completed"
+                ? "종료된 모임이어서 게스트 신청이 마감되었습니다."
+                : "현재 모집 중인 모임이 아니어서 게스트 신청이 마감되었습니다."}
           </p>
         ) : (
           <form onSubmit={handleGuestSubmit} className="mt-3 space-y-2.5">
@@ -1608,6 +1655,12 @@ export default function SessionDetailPage() {
               <p className="rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2 text-[11px] leading-relaxed text-teal-900">
                 본인이 정회원인 모임입니다. 동반 지인 등 <strong>다른 게스트의 정보</strong>를
                 직접 입력해 신청할 수 있습니다. (내 프로필은 변경되지 않습니다.)
+                {session.status === "closed" && (
+                  <span className="mt-1 block font-semibold text-amber-800">
+                    ※ 현재 모임은 마감 상태이지만, 지인 게스트 신청은 가능합니다. (승인 시
+                    여석 또는 대기열에 반영)
+                  </span>
+                )}
               </p>
             )}
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_76px] gap-1.5">
@@ -1874,6 +1927,45 @@ export default function SessionDetailPage() {
                   )}
                 </div>
               </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Post-deadline Cancellations */}
+      {canViewThisSession && postCanceledParticipants.length > 0 && (
+        <section className="rounded-2xl border border-rose-200/80 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900">
+              사후 취소 ({postCanceledParticipants.length}명)
+            </h3>
+            <span className="text-[11px] font-medium text-rose-700">
+              사전 마감 이후 참석 취소
+            </span>
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {postCanceledParticipants.map((p) => {
+              const realName = resolveParticipantRealName(
+                p,
+                memberById,
+                guestRequestById
+              );
+              const label = formatMemberDisplayName(
+                p.displayName,
+                realName,
+                showRealNames
+              );
+              return (
+                <span
+                  key={p.id}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-900"
+                >
+                  <span>{label}</span>
+                  <span className="rounded bg-rose-100 px-1 py-0.2 text-[10px] font-bold text-rose-700">
+                    사후 취소
+                  </span>
+                </span>
               );
             })}
           </div>

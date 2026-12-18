@@ -309,7 +309,6 @@ export default function BracketPage() {
 
   async function handleGenerate(allowOverwriteScored = false) {
     if (!selectedSession) return;
-    if (hasScoredMatches && !allowOverwriteScored) return;
 
     setFeedback(null);
     setEditingMatchId(null);
@@ -326,7 +325,10 @@ export default function BracketPage() {
       setConfirmResetBracket(false);
       setFeedback({
         type: "ok",
-        text: `✅ ${formatMatchFormatLabel(selectedFormat)} ${res.matches.length}경기가 생성되었습니다 (1인 ${res.fairness.minGames}~${res.fairness.maxGames}경기 · 파트너 중복 ${res.fairness.partnerRepeats}회).`,
+        text:
+          res.preservedCount > 0
+            ? `✅ 점수 기록 ${res.preservedCount}경기를 유지하고 남은 ${res.generatedCount}경기를 다시 섞었습니다 (1인 ${res.fairness.minGames}~${res.fairness.maxGames}경기 · 파트너 중복 ${res.fairness.partnerRepeats}회).`
+            : `✅ ${formatMatchFormatLabel(selectedFormat)} ${res.matches.length}경기가 생성되었습니다 (1인 ${res.fairness.minGames}~${res.fairness.maxGames}경기 · 파트너 중복 ${res.fairness.partnerRepeats}회).`,
       });
     } catch (err) {
       setFeedback({
@@ -511,18 +513,11 @@ export default function BracketPage() {
                 {canManageBracket && (
                   <button
                     type="button"
-                    disabled={generating || hasScoredMatches}
+                    disabled={generating}
                     onClick={() => void handleGenerate(false)}
-                    className={cn(
-                      "inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold transition",
-                      hasScoredMatches
-                        ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400"
-                        : "bg-teal-700 text-white shadow-xs hover:bg-teal-800 active:scale-[0.99] disabled:opacity-60"
-                    )}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-teal-800 active:scale-[0.99] disabled:opacity-60"
                   >
-                    {hasScoredMatches ? (
-                      <Lock className="h-3.5 w-3.5" />
-                    ) : matches.length > 0 ? (
+                    {matches.length > 0 ? (
                       <RefreshCw className="h-3.5 w-3.5" />
                     ) : (
                       <Sparkles className="h-3.5 w-3.5" />
@@ -531,7 +526,7 @@ export default function BracketPage() {
                       {generating
                         ? "생성 중..."
                         : hasScoredMatches
-                          ? "기록 보호 중"
+                          ? "남은 경기 다시 섞기"
                           : matches.length > 0
                             ? "다시 섞기"
                             : "자동 대진표 생성"}
@@ -604,9 +599,7 @@ export default function BracketPage() {
                 <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium">
-                      {role === "admin"
-                        ? `점수가 입력된 경기 ${scoredMatchCount}건이 있어 실수 방지를 위해 다시 섞기가 잠겨 있습니다.`
-                        : `점수가 입력된 경기 ${scoredMatchCount}건이 있어 대진표를 다시 섞을 수 없습니다. 초기화가 필요하면 운영진에게 요청해 주세요.`}
+                      {`점수가 기록된 경기 ${scoredMatchCount}건은 유지되며, 점수가 없는 남은 경기만 다시 섞을 수 있습니다.`}
                     </span>
                     {role === "admin" && (
                       <button
@@ -614,7 +607,7 @@ export default function BracketPage() {
                         onClick={() => setConfirmResetBracket((prev) => !prev)}
                         className="shrink-0 font-bold text-rose-700 underline underline-offset-2 hover:text-rose-900"
                       >
-                        {confirmResetBracket ? "접기" : "초기화 후 다시 섞기..."}
+                        {confirmResetBracket ? "접기" : "전체 초기화 후 다시 섞기..."}
                       </button>
                     )}
                   </div>

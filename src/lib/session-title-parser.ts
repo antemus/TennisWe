@@ -2,6 +2,7 @@ import type { ClubRecentLocation } from "@/lib/map-utils";
 
 export interface ParsedSessionTitle {
   dateStr?: string;
+  weekday?: string;
   startTime?: string;
   endTime?: string;
   location?: string;
@@ -10,9 +11,24 @@ export interface ParsedSessionTitle {
   locationLng?: number | null;
   locationMapUrl?: string;
   matchedRecentLocation?: boolean;
+  courtEnvironment?: "실내" | "실외";
   courtInfo?: string;
   courtCount?: number;
+  titleWithWeekday?: string;
   hasAny: boolean;
+}
+
+const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"] as const;
+
+export function getWeekdayFromDateStr(dateStr: string): string | undefined {
+  const m = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return undefined;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (!isValidMonthDay(year, month, day)) return undefined;
+  const dayIndex = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return WEEKDAYS_KO[dayIndex];
 }
 
 function pad2(n: number): string {
@@ -41,24 +57,42 @@ function resolveYearForMonthDay(month: number, day: number, now: Date): number {
   return currentYear;
 }
 
-function extractDate(
-  text: string,
-  now: Date
-): { dateStr?: string; rest: string } {
+interface ExtractedDateResult {
+  dateStr?: string;
+  weekday?: string;
+  matchStart?: number;
+  matchEnd?: number;
+  hasExplicitWeekday?: boolean;
+  rest: string;
+}
+
+function extractDate(text: string, now: Date): ExtractedDateResult {
   let working = text;
 
   // 1) Explicit YYYY-MM-DD / YYYY.MM.DD / YYYY/MM/DD
   const fullDateMatch = working.match(
-    /(?:^|[\s([·])(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:\s*\(?[월화수목금토일](?:요일)?\)?)?(?=$|[\s)\].,·])/
+    /(^|[\s([·])(\d{4})[-./](\d{1,2})[-./](\d{1,2})(\s*\(?([월화수목금토일])(?:요일)?\)?)?(?=$|[\s)\].,·])/
   );
   if (fullDateMatch) {
-    const year = Number(fullDateMatch[1]);
-    const month = Number(fullDateMatch[2]);
-    const day = Number(fullDateMatch[3]);
+    const lead = fullDateMatch[1];
+    const year = Number(fullDateMatch[2]);
+    const month = Number(fullDateMatch[3]);
+    const day = Number(fullDateMatch[4]);
+    const matchIndex = fullDateMatch.index ?? 0;
     if (isValidMonthDay(year, month, day)) {
-      working = working.replace(fullDateMatch[0], " ");
+      const dateStr = `${year}-${pad2(month)}-${pad2(day)}`;
+      const weekday = getWeekdayFromDateStr(dateStr);
+      const hasExplicitWeekday = Boolean(fullDateMatch[6]);
+      const matchStart = matchIndex + lead.length;
+      const matchEnd = matchIndex + fullDateMatch[0].length;
+      working =
+        working.slice(0, matchIndex) + " " + working.slice(matchEnd);
       return {
-        dateStr: `${year}-${pad2(month)}-${pad2(day)}`,
+        dateStr,
+        weekday,
+        matchStart,
+        matchEnd,
+        hasExplicitWeekday,
         rest: working,
       };
     }
@@ -66,16 +100,28 @@ function extractDate(
 
   // 2) Korean M월 D일
   const korDateMatch = working.match(
-    /(?:^|[\s([·])(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:\s*\(?[월화수목금토일](?:요일)?\)?)?(?=$|[\s)\].,·])/
+    /(^|[\s([·])(\d{1,2})\s*월\s*(\d{1,2})\s*일(\s*\(?([월화수목금토일])(?:요일)?\)?)?(?=$|[\s)\].,·])/
   );
   if (korDateMatch) {
-    const month = Number(korDateMatch[1]);
-    const day = Number(korDateMatch[2]);
+    const lead = korDateMatch[1];
+    const month = Number(korDateMatch[2]);
+    const day = Number(korDateMatch[3]);
     const year = resolveYearForMonthDay(month, day, now);
+    const matchIndex = korDateMatch.index ?? 0;
     if (isValidMonthDay(year, month, day)) {
-      working = working.replace(korDateMatch[0], " ");
+      const dateStr = `${year}-${pad2(month)}-${pad2(day)}`;
+      const weekday = getWeekdayFromDateStr(dateStr);
+      const hasExplicitWeekday = Boolean(korDateMatch[5]);
+      const matchStart = matchIndex + lead.length;
+      const matchEnd = matchIndex + korDateMatch[0].length;
+      working =
+        working.slice(0, matchIndex) + " " + working.slice(matchEnd);
       return {
-        dateStr: `${year}-${pad2(month)}-${pad2(day)}`,
+        dateStr,
+        weekday,
+        matchStart,
+        matchEnd,
+        hasExplicitWeekday,
         rest: working,
       };
     }
@@ -83,12 +129,13 @@ function extractDate(
 
   // 3) Short M/D or M.D (e.g. 12/20, 12.20), avoiding dot-formatted times like 6.30 or 6.30-8.30
   const shortDateRegex =
-    /(?:^|[\s([·])(\d{1,2})([/.])(\d{1,2})(?:\s*\(?[월화수목금토일](?:요일)?\)?)?(?=$|[\s)\].,·~-])/g;
+    /(^|[\s([·])(\d{1,2})([/.])(\d{1,2})(\s*\(?([월화수목금토일])(?:요일)?\)?)?(?=$|[\s)\].,·~-])/g;
   for (const match of working.matchAll(shortDateRegex)) {
     const full = match[0];
-    const monthStr = match[1];
-    const sep = match[2];
-    const dayStr = match[3];
+    const lead = match[1];
+    const monthStr = match[2];
+    const sep = match[3];
+    const dayStr = match[4];
     const matchIndex = match.index ?? 0;
 
     if (sep === ".") {
@@ -113,18 +160,53 @@ function extractDate(
     const day = Number(dayStr);
     const year = resolveYearForMonthDay(month, day, now);
     if (isValidMonthDay(year, month, day)) {
+      const dateStr = `${year}-${pad2(month)}-${pad2(day)}`;
+      const weekday = getWeekdayFromDateStr(dateStr);
+      const hasExplicitWeekday = Boolean(match[6]);
+      const matchStart = matchIndex + lead.length;
+      const matchEnd = matchIndex + full.length;
       working =
-        working.slice(0, matchIndex) +
-        " " +
-        working.slice(matchIndex + full.length);
+        working.slice(0, matchIndex) + " " + working.slice(matchEnd);
       return {
-        dateStr: `${year}-${pad2(month)}-${pad2(day)}`,
+        dateStr,
+        weekday,
+        matchStart,
+        matchEnd,
+        hasExplicitWeekday,
         rest: working,
       };
     }
   }
 
   return { rest: working };
+}
+
+/**
+ * Inserts `(요일)` next to a recognized date in the session title when no weekday is already present.
+ */
+export function insertWeekdayIntoSessionTitle(
+  rawTitle: string,
+  options?: { now?: Date; requireTrailingWhitespace?: boolean }
+): string {
+  if (!rawTitle) return rawTitle;
+  const now = options?.now ?? new Date();
+  const dateRes = extractDate(rawTitle, now);
+  if (
+    !dateRes.dateStr ||
+    !dateRes.weekday ||
+    dateRes.matchEnd == null ||
+    dateRes.hasExplicitWeekday
+  ) {
+    return rawTitle;
+  }
+
+  const after = rawTitle.slice(dateRes.matchEnd);
+  if (options?.requireTrailingWhitespace && !/^\s/.test(after)) {
+    return rawTitle;
+  }
+
+  const before = rawTitle.slice(0, dateRes.matchEnd);
+  return `${before} (${dateRes.weekday})${after}`;
 }
 
 interface ParsedTimeToken {
@@ -344,15 +426,56 @@ function expandCourtNumbers(raw: string): number[] {
   return Array.from(new Set(parts));
 }
 
-function formatCourtInfoFromNumbers(nums: number[]): {
+function expandAlphabetCourts(raw: string): string[] {
+  const cleaned = raw.trim().toUpperCase();
+  const rangeMatch = cleaned.match(/^([A-Z])\s*[~-]\s*([A-Z])$/);
+  if (rangeMatch) {
+    const a = rangeMatch[1].charCodeAt(0);
+    const b = rangeMatch[2].charCodeAt(0);
+    if (b >= a && b - a <= 11) {
+      const list: string[] = [];
+      for (let code = a; code <= b; code += 1) {
+        list.push(String.fromCharCode(code));
+      }
+      return list;
+    }
+  }
+  const parts = cleaned
+    .split(/[,·ㆍ/]/)
+    .map((p) => p.trim())
+    .filter((token) => /^[A-Z](?:\d{1,2})?$/.test(token));
+  return Array.from(new Set(parts)).slice(0, 12);
+}
+
+function formatCourtInfo(options: {
+  courtNums: number[];
+  courtLabels: string[];
+  courtEnvironment?: "실내" | "실외";
+}): {
   courtInfo: string;
-  courtCount: number;
-} {
-  const unique = Array.from(new Set(nums)).slice(0, 12);
-  return {
-    courtInfo: `${unique.join("·")}번 코트`,
-    courtCount: Math.max(1, Math.min(12, unique.length)),
-  };
+  courtCount?: number;
+} | null {
+  const envPrefix = options.courtEnvironment ? `${options.courtEnvironment} ` : "";
+  if (options.courtNums.length > 0) {
+    const unique = Array.from(new Set(options.courtNums)).slice(0, 12);
+    return {
+      courtInfo: `${envPrefix}${unique.join("·")}번 코트`,
+      courtCount: Math.max(1, Math.min(12, unique.length)),
+    };
+  }
+  if (options.courtLabels.length > 0) {
+    const unique = Array.from(new Set(options.courtLabels)).slice(0, 12);
+    return {
+      courtInfo: `${envPrefix}${unique.join("·")}코트`,
+      courtCount: Math.max(1, Math.min(12, unique.length)),
+    };
+  }
+  if (options.courtEnvironment) {
+    return {
+      courtInfo: `${options.courtEnvironment} 코트`,
+    };
+  }
+  return null;
 }
 
 function cleanVenueText(raw: string): string {
@@ -381,6 +504,8 @@ function cleanVenueText(raw: string): string {
     "여복",
     "복식",
     "단식",
+    "실내",
+    "실외",
     "게스트",
     "모집",
     "월",
@@ -483,20 +608,62 @@ export function parseSessionTitle(
   const timeRes = extractTimeRange(dateRes.rest);
   let rest = timeRes.rest;
 
+  let courtEnvironment: "실내" | "실외" | undefined;
   let courtNums: number[] = [];
+  let courtLabels: string[] = [];
 
-  // 1) Separate court tokens like "15번 코트", "1·2번", "3,4코트"
-  const explicitCourtMatch = rest.match(
-    /(\d{1,2}(?:\s*(?:[,·ㆍ/~-])\s*\d{1,2})*)\s*(?:번\s*코트|번|코트|면)(?=$|[\s)\].,·])/
+  // 0) Glued indoor/outdoor + alphabet court like "실내A", "실외 B", "실내A,B"
+  const gluedEnvAlphaMatch = rest.match(
+    /(^|[\s([·가-힣])(실내|실외)\s*([A-Za-z](?:\s*(?:[,·ㆍ/~-])\s*[A-Za-z])*)(?=$|[\s)\].,·])/
   );
-  if (explicitCourtMatch) {
-    courtNums = expandCourtNumbers(explicitCourtMatch[1]);
-    rest = rest.replace(explicitCourtMatch[0], " ");
+  if (gluedEnvAlphaMatch) {
+    const labels = expandAlphabetCourts(gluedEnvAlphaMatch[3]);
+    if (labels.length > 0) {
+      courtEnvironment = gluedEnvAlphaMatch[2] as "실내" | "실외";
+      courtLabels = labels;
+      rest = rest.replace(gluedEnvAlphaMatch[0], `${gluedEnvAlphaMatch[1]} `);
+    }
+  }
+
+  // Detect indoor/outdoor keywords anywhere else in remaining text
+  if (!courtEnvironment) {
+    const envMatch = rest.match(/(실내|실외)/);
+    if (envMatch) {
+      courtEnvironment = envMatch[1] as "실내" | "실외";
+      rest = rest.replace(/(실내|실외)/g, " ");
+    }
+  } else {
+    rest = rest.replace(/(실내|실외)/g, " ");
+  }
+
+  // 1a) Explicit alphabet courts like "A코트", "B코트", "A,B코트", "A~C코트", "문수A코트"
+  if (courtLabels.length === 0) {
+    const explicitAlphaMatch = rest.match(
+      /(^|[\s([·가-힣])([A-Za-z](?:\d{1,2})?(?:\s*(?:[,·ㆍ/~-])\s*[A-Za-z](?:\d{1,2})?)*)\s*(?:번\s*코트|코트|면)(?=$|[\s)\].,·])/
+    );
+    if (explicitAlphaMatch) {
+      const labels = expandAlphabetCourts(explicitAlphaMatch[2]);
+      if (labels.length > 0) {
+        courtLabels = labels;
+        rest = rest.replace(explicitAlphaMatch[0], `${explicitAlphaMatch[1]} `);
+      }
+    }
+  }
+
+  // 1b) Separate numeric court tokens like "15번 코트", "1·2번", "3,4코트"
+  if (courtLabels.length === 0) {
+    const explicitCourtMatch = rest.match(
+      /(\d{1,2}(?:\s*(?:[,·ㆍ/~-])\s*\d{1,2})*)\s*(?:번\s*코트|번|코트|면)(?=$|[\s)\].,·])/
+    );
+    if (explicitCourtMatch) {
+      courtNums = expandCourtNumbers(explicitCourtMatch[1]);
+      rest = rest.replace(explicitCourtMatch[0], " ");
+    }
   }
 
   // 2) Glued venue + court number like "문수15", "잠원3,4", "올림픽1·2"
   let gluedVenueName = "";
-  if (courtNums.length === 0) {
+  if (courtNums.length === 0 && courtLabels.length === 0) {
     const gluedMatch = rest.match(
       /([가-힣a-zA-Z]{2,})\s*(\d{1,2}(?:\s*(?:[,·ㆍ~-])\s*\d{1,2})*)(?=$|[\s)\].,·])/
     );
@@ -510,8 +677,25 @@ export function parseSessionTitle(
     }
   }
 
-  const courtFormatted =
-    courtNums.length > 0 ? formatCourtInfoFromNumbers(courtNums) : null;
+  // 2b) Standalone alphabet court token after venue like "문수 A 19-21", "문수 A,B"
+  if (courtNums.length === 0 && courtLabels.length === 0) {
+    const standaloneAlphaMatch = rest.match(
+      /(^|[\s([·])([A-Za-z](?:\s*(?:[,·ㆍ/~-])\s*[A-Za-z])*)(?=$|[\s)\].,·])/
+    );
+    if (standaloneAlphaMatch) {
+      const labels = expandAlphabetCourts(standaloneAlphaMatch[2]);
+      if (labels.length > 0) {
+        courtLabels = labels;
+        rest = rest.replace(standaloneAlphaMatch[0], `${standaloneAlphaMatch[1]} `);
+      }
+    }
+  }
+
+  const courtFormatted = formatCourtInfo({
+    courtNums,
+    courtLabels,
+    courtEnvironment,
+  });
 
   const cleanedVenue = cleanVenueText(rest) || cleanVenueText(gluedVenueName);
   const matchedRecent = cleanedVenue
@@ -524,15 +708,19 @@ export function parseSessionTitle(
       ? formatFallbackLocationName(cleanedVenue)
       : undefined;
 
+  const titleWithWeekday = insertWeekdayIntoSessionTitle(trimmed, { now });
+
   const hasAny = Boolean(
     dateRes.dateStr ||
       timeRes.startTime ||
       resolvedLocation ||
-      courtFormatted
+      courtFormatted ||
+      courtEnvironment
   );
 
   return {
     dateStr: dateRes.dateStr,
+    weekday: dateRes.weekday,
     startTime: timeRes.startTime,
     endTime: timeRes.endTime,
     location: resolvedLocation,
@@ -541,8 +729,10 @@ export function parseSessionTitle(
     locationLng: matchedRecent?.locationLng ?? null,
     locationMapUrl: matchedRecent?.locationMapUrl || undefined,
     matchedRecentLocation: Boolean(matchedRecent),
+    courtEnvironment,
     courtInfo: courtFormatted?.courtInfo,
     courtCount: courtFormatted?.courtCount,
+    titleWithWeekday: titleWithWeekday !== trimmed ? titleWithWeekday : undefined,
     hasAny,
   };
 }

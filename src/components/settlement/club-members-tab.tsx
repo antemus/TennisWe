@@ -490,7 +490,7 @@ export function ClubMembersTab({
             </span>
           </label>
           <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
-            <p className="font-bold text-slate-900">사전 지참 · 조퇴 마감 기준</p>
+            <p className="font-bold text-slate-900">사전 지참 · 조퇴 · 취소 마감 기준</p>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600">
@@ -536,8 +536,9 @@ export function ClubMembersTab({
               </div>
             </div>
             <p className="text-[11px] leading-relaxed text-slate-500">
-              설정 시간 전에 등록·체크하면 <strong>사전</strong>으로, 이후에 새로 체크하면{" "}
-              <strong>사후</strong>로 자동 분류됩니다. (예: 오전 07:00 모임 12시간 전 → 전날 19:00)
+              설정 시간 전에 등록·체크·취소하면 <strong>사전</strong>으로, 이후에 새로 체크하거나
+              참석 취소하면 <strong>사후</strong>로 자동 분류됩니다. (예: 오전 07:00 모임 12시간 전 →
+              전날 19:00)
             </p>
           </div>
           <button
@@ -658,6 +659,11 @@ export function ClubMembersTab({
                       {attendance && attendance.postEarlyLeaveCount > 0 && (
                         <span className="whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
                           사후 조퇴 {attendance.postEarlyLeaveCount}회
+                        </span>
+                      )}
+                      {attendance && attendance.postCancelCount > 0 && (
+                        <span className="whitespace-nowrap rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                          사후 취소 {attendance.postCancelCount}회
                         </span>
                       )}
                     </div>

@@ -41,6 +41,10 @@ export function CourtLocationPickerModal({
   const mapRef = useRef<KakaoMapInstance | null>(null);
   const markerRef = useRef<KakaoMarkerInstance | null>(null);
   const mapsSdkRef = useRef<KakaoMapsNamespace | null>(null);
+  const wasOpenRef = useRef(false);
+  const searchSeqRef = useRef(0);
+  const pickSeqRef = useRef(0);
+  const userEditedRef = useRef(false);
 
   const [sdkStatus, setSdkStatus] = useState<
     "loading" | "ready" | "no_key" | "load_failed"
@@ -57,7 +61,17 @@ export function CourtLocationPickerModal({
   const [selectedMapUrl, setSelectedMapUrl] = useState("");
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) {
+      return;
+    }
+    wasOpenRef.current = true;
+    userEditedRef.current = false;
+    searchSeqRef.current += 1;
+    pickSeqRef.current += 1;
     const baseName = initialLocation?.location?.trim() || initialQuery.trim();
     setSearchQuery(baseName || (clubRegion ? `${clubRegion} 테니스장` : ""));
     setSelectedName(initialLocation?.location?.trim() || initialQuery.trim());
@@ -99,6 +113,7 @@ export function CourtLocationPickerModal({
       const trimmed = rawKeyword.trim();
       if (!maps || !trimmed) return;
 
+      const seq = ++searchSeqRef.current;
       setSearching(true);
       setSearchError(null);
       const places = new maps.services.Places();
@@ -115,6 +130,7 @@ export function CourtLocationPickerModal({
       places.keywordSearch(
         primaryQuery,
         (items, status) => {
+          if (seq !== searchSeqRef.current) return;
           if (status === maps.services.Status.OK && items.length > 0) {
             setResults(items.slice(0, 8));
             setSearching(false);
@@ -124,6 +140,7 @@ export function CourtLocationPickerModal({
             places.keywordSearch(
               trimmed,
               (fallbackItems, fallbackStatus) => {
+                if (seq !== searchSeqRef.current) return;
                 setSearching(false);
                 if (
                   fallbackStatus === maps.services.Status.OK &&
@@ -198,6 +215,8 @@ export function CourtLocationPickerModal({
 
       const geocoder = new maps.services.Geocoder();
       clickHandler = (mouseEvent) => {
+        userEditedRef.current = true;
+        const pickSeq = ++pickSeqRef.current;
         const lat = Number(mouseEvent.latLng.getLat().toFixed(6));
         const lng = Number(mouseEvent.latLng.getLng().toFixed(6));
         moveMarker(lat, lng);
@@ -205,6 +224,7 @@ export function CourtLocationPickerModal({
         setSelectedLng(lng);
         setSelectedMapUrl("");
         geocoder.coord2Address(lng, lat, (addrResults, status) => {
+          if (cancelled || pickSeq !== pickSeqRef.current) return;
           if (status === maps.services.Status.OK && addrResults[0]) {
             const addr =
               addrResults[0].road_address?.address_name ||
@@ -226,7 +246,7 @@ export function CourtLocationPickerModal({
         initialLocation?.location?.trim() ||
         initialQuery.trim() ||
         (clubRegion ? `${clubRegion} 테니스장` : "");
-      if (seedQuery) {
+      if (seedQuery && !userEditedRef.current) {
         runSearch(seedQuery, maps);
       }
     });
@@ -251,6 +271,8 @@ export function CourtLocationPickerModal({
   if (!open) return null;
 
   function handlePickPlace(item: KakaoPlaceSearchItem) {
+    userEditedRef.current = true;
+    pickSeqRef.current += 1;
     const lat = Number(item.y);
     const lng = Number(item.x);
     setSelectedName(item.place_name);
@@ -264,6 +286,8 @@ export function CourtLocationPickerModal({
   }
 
   function handlePickRecent(loc: ClubRecentLocation) {
+    userEditedRef.current = true;
+    pickSeqRef.current += 1;
     setSelectedName(loc.location);
     setSelectedAddress(loc.locationAddress);
     setSelectedLat(loc.locationLat);
@@ -326,10 +350,14 @@ export function CourtLocationPickerModal({
               aria-label="코트 장소 검색"
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                userEditedRef.current = true;
+                setSearchQuery(e.target.value);
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
+                  userEditedRef.current = true;
                   runSearch(searchQuery);
                 }
               }}
@@ -340,7 +368,10 @@ export function CourtLocationPickerModal({
           <button
             type="button"
             disabled={sdkStatus !== "ready" || searching}
-            onClick={() => runSearch(searchQuery)}
+            onClick={() => {
+              userEditedRef.current = true;
+              runSearch(searchQuery);
+            }}
             className="shrink-0 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-50"
           >
             {searching ? "검색 중" : "검색"}

@@ -4,9 +4,13 @@ import {
   applyAutoSessionStatuses,
   cancelParticipationInSnapshot,
   createSessionInSnapshot,
+  isSessionActiveOrUpcoming,
   joinSessionInSnapshot,
+  matchesSessionPeriodFilter,
+  pickNextUpcomingSession,
   resolveAutoSessionStatus,
   reviewGuestRequestInSnapshot,
+  sortClubSessions,
   submitGuestRequestInSnapshot,
   updateSessionInSnapshot,
   updateSessionStatusInSnapshot,
@@ -299,5 +303,147 @@ describe("session-engine", () => {
     expect(() => joinSessionInSnapshot(canceled, 2, 1)).toThrow(
       "취소된 모임입니다."
     );
+  });
+
+  it("closes open sessions at startsAt, completes at endsAt, and allows proxy guest requests when closed", () => {
+    const initial = loadFixture();
+    const { snapshot: withSess, session } = createSessionInSnapshot(initial, {
+      type: "flash",
+      title: "모집상태 라이프사이클",
+      startsAt: "2026-12-26T10:00:00+09:00",
+      endsAt: "2026-12-26T12:00:00+09:00",
+      location: "올림픽공원",
+      courtInfo: "1번",
+      courtCount: 1,
+      capacity: 4,
+      memberFee: 0,
+      guestFee: 0,
+    });
+
+    const beforeStart = Date.parse("2026-12-26T09:30:00+09:00");
+    const duringSession = Date.parse("2026-12-26T10:30:00+09:00");
+    const afterEnd = Date.parse("2026-12-26T12:30:00+09:00");
+
+    expect(resolveAutoSessionStatus(session, 1, beforeStart)).toBe("open");
+    expect(resolveAutoSessionStatus(session, 4, beforeStart)).toBe("closed");
+    expect(resolveAutoSessionStatus(session, 1, duringSession)).toBe("closed");
+    expect(resolveAutoSessionStatus(session, 1, afterEnd)).toBe("completed");
+
+    // Closed session rejects external guest requests, but allows member proxy guest requests
+    const closedSnap = updateSessionStatusInSnapshot(withSess, session.id, "closed");
+    expect(() =>
+      submitGuestRequestInSnapshot(closedSnap, {
+        sessionId: session.id,
+        userId: "ext-guest-1",
+        name: "외부인",
+        gender: "M",
+        ntrp: 3.0,
+        careerMonths: 12,
+        phoneLast4: "1234",
+        note: "",
+        isProxyByMember: false,
+      })
+    ).toThrow("모집 중인 모임만");
+
+    const proxyRes = submitGuestRequestInSnapshot(closedSnap, {
+      sessionId: session.id,
+      userId: "member-uid",
+      name: "지인게스트",
+      gender: "F",
+      ntrp: 3.0,
+      careerMonths: 24,
+      phoneLast4: "5678",
+      note: "동반 지인",
+      isProxyByMember: true,
+    });
+    expect(proxyRes.request.status).toBe("pending");
+    expect(proxyRes.request.userId).toBeNull();
+  });
+
+  it("records pre vs post cancellation status and clears it on re-join", () => {
+    const initial = loadFixture();
+    // Session 2 starts 2026-12-20T09:00:00+09:00 (AM -> default 12h cutoff = 2026-12-19T21:00:00+09:00)
+    const beforeDeadline = Date.parse("2026-12-19T18:00:00+09:00");
+    const afterDeadline = Date.parse("2026-12-20T07:30:00+09:00");
+
+    // Participant 201 is confirmed in Session 2
+    const preCancel = cancelParticipationInSnapshot(initial, 2, 201, beforeDeadline);
+    expect(preCancel.canceled.cancelStatus).toBe("pre");
+
+    // Re-join resets cancelStatus
+    const rejoined = joinSessionInSnapshot(preCancel.snapshot, 2, 1);
+    expect(rejoined.participant.cancelStatus).toBe("none");
+
+    // Cancel after deadline -> post
+    const postCancel = cancelParticipationInSnapshot(
+      rejoined.snapshot,
+      2,
+      rejoined.participant.id,
+      afterDeadline
+    );
+    expect(postCancel.canceled.cancelStatus).toBe("post");
+  });
+
+  it("sorts active/upcoming ascending then ended ascending, picks nearest upcoming session, and filters by period", () => {
+    const nowMs = Date.parse("2026-12-18T12:00:00+09:00");
+    const items = [
+      {
+        id: 10,
+        status: "completed" as const,
+        startsAt: "2026-12-15T10:00:00+09:00",
+        endsAt: "2026-12-15T12:00:00+09:00",
+      },
+      {
+        id: 11,
+        status: "open" as const,
+        startsAt: "2026-12-25T10:00:00+09:00",
+        endsAt: "2026-12-25T12:00:00+09:00",
+      },
+      {
+        id: 12,
+        status: "completed" as const,
+        startsAt: "2026-11-20T10:00:00+09:00",
+        endsAt: "2026-11-20T12:00:00+09:00",
+      },
+      {
+        id: 13,
+        status: "closed" as const,
+        startsAt: "2026-12-19T19:00:00+09:00",
+        endsAt: "2026-12-19T21:00:00+09:00",
+      },
+    ];
+
+    expect(isSessionActiveOrUpcoming(items[3], nowMs)).toBe(true);
+    expect(isSessionActiveOrUpcoming(items[0], nowMs)).toBe(false);
+
+    // Active/upcoming ascending (13 -> 11), then ended ascending (12 -> 10)
+    const sorted = sortClubSessions(items, nowMs);
+    expect(sorted.map((s) => s.id)).toEqual([13, 11, 12, 10]);
+
+    // Nearest active/upcoming session is 13
+    expect(pickNextUpcomingSession(items, nowMs)?.id).toBe(13);
+    expect(pickNextUpcomingSession([items[0], items[2]], nowMs)).toBeNull();
+
+    // Period filters relative to 2026-12-18 (Friday)
+    expect(matchesSessionPeriodFilter("2026-12-19T19:00:00+09:00", "this_week", undefined, nowMs)).toBe(true);
+    expect(matchesSessionPeriodFilter("2026-12-25T10:00:00+09:00", "this_week", undefined, nowMs)).toBe(false);
+    expect(matchesSessionPeriodFilter("2026-12-25T10:00:00+09:00", "this_month", undefined, nowMs)).toBe(true);
+    expect(matchesSessionPeriodFilter("2026-11-20T10:00:00+09:00", "last_month", undefined, nowMs)).toBe(true);
+    expect(
+      matchesSessionPeriodFilter(
+        "2026-12-19T19:00:00+09:00",
+        "custom",
+        { from: "2026-12-18", to: "2026-12-20" },
+        nowMs
+      )
+    ).toBe(true);
+    expect(
+      matchesSessionPeriodFilter(
+        "2026-12-25T10:00:00+09:00",
+        "custom",
+        { from: "2026-12-18", to: "2026-12-20" },
+        nowMs
+      )
+    ).toBe(false);
   });
 });

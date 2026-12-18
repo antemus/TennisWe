@@ -24,7 +24,13 @@ import {
   canViewSessionPrivateData,
   getGuestParticipationInfo,
 } from "@/lib/privacy";
-import { parseSessionTitle, type ParsedSessionTitle } from "@/lib/session-title-parser";
+import { parseSessionTitle, type ParsedSessionTitle, insertWeekdayIntoSessionTitle } from "@/lib/session-title-parser";
+import {
+  isSessionActiveOrUpcoming,
+  matchesSessionPeriodFilter,
+  sortClubSessions,
+  type SessionPeriodFilter,
+} from "@/lib/session-engine";
 import {
   getSessionSettlementStatusBadge,
   type SettlementSplitMode,
@@ -44,7 +50,8 @@ import {
 } from "@/lib/utils";
 import type { SessionFeeType, SessionType } from "@/types/domain";
 
-type FilterKey = "all" | "flash" | "regular" | "completed";
+type StatusFilterKey = "all" | "upcoming" | "ended";
+type TypeFilterKey = "all" | SessionType;
 
 function addHoursToTimeStr(hhmm: string, hours = 2): string {
   const [hStr, mStr] = hhmm.split(":");
@@ -64,7 +71,11 @@ export default function ClubSessionsPage() {
   const mode = getClubMode(slug);
   const canCreateSession = role === "admin" || role === "member";
 
-  const [filter, setFilter] = useState<FilterKey>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilterKey>("all");
+  const [typeFilter, setTypeFilter] = useState<TypeFilterKey>("all");
+  const [periodFilter, setPeriodFilter] = useState<SessionPeriodFilter>("all");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
   const [visibleSessionCount, setVisibleSessionCount] = useState(10);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -141,8 +152,14 @@ export default function ClubSessionsPage() {
   const parsedTitle = parseSessionTitle(title, { recentLocations });
 
   function handleTitleChange(nextTitle: string) {
-    setTitle(nextTitle);
-    const parsed = parseSessionTitle(nextTitle, { recentLocations });
+    const formatted =
+      nextTitle.length > title.length
+        ? insertWeekdayIntoSessionTitle(nextTitle, {
+            requireTrailingWhitespace: true,
+          })
+        : nextTitle;
+    setTitle(formatted);
+    const parsed = parseSessionTitle(formatted, { recentLocations });
     if (parsed.dateStr && !manualFields.date) {
       setDateStr(parsed.dateStr);
     }
@@ -166,6 +183,7 @@ export default function ClubSessionsPage() {
   }
 
   function applyParsedTitleAll(parsed: ParsedSessionTitle) {
+    if (parsed.titleWithWeekday) setTitle(parsed.titleWithWeekday);
     if (parsed.dateStr) setDateStr(parsed.dateStr);
     if (parsed.startTime) {
       setStartTime(parsed.startTime);
@@ -203,19 +221,52 @@ export default function ClubSessionsPage() {
     userId: user?.id,
   });
 
-  const filtered = sessions.filter((s) => {
-    if (filter === "all") return true;
-    if (filter === "completed") {
-      return s.status === "completed" || s.status === "canceled";
-    }
-    return s.type === filter && s.status !== "completed" && s.status !== "canceled";
-  });
+  const nowMs = Date.now();
+  const filtered = sortClubSessions(
+    sessions.filter((s) => {
+      if (statusFilter === "upcoming" && !isSessionActiveOrUpcoming(s, nowMs)) {
+        return false;
+      }
+      if (statusFilter === "ended" && isSessionActiveOrUpcoming(s, nowMs)) {
+        return false;
+      }
+      if (typeFilter !== "all" && s.type !== typeFilter) {
+        return false;
+      }
+      if (
+        !matchesSessionPeriodFilter(
+          s.startsAt,
+          periodFilter,
+          { from: customFrom, to: customTo },
+          nowMs
+        )
+      ) {
+        return false;
+      }
+      return true;
+    }),
+    nowMs
+  );
 
-  const filters: { key: FilterKey; label: string }[] = [
+  const statusFilters: { key: StatusFilterKey; label: string }[] = [
     { key: "all", label: "전체" },
+    { key: "upcoming", label: "진행/예정" },
+    { key: "ended", label: "종료" },
+  ];
+
+  const typeFilters: { key: TypeFilterKey; label: string }[] = [
+    { key: "all", label: "전체 유형" },
     { key: "flash", label: "번개" },
     { key: "regular", label: "정기모임" },
-    { key: "completed", label: "완료/취소" },
+    { key: "friendly", label: "친선전" },
+  ];
+
+  const periodFilters: { key: SessionPeriodFilter; label: string }[] = [
+    { key: "all", label: "전체 기간" },
+    { key: "this_week", label: "이번 주" },
+    { key: "this_month", label: "이번 달" },
+    { key: "last_month", label: "지난 달" },
+    { key: "custom", label: "직접 선택" },
   ];
 
   async function handleCreateSession(e: FormEvent) {
@@ -241,9 +292,10 @@ export default function ClubSessionsPage() {
       const clubBank = formatClubBankInfo(club);
       const trimmedBank = bankInfo.trim();
 
+      const formattedTitle = insertWeekdayIntoSessionTitle(title);
       const input = {
         type: effectiveType,
-        title,
+        title: formattedTitle,
         startsAt,
         endsAt,
         location,
@@ -385,7 +437,13 @@ export default function ClubSessionsPage() {
               required
               value={title}
               onChange={(e) => handleTitleChange(e.target.value)}
-              placeholder="예: 12/20 수 문수15 19-21 (입력 시 일시·장소 자동 채움)"
+              onBlur={() => {
+                const withWeekday = insertWeekdayIntoSessionTitle(title);
+                if (withWeekday !== title) {
+                  setTitle(withWeekday);
+                }
+              }}
+              placeholder="예: 12/20 문수 실내 A코트 19-21 (입력 시 요일·일시·장소 자동 채움)"
               className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
             />
             {parsedTitle.hasAny && (
@@ -393,7 +451,12 @@ export default function ClubSessionsPage() {
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Sparkles className="h-3 w-3 shrink-0 text-teal-700" />
                   <span className="font-bold">제목 인식:</span>
-                  {parsedTitle.dateStr && <span>{parsedTitle.dateStr}</span>}
+                  {parsedTitle.dateStr && (
+                    <span>
+                      {parsedTitle.dateStr}
+                      {parsedTitle.weekday ? ` (${parsedTitle.weekday})` : ""}
+                    </span>
+                  )}
                   {parsedTitle.startTime && (
                     <span>
                       {parsedTitle.endTime
@@ -769,26 +832,108 @@ export default function ClubSessionsPage() {
         </form>
       )}
 
-      {/* Filter Chips */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
-        {filters.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => {
-              setFilter(item.key);
-              setVisibleSessionCount(10);
-            }}
-            className={cn(
-              "shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition",
-              filter === item.key
-                ? "bg-slate-900 text-white"
-                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
+      {/* Status, Period & Type Filter Controls */}
+      <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[11px] font-bold text-slate-500">상태</span>
+          {statusFilters.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => {
+                setStatusFilter(item.key);
+                setVisibleSessionCount(10);
+              }}
+              className={cn(
+                "shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition",
+                statusFilter === item.key
+                  ? "bg-slate-900 text-white"
+                  : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <span className="mr-1 shrink-0 text-[11px] font-bold text-slate-500">기간</span>
+          {periodFilters.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => {
+                setPeriodFilter(item.key);
+                setVisibleSessionCount(10);
+              }}
+              className={cn(
+                "shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold transition",
+                periodFilter === item.key
+                  ? "bg-teal-700 text-white"
+                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {periodFilter === "custom" && (
+          <div className="grid grid-cols-2 gap-2 pt-0.5">
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-500">
+                시작일
+              </label>
+              <input
+                aria-label="기간 시작일"
+                type="date"
+                value={customFrom}
+                onChange={(e) => {
+                  setCustomFrom(e.target.value);
+                  setVisibleSessionCount(10);
+                }}
+                className="mt-0.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-500">
+                종료일
+              </label>
+              <input
+                aria-label="기간 종료일"
+                type="date"
+                value={customTo}
+                onChange={(e) => {
+                  setCustomTo(e.target.value);
+                  setVisibleSessionCount(10);
+                }}
+                className="mt-0.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <span className="mr-1 shrink-0 text-[11px] font-bold text-slate-500">유형</span>
+          {typeFilters.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => {
+                setTypeFilter(item.key);
+                setVisibleSessionCount(10);
+              }}
+              className={cn(
+                "shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold transition",
+                typeFilter === item.key
+                  ? "bg-slate-800 text-white"
+                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Session List */}
@@ -823,7 +968,6 @@ export default function ClubSessionsPage() {
             const totalCost =
               sessionSettlement?.totalAmount ??
               sumSettlementConfigTotal(session.settlementConfig);
-            const isFull = confirmed.length >= session.capacity;
             const showGuestStatus =
               session.guestRecruit ||
               confirmedGuests > 0 ||
@@ -834,12 +978,10 @@ export default function ClubSessionsPage() {
               session.status === "completed"
                 ? { text: "종료", cls: "bg-slate-100 text-slate-600" }
                 : session.status === "closed"
-                  ? { text: "모집마감", cls: "bg-slate-200 text-slate-700" }
+                  ? { text: "마감", cls: "bg-amber-100 text-amber-800" }
                   : session.status === "canceled"
                     ? { text: "취소됨", cls: "bg-rose-100 text-rose-700" }
-                    : isFull
-                      ? { text: "대기접수", cls: "bg-amber-100 text-amber-800" }
-                      : { text: "모집중", cls: "bg-emerald-100 text-emerald-800" };
+                    : { text: "모집중", cls: "bg-emerald-100 text-emerald-800" };
 
             return (
               <article

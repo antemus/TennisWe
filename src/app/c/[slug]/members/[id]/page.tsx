@@ -166,7 +166,7 @@ export default function MemberProfilePage() {
           </span>
         </div>
 
-        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+        <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
           <div className="rounded-xl bg-teal-50/70 p-2.5">
             <p className="text-[10px] font-semibold text-teal-800">모임 참여</p>
             <p className="mt-0.5 text-sm font-extrabold text-slate-900">
@@ -223,12 +223,38 @@ export default function MemberProfilePage() {
               {attendance.postEarlyLeaveCount}회
             </p>
           </div>
+          <div
+            className={cn(
+              "rounded-xl p-2.5",
+              attendance.postCancelCount > 0 ? "bg-rose-50" : "bg-slate-50"
+            )}
+          >
+            <p
+              className={cn(
+                "text-[10px] font-semibold",
+                attendance.postCancelCount > 0 ? "text-rose-700" : "text-slate-600"
+              )}
+            >
+              사후 취소
+            </p>
+            <p
+              className={cn(
+                "mt-0.5 text-sm font-extrabold",
+                attendance.postCancelCount > 0 ? "text-rose-700" : "text-slate-900"
+              )}
+            >
+              {attendance.postCancelCount}회
+            </p>
+          </div>
         </div>
 
-        {(attendance.preLateCount > 0 || attendance.preEarlyLeaveCount > 0) && (
+        {(attendance.preLateCount > 0 ||
+          attendance.preEarlyLeaveCount > 0 ||
+          attendance.preCancelCount > 0) && (
           <p className="mt-2 rounded-lg bg-sky-50/70 px-2.5 py-1.5 text-[11px] text-sky-800">
             사전 연락 지참 {attendance.preLateCount}회 · 사전 연락 조퇴{" "}
-            {attendance.preEarlyLeaveCount}회 (사후 집계 미포함)
+            {attendance.preEarlyLeaveCount}회 · 사전 취소 {attendance.preCancelCount}회
+            (사후 집계 미포함)
           </p>
         )}
 
@@ -237,14 +263,17 @@ export default function MemberProfilePage() {
         ) : (
           <ul className="mt-3 divide-y divide-slate-100">
             {attendance.sessionHistory.map((item) => {
+              const isPostCancel =
+                item.participantStatus === "canceled" && item.cancelStatus === "post";
               const tags = formatParticipantAttendanceTags({
                 lateStatus: item.lateStatus,
                 earlyLeaveStatus: item.earlyLeaveStatus,
                 availableFromRound: item.availableFromRound,
                 availableUntilRound: item.availableUntilRound,
               });
-              const gamesText =
-                item.scheduledGames > 0 && item.gamesPlayed < item.scheduledGames
+              const gamesText = isPostCancel
+                ? "참석 취소"
+                : item.scheduledGames > 0 && item.gamesPlayed < item.scheduledGames
                   ? `${item.gamesPlayed}/${item.scheduledGames}경기`
                   : `${item.gamesPlayed}경기`;
               return (
@@ -262,7 +291,11 @@ export default function MemberProfilePage() {
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-1">
-                      {tags.length === 0 ? (
+                      {isPostCancel ? (
+                        <span className="whitespace-nowrap rounded-md bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800">
+                          사후 취소
+                        </span>
+                      ) : tags.length === 0 ? (
                         <span className="whitespace-nowrap rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
                           정상 출석
                         </span>

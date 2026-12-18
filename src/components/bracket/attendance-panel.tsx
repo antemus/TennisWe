@@ -427,30 +427,30 @@ export function BracketAttendancePanel({
           </ul>
 
           {canManageBracket && flaggedPlayers.length > 0 && (
-            <div className="pt-1">
-              {!hasScoredMatches ? (
-                <button
-                  type="button"
-                  disabled={generating}
-                  onClick={onRegenerateWithAttendance}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
-                >
-                  {hasMatches ? (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
-                  )}
-                  <span>
-                    {generating
-                      ? "생성 중..."
+            <div className="space-y-1.5 pt-1">
+              <button
+                type="button"
+                disabled={generating}
+                onClick={onRegenerateWithAttendance}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
+              >
+                {hasMatches ? (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {generating
+                    ? "생성 중..."
+                    : hasScoredMatches
+                      ? "출결 반영해 남은 경기 다시 섞기"
                       : `출결 반영해 대진표 ${hasMatches ? "다시 섞기" : "생성하기"}`}
-                  </span>
-                </button>
-              ) : (
+                </span>
+              </button>
+              {hasScoredMatches && (
                 <p className="rounded-xl bg-amber-50/80 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
-                  점수가 입력된 경기가 있어 자동 재편성은 잠겨 있습니다. 아래 경기 카드의{" "}
-                  <strong>출결 확인</strong> 배지가 뜬 예정 경기를 <strong>대진 수정</strong>으로
-                  교체해 주세요.
+                  점수가 입력된 경기는 그대로 유지되고, 점수가 없는 남은 경기만 출결을
+                  반영해 다시 섞입니다.
                 </p>
               )}
             </div>

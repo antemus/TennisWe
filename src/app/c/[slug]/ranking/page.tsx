@@ -217,6 +217,11 @@ export default function RankingPage() {
                               {attendanceMap.get(member.id)!.postEarlyLeaveCount}
                             </span>
                           )}
+                          {(attendanceMap.get(member.id)?.postCancelCount ?? 0) > 0 && (
+                            <span className="whitespace-nowrap rounded bg-rose-100 px-1.5 py-0.2 text-[10px] font-bold text-rose-700">
+                              사후 취소 {attendanceMap.get(member.id)!.postCancelCount}
+                            </span>
+                          )}
                         </>
                       ) : (
                         "세부 전적 정회원 공개"

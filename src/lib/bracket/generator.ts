@@ -27,6 +27,7 @@ export interface GenerateBracketOptions {
   courtCount: number;
   startMatchId: number;
   seed?: number;
+  lockedMatches?: Match[];
 }
 
 export interface BracketFairnessSummary {
@@ -285,21 +286,66 @@ function generateFixedDoublesMatches(
 
   const teamGames = new Map<number, number>();
   const matchupCounts = new Map<string, number>();
+  const lockedMatches = options.lockedMatches ?? [];
+  const teamIndexByPairKey = new Map<string, number>();
+  teams.forEach((pair, idx) => {
+    teamIndexByPairKey.set(
+      pairKey(pair[0].participantId, pair[1].participantId),
+      idx
+    );
+  });
+  for (const locked of lockedMatches) {
+    const teamA = locked.players.filter((p) => p.team === "A");
+    const teamB = locked.players.filter((p) => p.team === "B");
+    const idxA =
+      teamA.length === 2
+        ? teamIndexByPairKey.get(pairKey(teamA[0].participantId, teamA[1].participantId))
+        : undefined;
+    const idxB =
+      teamB.length === 2
+        ? teamIndexByPairKey.get(pairKey(teamB[0].participantId, teamB[1].participantId))
+        : undefined;
+    if (idxA !== undefined) {
+      teamGames.set(idxA, (teamGames.get(idxA) ?? 0) + 1);
+    }
+    if (idxB !== undefined) {
+      teamGames.set(idxB, (teamGames.get(idxB) ?? 0) + 1);
+    }
+    if (idxA !== undefined && idxB !== undefined) {
+      incrementMap(matchupCounts, pairKey(idxA, idxB));
+    }
+  }
+
   const matches: Match[] = [];
   let matchId = options.startMatchId;
 
   for (let roundNo = 1; roundNo <= options.rounds; roundNo++) {
+    const lockedInRound = lockedMatches.filter((m) => m.roundNo === roundNo);
+    const usedPlayerIds = new Set(
+      lockedInRound.flatMap((m) => m.players.map((p) => p.participantId))
+    );
+    const usedCourts = new Set(lockedInRound.map((m) => m.courtNo));
+    const availableCourtNos = Array.from(
+      { length: options.courtCount },
+      (_, idx) => idx + 1
+    ).filter((c) => !usedCourts.has(c));
+    if (availableCourtNos.length === 0) {
+      continue;
+    }
+
     const availableTeamIndices = teams
       .map((pair, idx) => ({ pair, idx }))
       .filter(
         ({ pair }) =>
+          !usedPlayerIds.has(pair[0].participantId) &&
+          !usedPlayerIds.has(pair[1].participantId) &&
           isPlayerAvailableInRound(pair[0], roundNo) &&
           isPlayerAvailableInRound(pair[1], roundNo)
       )
       .map(({ idx }) => idx);
 
     const activeCourts = Math.min(
-      options.courtCount,
+      availableCourtNos.length,
       Math.floor(availableTeamIndices.length / 2)
     );
     if (activeCourts < 1) {
@@ -342,7 +388,7 @@ function generateFixedDoublesMatches(
         id: matchId++,
         sessionId: options.sessionId,
         roundNo,
-        courtNo: idx + 1,
+        courtNo: availableCourtNos[idx],
         format: "fixed_doubles",
         teamAScore: null,
         teamBScore: null,
@@ -362,13 +408,43 @@ function generateSinglesMatches(
 ): Match[] {
   const gamesPlayed = new Map<number, number>();
   const opponentCounts = new Map<string, number>();
+  const lockedMatches = options.lockedMatches ?? [];
+  for (const locked of lockedMatches) {
+    for (const p of locked.players) {
+      gamesPlayed.set(p.participantId, (gamesPlayed.get(p.participantId) ?? 0) + 1);
+    }
+    const teamA = locked.players.filter((p) => p.team === "A");
+    const teamB = locked.players.filter((p) => p.team === "B");
+    for (const a of teamA) {
+      for (const b of teamB) {
+        incrementMap(opponentCounts, pairKey(a.participantId, b.participantId));
+      }
+    }
+  }
   const matches: Match[] = [];
   let matchId = options.startMatchId;
 
   for (let roundNo = 1; roundNo <= options.rounds; roundNo++) {
-    const roundPlayers = players.filter((p) => isPlayerAvailableInRound(p, roundNo));
+    const lockedInRound = lockedMatches.filter((m) => m.roundNo === roundNo);
+    const usedPlayerIds = new Set(
+      lockedInRound.flatMap((m) => m.players.map((p) => p.participantId))
+    );
+    const usedCourts = new Set(lockedInRound.map((m) => m.courtNo));
+    const availableCourtNos = Array.from(
+      { length: options.courtCount },
+      (_, idx) => idx + 1
+    ).filter((c) => !usedCourts.has(c));
+    if (availableCourtNos.length === 0) {
+      continue;
+    }
+
+    const roundPlayers = players.filter(
+      (p) =>
+        !usedPlayerIds.has(p.participantId) &&
+        isPlayerAvailableInRound(p, roundNo)
+    );
     const activeCourts = Math.min(
-      options.courtCount,
+      availableCourtNos.length,
       Math.floor(roundPlayers.length / 2)
     );
     if (activeCourts < 1) {
@@ -411,7 +487,7 @@ function generateSinglesMatches(
         id: matchId++,
         sessionId: options.sessionId,
         roundNo,
-        courtNo: idx + 1,
+        courtNo: availableCourtNos[idx],
         format: "singles",
         teamAScore: null,
         teamBScore: null,
@@ -459,21 +535,23 @@ export function generateBracketMatches(
   const rng = mulberry32(seed);
   const normalizedOptions: GenerateBracketOptions = { ...options, rounds };
 
+  const lockedMatches = options.lockedMatches ?? [];
+  const noSlotErrorMsg =
+    lockedMatches.length > 0
+      ? "점수가 기록되지 않은 남은 경기 슬롯이 없습니다. 라운드 수나 코트 수를 늘린 뒤 다시 시도해 주세요."
+      : "지참·조퇴 설정으로 인해 경기를 편성할 수 있는 라운드가 없습니다. 참여 가능 라운드를 확인해 주세요.";
+
   if (options.format === "fixed_doubles") {
     const fixedMatches = generateFixedDoublesMatches(players, normalizedOptions, rng);
     if (fixedMatches.length === 0) {
-      throw new Error(
-        "지참·조퇴 설정으로 인해 경기를 편성할 수 있는 라운드가 없습니다. 참여 가능 라운드를 확인해 주세요."
-      );
+      throw new Error(noSlotErrorMsg);
     }
     return fixedMatches;
   }
   if (options.format === "singles") {
     const singlesMatches = generateSinglesMatches(players, normalizedOptions, rng);
     if (singlesMatches.length === 0) {
-      throw new Error(
-        "지참·조퇴 설정으로 인해 경기를 편성할 수 있는 라운드가 없습니다. 참여 가능 라운드를 확인해 주세요."
-      );
+      throw new Error(noSlotErrorMsg);
     }
     return singlesMatches;
   }
@@ -481,6 +559,25 @@ export function generateBracketMatches(
   const gamesPlayed = new Map<number, number>();
   const partnerCounts = new Map<string, number>();
   const opponentCounts = new Map<string, number>();
+
+  for (const locked of lockedMatches) {
+    for (const p of locked.players) {
+      gamesPlayed.set(p.participantId, (gamesPlayed.get(p.participantId) ?? 0) + 1);
+    }
+    const teamA = locked.players.filter((p) => p.team === "A");
+    const teamB = locked.players.filter((p) => p.team === "B");
+    if (teamA.length === 2) {
+      incrementMap(partnerCounts, pairKey(teamA[0].participantId, teamA[1].participantId));
+    }
+    if (teamB.length === 2) {
+      incrementMap(partnerCounts, pairKey(teamB[0].participantId, teamB[1].participantId));
+    }
+    for (const a of teamA) {
+      for (const b of teamB) {
+        incrementMap(opponentCounts, pairKey(a.participantId, b.participantId));
+      }
+    }
+  }
 
   const sortedByRating = [...players].sort((a, b) => b.eloRating - a.eloRating);
   const tierMap = new Map<number, "A" | "B">();
@@ -492,9 +589,26 @@ export function generateBracketMatches(
   let matchId = options.startMatchId;
 
   for (let roundNo = 1; roundNo <= rounds; roundNo++) {
-    const roundPlayers = players.filter((p) => isPlayerAvailableInRound(p, roundNo));
+    const lockedInRound = lockedMatches.filter((m) => m.roundNo === roundNo);
+    const usedPlayerIds = new Set(
+      lockedInRound.flatMap((m) => m.players.map((p) => p.participantId))
+    );
+    const usedCourts = new Set(lockedInRound.map((m) => m.courtNo));
+    const availableCourtNos = Array.from(
+      { length: options.courtCount },
+      (_, idx) => idx + 1
+    ).filter((c) => !usedCourts.has(c));
+    if (availableCourtNos.length === 0) {
+      continue;
+    }
+
+    const roundPlayers = players.filter(
+      (p) =>
+        !usedPlayerIds.has(p.participantId) &&
+        isPlayerAvailableInRound(p, roundNo)
+    );
     const activeCourts = Math.min(
-      options.courtCount,
+      availableCourtNos.length,
       Math.floor(roundPlayers.length / 4)
     );
     if (activeCourts < 1) {
@@ -586,7 +700,7 @@ export function generateBracketMatches(
         id: matchId++,
         sessionId: options.sessionId,
         roundNo,
-        courtNo: idx + 1,
+        courtNo: availableCourtNos[idx],
         format: options.format,
         teamAScore: null,
         teamBScore: null,
@@ -597,9 +711,7 @@ export function generateBracketMatches(
   }
 
   if (matches.length === 0) {
-    throw new Error(
-      "지참·조퇴 설정으로 인해 경기를 편성할 수 있는 라운드가 없습니다. 참여 가능 라운드를 확인해 주세요."
-    );
+    throw new Error(noSlotErrorMsg);
   }
 
   return matches;

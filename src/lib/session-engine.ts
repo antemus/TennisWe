@@ -1,5 +1,10 @@
-import { resolveEffectiveCareerMonths } from "@/lib/utils";
+import { isBeforePreNoticeDeadline } from "@/lib/elo";
+import {
+  extractKstDateTimeParts,
+  resolveEffectiveCareerMonths,
+} from "@/lib/utils";
 import type {
+  AttendanceNoticeKind,
   ClubSnapshot,
   Gender,
   GuestRequest,
@@ -151,7 +156,9 @@ export function createSessionInSnapshot(
 }
 
 export function resolveAutoSessionStatus(
-  session: Pick<TennisSession, "status" | "endsAt" | "capacity">,
+  session: Pick<TennisSession, "status" | "endsAt" | "capacity"> & {
+    startsAt?: string;
+  },
   confirmedCount: number,
   nowMs = Date.now()
 ): SessionStatus {
@@ -162,10 +169,102 @@ export function resolveAutoSessionStatus(
   if (Number.isFinite(endsMs) && endsMs <= nowMs) {
     return "completed";
   }
-  if (session.status === "open" && confirmedCount >= session.capacity) {
+  const startsMs = session.startsAt ? Date.parse(session.startsAt) : NaN;
+  if (
+    session.status === "open" &&
+    ((Number.isFinite(startsMs) && startsMs <= nowMs) ||
+      confirmedCount >= session.capacity)
+  ) {
     return "closed";
   }
   return session.status;
+}
+
+export function isSessionActiveOrUpcoming(
+  session: Pick<TennisSession, "status" | "endsAt">,
+  nowMs = Date.now()
+): boolean {
+  if (session.status === "completed" || session.status === "canceled") {
+    return false;
+  }
+  const endsMs = Date.parse(session.endsAt);
+  if (Number.isFinite(endsMs) && endsMs <= nowMs) {
+    return false;
+  }
+  return true;
+}
+
+export function sortClubSessions<
+  T extends Pick<TennisSession, "id" | "status" | "startsAt" | "endsAt">,
+>(sessions: readonly T[], nowMs = Date.now()): T[] {
+  return [...sessions].sort((a, b) => {
+    const aActive = isSessionActiveOrUpcoming(a, nowMs) ? 0 : 1;
+    const bActive = isSessionActiveOrUpcoming(b, nowMs) ? 0 : 1;
+    if (aActive !== bActive) return aActive - bActive;
+    const aStart = Date.parse(a.startsAt);
+    const bStart = Date.parse(b.startsAt);
+    const safeA = Number.isFinite(aStart) ? aStart : 0;
+    const safeB = Number.isFinite(bStart) ? bStart : 0;
+    return safeA - safeB || a.id - b.id;
+  });
+}
+
+export function pickNextUpcomingSession<
+  T extends Pick<TennisSession, "id" | "status" | "startsAt" | "endsAt">,
+>(sessions: readonly T[], nowMs = Date.now()): T | null {
+  const active = sessions.filter((s) => isSessionActiveOrUpcoming(s, nowMs));
+  if (active.length === 0) return null;
+  return sortClubSessions(active, nowMs)[0] ?? null;
+}
+
+export type SessionPeriodFilter =
+  | "all"
+  | "this_week"
+  | "this_month"
+  | "last_month"
+  | "custom";
+
+function shiftDateStrDays(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+export function matchesSessionPeriodFilter(
+  startsAt: string,
+  period: SessionPeriodFilter,
+  customRange?: { from?: string; to?: string },
+  nowMs = Date.now()
+): boolean {
+  if (period === "all") return true;
+  const sessionDate = extractKstDateTimeParts(startsAt).date;
+  const nowKstDate = extractKstDateTimeParts(new Date(nowMs).toISOString()).date;
+
+  if (period === "this_week") {
+    const [y, m, d] = nowKstDate.split("-").map(Number);
+    const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Sun..6=Sat
+    const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    const weekStart = shiftDateStrDays(nowKstDate, diffToMon);
+    const weekEnd = shiftDateStrDays(weekStart, 6);
+    return sessionDate >= weekStart && sessionDate <= weekEnd;
+  }
+
+  if (period === "this_month") {
+    return sessionDate.slice(0, 7) === nowKstDate.slice(0, 7);
+  }
+
+  if (period === "last_month") {
+    const [y, m] = nowKstDate.split("-").map(Number);
+    const prevDt = new Date(Date.UTC(y, m - 2, 1));
+    const prevYm = prevDt.toISOString().slice(0, 7);
+    return sessionDate.slice(0, 7) === prevYm;
+  }
+
+  const from = customRange?.from?.trim() || "";
+  const to = customRange?.to?.trim() || "";
+  if (from && sessionDate < from) return false;
+  if (to && sessionDate > to) return false;
+  return true;
 }
 
 export function applyAutoSessionStatuses(
@@ -209,14 +308,24 @@ export function updateSessionInSnapshot(
   const confirmedCount = snapshot.participants.filter(
     (p) => p.sessionId === sessionId && p.status === "confirmed"
   ).length;
+  const startsMs = Date.parse(input.startsAt);
   const endsMs = Date.parse(input.endsAt);
+  const nowMs = Date.now();
   let nextStatus: SessionStatus = existing.status;
   if (existing.status !== "canceled") {
-    if (Number.isFinite(endsMs) && endsMs <= Date.now()) {
+    if (Number.isFinite(endsMs) && endsMs <= nowMs) {
       nextStatus = "completed";
-    } else if (existing.status === "open" && confirmedCount >= nextCapacity) {
+    } else if (
+      existing.status === "open" &&
+      ((Number.isFinite(startsMs) && startsMs <= nowMs) ||
+        confirmedCount >= nextCapacity)
+    ) {
       nextStatus = "closed";
-    } else if (existing.status === "closed" && confirmedCount < nextCapacity) {
+    } else if (
+      existing.status === "closed" &&
+      confirmedCount < nextCapacity &&
+      (!Number.isFinite(startsMs) || startsMs > nowMs)
+    ) {
       nextStatus = "open";
     }
   }
@@ -294,17 +403,23 @@ export function joinSessionInSnapshot(
   if (!session) throw new Error("모임을 찾을 수 없습니다.");
   if (session.status === "canceled") throw new Error("취소된 모임입니다.");
 
+  const nowMs = Date.now();
+  const startsMs = Date.parse(session.startsAt);
   const endsMs = Date.parse(session.endsAt);
-  if (Number.isFinite(endsMs) && endsMs <= Date.now()) {
+  if (Number.isFinite(endsMs) && endsMs <= nowMs) {
     throw new Error("이미 종료된 모임입니다.");
   }
 
   const confirmedCount = snapshot.participants.filter(
     (p) => p.sessionId === sessionId && p.status === "confirmed"
   ).length;
+  const effectiveStatus: SessionStatus =
+    session.status === "open" && Number.isFinite(startsMs) && startsMs <= nowMs
+      ? "closed"
+      : session.status;
   const canJoinWaitlistWhenClosed =
-    session.status === "closed" && confirmedCount >= session.capacity;
-  if (session.status !== "open" && !canJoinWaitlistWhenClosed) {
+    effectiveStatus === "closed" && confirmedCount >= session.capacity;
+  if (effectiveStatus !== "open" && !canJoinWaitlistWhenClosed) {
     throw new Error("모집 중인 모임만 신청할 수 있습니다.");
   }
 
@@ -344,6 +459,8 @@ export function joinSessionInSnapshot(
       ntrp: member.ntrp,
       status: outcome,
       waitlistOrder: nextWaitlistOrder,
+      cancelStatus: "none",
+      canceledAt: null,
     };
     nextParticipants = snapshot.participants.map((p) =>
       p.id === existing.id ? updatedParticipant : p
@@ -386,7 +503,8 @@ export function joinSessionInSnapshot(
 export function cancelParticipationInSnapshot(
   snapshot: ClubSnapshot,
   sessionId: number,
-  participantId: number
+  participantId: number,
+  nowMs = Date.now()
 ): {
   snapshot: ClubSnapshot;
   canceled: SessionParticipant;
@@ -403,11 +521,21 @@ export function cancelParticipationInSnapshot(
     throw new Error("취소할 신청 내역을 찾을 수 없습니다.");
   }
 
+  const session = snapshot.sessions.find((s) => s.id === sessionId);
   const wasConfirmed = target.status === "confirmed";
+  const cancelStatus: AttendanceNoticeKind =
+    wasConfirmed && session && session.status !== "canceled"
+      ? isBeforePreNoticeDeadline(session, snapshot.club, nowMs)
+        ? "pre"
+        : "post"
+      : "none";
+
   const canceled: SessionParticipant = {
     ...target,
     status: "canceled",
     waitlistOrder: null,
+    cancelStatus,
+    canceledAt: new Date(nowMs).toISOString(),
   };
 
   let nextParticipants = snapshot.participants.map((p) =>
@@ -426,6 +554,8 @@ export function cancelParticipationInSnapshot(
         ...nextWaitlisted,
         status: "confirmed",
         waitlistOrder: null,
+        cancelStatus: "none",
+        canceledAt: null,
       };
       nextParticipants = nextParticipants.map((p) =>
         p.id === nextWaitlisted.id ? promoted! : p
@@ -435,16 +565,17 @@ export function cancelParticipationInSnapshot(
 
   nextParticipants = renumberWaitlist(nextParticipants, sessionId);
 
-  const session = snapshot.sessions.find((s) => s.id === sessionId);
   const confirmedAfter = nextParticipants.filter(
     (p) => p.sessionId === sessionId && p.status === "confirmed"
   ).length;
+  const startsMs = session ? Date.parse(session.startsAt) : NaN;
   const endsMs = session ? Date.parse(session.endsAt) : NaN;
   const shouldReopen =
     Boolean(session) &&
     session?.status === "closed" &&
     confirmedAfter < (session?.capacity ?? 0) &&
-    (!Number.isFinite(endsMs) || endsMs > Date.now());
+    (!Number.isFinite(startsMs) || startsMs > nowMs) &&
+    (!Number.isFinite(endsMs) || endsMs > nowMs);
 
   const nextSessions = shouldReopen
     ? snapshot.sessions.map((s) =>
@@ -469,7 +600,16 @@ export function submitGuestRequestInSnapshot(
 ): { snapshot: ClubSnapshot; request: GuestRequest } {
   const session = snapshot.sessions.find((s) => s.id === input.sessionId);
   if (!session) throw new Error("모임을 찾을 수 없습니다.");
-  if (session.status !== "open") throw new Error("모집 중인 모임만 게스트 신청이 가능합니다.");
+  if (session.status === "canceled") {
+    throw new Error("취소된 모임에는 게스트 신청을 할 수 없습니다.");
+  }
+  if (session.status === "completed") {
+    throw new Error("종료된 모임에는 게스트 신청을 할 수 없습니다.");
+  }
+  const canApplyWhenClosed = Boolean(input.isProxyByMember);
+  if (session.status !== "open" && !(canApplyWhenClosed && session.status === "closed")) {
+    throw new Error("모집 중인 모임만 게스트 신청이 가능합니다.");
+  }
 
   const name = input.name.trim();
   if (!name) throw new Error("게스트 이름을 입력해 주세요.");

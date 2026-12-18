@@ -116,6 +116,8 @@ export interface DbSessionParticipantRow {
   early_leave_status?: AttendanceNoticeKind | null;
   available_from_round?: number | null;
   available_until_round?: number | null;
+  cancel_notice_status?: AttendanceNoticeKind | null;
+  canceled_at?: string | null;
 }
 
 export interface DbGuestRequestRow {
@@ -326,6 +328,8 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
       row.available_from_round != null ? Number(row.available_from_round) : null,
     availableUntilRound:
       row.available_until_round != null ? Number(row.available_until_round) : null,
+    cancelStatus: row.cancel_notice_status ?? "none",
+    canceledAt: row.canceled_at ?? null,
   }));
 
   const participantMap = new Map(participants.map((p) => [p.id, p]));
@@ -358,7 +362,12 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
       guestFee: row.guest_fee,
       notice: row.notice ?? "",
       status: resolveAutoSessionStatus(
-        { status: row.status, endsAt: row.ends_at, capacity: row.capacity },
+        {
+          status: row.status,
+          startsAt: row.starts_at,
+          endsAt: row.ends_at,
+          capacity: row.capacity,
+        },
         confirmedCount
       ),
       cancelReason: row.cancel_reason ?? "",

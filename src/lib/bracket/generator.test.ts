@@ -230,4 +230,94 @@ describe("bracket/generator", () => {
       )
     ).toThrow("참여 가능 라운드");
   });
+
+  it("preserves locked scored matches and reshuffles only remaining unscored slots without court/player conflicts", () => {
+    const initialMatches = generateBracketMatches(EIGHT_MIXED_PLAYERS, {
+      sessionId: 20,
+      format: "kdk",
+      rounds: 3,
+      courtCount: 2,
+      startMatchId: 1,
+      seed: 10,
+    });
+    // Lock round 1 (2 scored matches) and round 2 court 1 (1 scored match)
+    const lockedMatches = initialMatches
+      .filter((m) => m.roundNo === 1 || (m.roundNo === 2 && m.courtNo === 1))
+      .map((m) => ({
+        ...m,
+        teamAScore: 6,
+        teamBScore: 4,
+        status: "completed" as const,
+      }));
+    expect(lockedMatches).toHaveLength(3);
+
+    const remaining = generateBracketMatches(EIGHT_MIXED_PLAYERS, {
+      sessionId: 20,
+      format: "kdk",
+      rounds: 3,
+      courtCount: 2,
+      startMatchId: 500,
+      seed: 999,
+      lockedMatches,
+    });
+
+    // 3 rounds * 2 courts = 6 total; 3 locked -> 3 generated (R2 court 2, R3 court 1 & 2)
+    expect(remaining).toHaveLength(3);
+    expect(remaining.some((m) => m.roundNo === 1)).toBe(false);
+    const r2Matches = remaining.filter((m) => m.roundNo === 2);
+    expect(r2Matches).toHaveLength(1);
+    expect(r2Matches[0].courtNo).toBe(2);
+
+    // No player in R2 court 2 overlaps with locked R2 court 1
+    const lockedR2Ids = new Set(
+      lockedMatches
+        .filter((m) => m.roundNo === 2)
+        .flatMap((m) => m.players.map((p) => p.participantId))
+    );
+    for (const pl of r2Matches[0].players) {
+      expect(lockedR2Ids.has(pl.participantId)).toBe(false);
+    }
+
+    // Also works for singles and fixed_doubles
+    const singlesLocked = generateBracketMatches(EIGHT_MIXED_PLAYERS.slice(0, 4), {
+      sessionId: 21,
+      format: "singles",
+      rounds: 2,
+      courtCount: 2,
+      startMatchId: 1,
+      seed: 5,
+    })
+      .filter((m) => m.roundNo === 1)
+      .map((m) => ({ ...m, teamAScore: 6, teamBScore: 2, status: "completed" as const }));
+
+    const singlesRemaining = generateBracketMatches(EIGHT_MIXED_PLAYERS.slice(0, 4), {
+      sessionId: 21,
+      format: "singles",
+      rounds: 2,
+      courtCount: 2,
+      startMatchId: 100,
+      seed: 77,
+      lockedMatches: singlesLocked,
+    });
+    expect(singlesRemaining).toHaveLength(2);
+    expect(singlesRemaining.every((m) => m.roundNo === 2)).toBe(true);
+
+    // Throws helpful error when all slots are already scored
+    const allLocked = initialMatches.map((m) => ({
+      ...m,
+      teamAScore: 6,
+      teamBScore: 3,
+      status: "completed" as const,
+    }));
+    expect(() =>
+      generateBracketMatches(EIGHT_MIXED_PLAYERS, {
+        sessionId: 20,
+        format: "kdk",
+        rounds: 3,
+        courtCount: 2,
+        startMatchId: 900,
+        lockedMatches: allLocked,
+      })
+    ).toThrow("남은 경기 슬롯이 없습니다");
+  });
 });

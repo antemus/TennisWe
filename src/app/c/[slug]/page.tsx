@@ -25,6 +25,11 @@ import {
   isClubMemberRole,
   maskDisplayName,
 } from "@/lib/privacy";
+import {
+  isSessionActiveOrUpcoming,
+  pickNextUpcomingSession,
+  sortClubSessions,
+} from "@/lib/session-engine";
 import { getSessionSettlementStatusBadge } from "@/lib/settlement";
 import {
   cn,
@@ -95,12 +100,12 @@ export default function ClubHomePage() {
     userId: user?.id,
   });
 
-  const upcomingSessions = sessions.filter((s) => s.status === "open");
-  const nextSession =
-    upcomingSessions[0] ??
-    sessions.find((s) => s.status !== "canceled") ??
-    sessions[0] ??
-    null;
+  const nowMs = Date.now();
+  const upcomingSessions = sortClubSessions(
+    sessions.filter((s) => isSessionActiveOrUpcoming(s, nowMs)),
+    nowMs
+  );
+  const nextSession = pickNextUpcomingSession(sessions, nowMs);
   const nextSettlement = nextSession
     ? settlements.find((st) => st.sessionId === nextSession.id) ?? null
     : null;
@@ -238,43 +243,48 @@ export default function ClubHomePage() {
           </div>
 
           <div className="p-4">
-            {((nextSession.guestRecruit && nextSession.status === "open") ||
-              (role === "admin" && nextPendingGuestRequests > 0) ||
-              (role === "guest" && allowedSessionIds.has(nextSession.id)) ||
-              (canViewNextPrivate && nextSettlementBadge)) && (
-              <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                {nextSession.guestRecruit && nextSession.status === "open" && (
-                  <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
-                    {nextSession.guestSlots != null
-                      ? `게스트 모집 ${nextConfirmedGuests}/${nextSession.guestSlots}명`
-                      : nextConfirmedGuests > 0
-                        ? `게스트 모집 · 확정 ${nextConfirmedGuests}명`
-                        : "게스트 모집"}
-                  </span>
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              <span
+                className={cn(
+                  "rounded-md px-2 py-0.5 text-[11px] font-bold",
+                  nextSession.status === "open"
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-amber-100 text-amber-800"
                 )}
-                {role === "admin" && nextPendingGuestRequests > 0 && (
-                  <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200">
-                    게스트 대기 {nextPendingGuestRequests}건
-                  </span>
-                )}
-                {role === "guest" && allowedSessionIds.has(nextSession.id) && (
-                  <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-800 ring-1 ring-sky-200">
-                    게스트 참여중
-                  </span>
-                )}
-                {canViewNextPrivate && nextSettlementBadge && (
-                  <Link
-                    href={`/c/${slug}/sessions/${nextSession.id}#settlement`}
-                    className={cn(
-                      "rounded-md px-2 py-0.5 text-[11px] font-bold transition hover:opacity-85",
-                      nextSettlementBadge.cls
-                    )}
-                  >
-                    {nextSettlementBadge.text}
-                  </Link>
-                )}
-              </div>
-            )}
+              >
+                {nextSession.status === "open" ? "모집중" : "마감"}
+              </span>
+              {nextSession.guestRecruit && nextSession.status === "open" && (
+                <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
+                  {nextSession.guestSlots != null
+                    ? `게스트 모집 ${nextConfirmedGuests}/${nextSession.guestSlots}명`
+                    : nextConfirmedGuests > 0
+                      ? `게스트 모집 · 확정 ${nextConfirmedGuests}명`
+                      : "게스트 모집"}
+                </span>
+              )}
+              {role === "admin" && nextPendingGuestRequests > 0 && (
+                <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200">
+                  게스트 대기 {nextPendingGuestRequests}건
+                </span>
+              )}
+              {role === "guest" && allowedSessionIds.has(nextSession.id) && (
+                <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-800 ring-1 ring-sky-200">
+                  게스트 참여중
+                </span>
+              )}
+              {canViewNextPrivate && nextSettlementBadge && (
+                <Link
+                  href={`/c/${slug}/sessions/${nextSession.id}#settlement`}
+                  className={cn(
+                    "rounded-md px-2 py-0.5 text-[11px] font-bold transition hover:opacity-85",
+                    nextSettlementBadge.cls
+                  )}
+                >
+                  {nextSettlementBadge.text}
+                </Link>
+              )}
+            </div>
 
             <h2 className="text-base font-bold text-slate-900">{nextSession.title}</h2>
 
@@ -368,22 +378,36 @@ export default function ClubHomePage() {
         </section>
       ) : (
         <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
-          <p className="text-sm font-bold text-slate-800">아직 등록된 모임이 없습니다</p>
+          <p className="text-sm font-bold text-slate-800">
+            {sessions.length > 0
+              ? "진행 · 예정된 모임이 없습니다"
+              : "아직 등록된 모임이 없습니다"}
+          </p>
           <p className="mt-1 text-xs text-slate-500">
             {role === "admin"
-              ? "첫 번개나 정기모임을 만들고 오픈채팅방에 공지를 공유해 보세요."
+              ? "새 번개나 정기모임을 만들고 오픈채팅방에 공지를 공유해 보세요."
               : role === "member"
                 ? "정회원은 직접 번개 모임을 개설할 수 있습니다."
                 : "운영진이 모임을 등록하면 이곳에 바로 표시됩니다."}
           </p>
-          {(role === "admin" || role === "member") && (
-            <Link
-              href={`/c/${slug}/sessions?create=1`}
-              className="mt-3.5 inline-flex items-center gap-1 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white transition hover:bg-teal-800"
-            >
-              {role === "admin" ? "+ 첫 번개/정기모임 만들기" : "+ 첫 번개 모임 만들기"}
-            </Link>
-          )}
+          <div className="mt-3.5 flex flex-wrap justify-center gap-2">
+            {(role === "admin" || role === "member") && (
+              <Link
+                href={`/c/${slug}/sessions?create=1`}
+                className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white transition hover:bg-teal-800"
+              >
+                {role === "admin" ? "+ 번개/정기모임 만들기" : "+ 번개 모임 만들기"}
+              </Link>
+            )}
+            {sessions.length > 0 && (
+              <Link
+                href={`/c/${slug}/sessions`}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                전체 모임 일정 보기
+              </Link>
+            )}
+          </div>
         </section>
       )}
 

@@ -16,6 +16,7 @@ import {
   ntrpToInitialElo,
   recordMatchScoreInSnapshot,
   replaceSessionMatchesInSnapshot,
+  replaceUnscoredSessionMatchesInSnapshot,
   setParticipantAttendanceNoticeInSnapshot,
   updateMatchInSnapshot,
   updateParticipantAttendanceInSnapshot,
@@ -422,5 +423,75 @@ describe("elo engine", () => {
     expect(
       isBeforePreNoticeDeadline(session1, customClub, sessionStartMs - 4 * 3600_000)
     ).toBe(true);
+  });
+
+  it("preserves scored matches and member ELO when replacing only unscored matches", () => {
+    const initial = loadFixture();
+    // Session 1 has 2 scheduled matches (ids 5 and 6); score match 5 first
+    const scored = recordMatchScoreInSnapshot(initial, 5, 6, 4);
+    const p1AfterScore = scored.snapshot.members.find((m) => m.id === 1)!;
+
+    const replacementMatch = {
+      id: 999,
+      sessionId: 1,
+      roundNo: 2,
+      courtNo: 1,
+      format: "kdk" as const,
+      teamAScore: null,
+      teamBScore: null,
+      status: "scheduled" as const,
+      players: scored.snapshot.matches.find((m) => m.id === 6)!.players,
+    };
+
+    const partialReplaced = replaceUnscoredSessionMatchesInSnapshot(
+      scored.snapshot,
+      1,
+      [replacementMatch]
+    );
+
+    const session1Matches = partialReplaced.matches.filter((m) => m.sessionId === 1);
+    expect(session1Matches.some((m) => m.id === 5 && m.status === "completed")).toBe(
+      true
+    );
+    expect(session1Matches.some((m) => m.id === 6)).toBe(false);
+    expect(session1Matches.some((m) => m.id === 999)).toBe(true);
+    // ELO and wins remain preserved
+    const p1AfterPartial = partialReplaced.members.find((m) => m.id === 1)!;
+    expect(p1AfterPartial.eloRating).toBe(p1AfterScore.eloRating);
+    expect(p1AfterPartial.wins).toBe(p1AfterScore.wins);
+  });
+
+  it("tracks post and pre cancellations separately from participation counts", () => {
+    const initial = loadFixture();
+    const withCancels = {
+      ...initial,
+      participants: initial.participants.map((p) => {
+        if (p.id === 102) {
+          return {
+            ...p,
+            status: "canceled" as const,
+            cancelStatus: "post" as const,
+          };
+        }
+        if (p.id === 202) {
+          return {
+            ...p,
+            status: "canceled" as const,
+            cancelStatus: "pre" as const,
+          };
+        }
+        return p;
+      }),
+    };
+
+    const summary = computeMemberAttendanceSummary(withCancels, 2);
+    // Session 3 remains confirmed (participationCount = 1), Session 1 is post-canceled, Session 2 is pre-canceled
+    expect(summary.participationCount).toBe(1);
+    expect(summary.postCancelCount).toBe(1);
+    expect(summary.preCancelCount).toBe(1);
+    const postEntry = summary.sessionHistory.find((h) => h.sessionId === 1);
+    expect(postEntry?.participantStatus).toBe("canceled");
+    expect(postEntry?.cancelStatus).toBe("post");
+    expect(summary.sessionHistory.some((h) => h.sessionId === 2)).toBe(false);
   });
 });

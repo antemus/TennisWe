@@ -159,6 +159,7 @@ function mapRpcPayload(raw: RawMyActivityPayload): MyActivitySummary {
       sessionStatus: resolveAutoSessionStatus(
         {
           status: row.session_status,
+          startsAt: row.session_starts_at,
           endsAt: row.session_ends_at,
           capacity: 999,
         },
@@ -188,6 +189,7 @@ function mapRpcPayload(raw: RawMyActivityPayload): MyActivitySummary {
       sessionStatus: resolveAutoSessionStatus(
         {
           status: row.session_status,
+          startsAt: row.starts_at,
           endsAt: row.ends_at,
           capacity: row.capacity,
         },
@@ -219,6 +221,7 @@ function mapRpcPayload(raw: RawMyActivityPayload): MyActivitySummary {
       sessionStatus: resolveAutoSessionStatus(
         {
           status: row.session_status,
+          startsAt: row.starts_at,
           endsAt: row.ends_at,
           capacity: row.capacity,
         },
@@ -475,7 +478,12 @@ async function fetchCreatedSessionsDirect(
       courtInfo: row.court_info ?? "",
       capacity: row.capacity,
       sessionStatus: resolveAutoSessionStatus(
-        { status: row.status, endsAt: row.ends_at, capacity: row.capacity },
+        {
+          status: row.status,
+          startsAt: row.starts_at,
+          endsAt: row.ends_at,
+          capacity: row.capacity,
+        },
         confirmedCount
       ),
       guestRecruit: Boolean(row.guest_recruit),
@@ -646,7 +654,12 @@ async function fetchMyActivityFallback(userId: string): Promise<MyActivitySummar
       sessionLocation: s?.location ?? "",
       sessionStatus: s
         ? resolveAutoSessionStatus(
-            { status: s.status, endsAt: s.ends_at, capacity: s.capacity },
+            {
+              status: s.status,
+              startsAt: s.starts_at,
+              endsAt: s.ends_at,
+              capacity: s.capacity,
+            },
             0
           )
         : "open",
@@ -676,7 +689,12 @@ async function fetchMyActivityFallback(userId: string): Promise<MyActivitySummar
         courtInfo: s.court_info ?? "",
         capacity: s.capacity,
         sessionStatus: resolveAutoSessionStatus(
-          { status: s.status, endsAt: s.ends_at, capacity: s.capacity },
+          {
+            status: s.status,
+            startsAt: s.starts_at,
+            endsAt: s.ends_at,
+            capacity: s.capacity,
+          },
           0
         ),
         participantStatus: p.status,

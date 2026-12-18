@@ -10,6 +10,7 @@ import type {
   MatchFormat,
   MatchPlayer,
   MemberStats,
+  ParticipantStatus,
   SessionParticipant,
   SessionStatus,
   SetParticipantAttendanceNoticeInput,
@@ -349,6 +350,21 @@ export function replaceSessionMatchesInSnapshot(
     ...snapshot,
     members: rolledBackMembers,
     matches: [...otherMatches, ...newMatches],
+  };
+}
+
+export function replaceUnscoredSessionMatchesInSnapshot(
+  snapshot: ClubSnapshot,
+  sessionId: number,
+  newUnscoredMatches: Match[]
+): ClubSnapshot {
+  const keptMatches = snapshot.matches.filter(
+    (m) => m.sessionId !== sessionId || isMatchScored(m)
+  );
+
+  return {
+    ...snapshot,
+    matches: [...keptMatches, ...newUnscoredMatches],
   };
 }
 
@@ -808,10 +824,12 @@ export interface MemberSessionHistoryItem {
   startsAt: string;
   location: string;
   sessionStatus: SessionStatus;
+  participantStatus: ParticipantStatus;
   gamesPlayed: number;
   scheduledGames: number;
   lateStatus: AttendanceNoticeKind;
   earlyLeaveStatus: AttendanceNoticeKind;
+  cancelStatus: AttendanceNoticeKind;
   availableFromRound: number | null;
   availableUntilRound: number | null;
 }
@@ -820,8 +838,10 @@ export interface MemberAttendanceSummary {
   participationCount: number;
   postLateCount: number;
   postEarlyLeaveCount: number;
+  postCancelCount: number;
   preLateCount: number;
   preEarlyLeaveCount: number;
+  preCancelCount: number;
   sessionHistory: MemberSessionHistoryItem[];
 }
 
@@ -846,15 +866,47 @@ export function computeMemberAttendanceSummary(
   }
 
   const sessionHistory: MemberSessionHistoryItem[] = [];
+  let participationCount = 0;
   let postLateCount = 0;
   let postEarlyLeaveCount = 0;
+  let postCancelCount = 0;
   let preLateCount = 0;
   let preEarlyLeaveCount = 0;
+  let preCancelCount = 0;
 
   for (const p of snapshot.participants) {
-    if (p.memberId !== memberId || p.status !== "confirmed") continue;
+    if (p.memberId !== memberId) continue;
     const session = sessionMap.get(p.sessionId);
     if (!session || session.status === "canceled") continue;
+
+    if (p.status === "canceled") {
+      const cancelStatus: AttendanceNoticeKind = p.cancelStatus ?? "none";
+      if (cancelStatus === "post") {
+        postCancelCount += 1;
+        sessionHistory.push({
+          participantId: p.id,
+          sessionId: session.id,
+          sessionTitle: session.title,
+          startsAt: session.startsAt,
+          location: session.location,
+          sessionStatus: session.status,
+          participantStatus: "canceled",
+          gamesPlayed: 0,
+          scheduledGames: 0,
+          lateStatus: "none",
+          earlyLeaveStatus: "none",
+          cancelStatus: "post",
+          availableFromRound: null,
+          availableUntilRound: null,
+        });
+      } else if (cancelStatus === "pre") {
+        preCancelCount += 1;
+      }
+      continue;
+    }
+
+    if (p.status !== "confirmed") continue;
+    participationCount += 1;
 
     const lateStatus: AttendanceNoticeKind = p.lateStatus ?? "none";
     const earlyLeaveStatus: AttendanceNoticeKind = p.earlyLeaveStatus ?? "none";
@@ -890,10 +942,12 @@ export function computeMemberAttendanceSummary(
       startsAt: session.startsAt,
       location: session.location,
       sessionStatus: session.status,
+      participantStatus: "confirmed",
       gamesPlayed,
       scheduledGames,
       lateStatus,
       earlyLeaveStatus,
+      cancelStatus: "none",
       availableFromRound: p.availableFromRound ?? null,
       availableUntilRound: p.availableUntilRound ?? null,
     });
@@ -905,11 +959,13 @@ export function computeMemberAttendanceSummary(
   );
 
   return {
-    participationCount: sessionHistory.length,
+    participationCount,
     postLateCount,
     postEarlyLeaveCount,
+    postCancelCount,
     preLateCount,
     preEarlyLeaveCount,
+    preCancelCount,
     sessionHistory,
   };
 }
