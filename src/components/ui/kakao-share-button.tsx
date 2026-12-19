@@ -15,6 +15,8 @@ interface KakaoShareSdk {
         title: string;
         description: string;
         imageUrl: string;
+        imageWidth?: number;
+        imageHeight?: number;
         link: { mobileWebUrl: string; webUrl: string };
       };
       buttons: {
@@ -82,6 +84,8 @@ export interface KakaoShareButtonProps {
   text: string;
   url?: string;
   imageUrl?: string;
+  imageWidth?: number;
+  imageHeight?: number;
   buttonTitle?: string;
   label?: string;
   variant?: "kakao" | "primary" | "secondary" | "ghost";
@@ -95,6 +99,8 @@ export function KakaoShareButton({
   text,
   url,
   imageUrl,
+  imageWidth = 1200,
+  imageHeight = 630,
   buttonTitle = "자세히 보기",
   label = "카톡 공유",
   variant = "kakao",
@@ -143,6 +149,8 @@ export function KakaoShareButton({
               title,
               description,
               imageUrl: resolvedImage,
+              imageWidth,
+              imageHeight,
               link: { mobileWebUrl: resolvedUrl, webUrl: resolvedUrl },
             },
             buttons: [
