@@ -4,6 +4,8 @@ import {
   formatPresencePathLabel,
   isClubActiveWithin30Days,
   mapRawAdminDashboard,
+  mapRawAdminUsersPage,
+  normalizeAdminUserFilter,
   normalizePresencePath,
   summarizeLivePresence,
 } from "@/lib/admin-monitoring";
@@ -220,5 +222,71 @@ describe("admin-monitoring", () => {
         nowMs,
       }).map((c) => c.slug)
     ).toEqual(["active-seoul", "ulsan-top", "dormant-busan"]);
+  });
+
+  it("normalizes admin user filters and maps paginated user rows safely", () => {
+    expect(normalizeAdminUserFilter("login_today")).toBe("login_today");
+    expect(normalizeAdminUserFilter("new_30d")).toBe("new_30d");
+    expect(normalizeAdminUserFilter("invalid")).toBe("all");
+
+    const page = mapRawAdminUsersPage({
+      filter: "login_7d",
+      query: "서울",
+      total_count: 35,
+      limit: 30,
+      offset: 0,
+      has_more: true,
+      items: [
+        {
+          id: "u-1",
+          nickname: "영진",
+          kakao_name: "조영진",
+          email: "test@example.com",
+          gender: "M",
+          ntrp: "3.5",
+          region: "서울",
+          created_at: "2026-12-01T01:00:00Z",
+          last_sign_in_at: "2026-12-19T10:00:00Z",
+          clubs: [
+            { slug: "seoul-rally", name: "서울 랠리", role: "owner", nickname: "영진" },
+          ],
+        },
+        {
+          id: "u-2",
+          nickname: "신규회원",
+          kakao_name: "",
+          email: "",
+          gender: null,
+          ntrp: null,
+          region: "",
+          created_at: "2026-12-19T02:00:00Z",
+          last_sign_in_at: null,
+          clubs: [],
+        },
+      ],
+    });
+
+    expect(page.filter).toBe("login_7d");
+    expect(page.totalCount).toBe(35);
+    expect(page.hasMore).toBe(true);
+    expect(page.items).toHaveLength(2);
+    expect(page.items[0]).toEqual({
+      id: "u-1",
+      nickname: "영진",
+      kakaoName: "조영진",
+      email: "test@example.com",
+      gender: "M",
+      ntrp: 3.5,
+      region: "서울",
+      createdAt: "2026-12-01T01:00:00Z",
+      lastSignInAt: "2026-12-19T10:00:00Z",
+      clubs: [
+        { slug: "seoul-rally", name: "서울 랠리", role: "owner", nickname: "영진" },
+      ],
+    });
+    expect(page.items[1].gender).toBeNull();
+    expect(page.items[1].ntrp).toBeNull();
+    expect(page.items[1].lastSignInAt).toBeNull();
+    expect(page.items[1].clubs).toEqual([]);
   });
 });

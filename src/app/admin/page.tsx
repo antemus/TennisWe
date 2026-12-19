@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AdminDashboardClient } from "@/components/admin/admin-dashboard-client";
-import { mapRawAdminDashboard } from "@/lib/admin-monitoring";
+import {
+  mapRawAdminDashboard,
+  mapRawAdminUsersPage,
+} from "@/lib/admin-monitoring";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -38,5 +41,22 @@ export default async function AdminMonitoringPage() {
 
   const initialData = mapRawAdminDashboard(data);
 
-  return <AdminDashboardClient initialData={initialData} />;
+  const { data: usersData, error: usersError } = await supabase.rpc(
+    "get_platform_admin_users",
+    {
+      p_filter: "all",
+      p_query: "",
+      p_limit: 30,
+      p_offset: 0,
+    }
+  );
+  const initialUsers =
+    !usersError && usersData ? mapRawAdminUsersPage(usersData) : null;
+
+  return (
+    <AdminDashboardClient
+      initialData={initialData}
+      initialUsers={initialUsers}
+    />
+  );
 }

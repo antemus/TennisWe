@@ -266,6 +266,134 @@ export interface PlatformAdminDashboard {
 export type AdminClubFilter = "all" | "active_30d" | "dormant" | "private";
 export type AdminClubSort = "recent" | "members" | "sessions" | "matches";
 
+export type AdminUserFilter =
+  | "all"
+  | "login_today"
+  | "login_7d"
+  | "login_30d"
+  | "new_today"
+  | "new_7d"
+  | "new_30d";
+
+export interface AdminUserFilterOption {
+  key: AdminUserFilter;
+  label: string;
+  shortLabel: string;
+}
+
+export const ADMIN_USER_FILTER_OPTIONS: AdminUserFilterOption[] = [
+  { key: "all", label: "전체 가입자", shortLabel: "전체" },
+  { key: "login_today", label: "오늘 로그인", shortLabel: "오늘 로그인" },
+  { key: "login_7d", label: "최근 7일 로그인", shortLabel: "7일 로그인" },
+  { key: "login_30d", label: "최근 30일 로그인", shortLabel: "30일 로그인" },
+  { key: "new_today", label: "오늘 신규 가입", shortLabel: "오늘 가입" },
+  { key: "new_7d", label: "최근 7일 신규 가입", shortLabel: "7일 가입" },
+  { key: "new_30d", label: "최근 30일 신규 가입", shortLabel: "30일 가입" },
+];
+
+export interface AdminUserClubBadge {
+  slug: string;
+  name: string;
+  role: "owner" | "admin" | "member" | "guest";
+  nickname: string;
+}
+
+export interface AdminUserRow {
+  id: string;
+  nickname: string;
+  kakaoName: string;
+  email: string;
+  gender: "M" | "F" | "O" | null;
+  ntrp: number | null;
+  region: string;
+  createdAt: string;
+  lastSignInAt: string | null;
+  clubs: AdminUserClubBadge[];
+}
+
+export interface AdminUsersPageResult {
+  filter: AdminUserFilter;
+  query: string;
+  totalCount: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+  items: AdminUserRow[];
+}
+
+export function normalizeAdminUserFilter(raw: unknown): AdminUserFilter {
+  switch (raw) {
+    case "login_today":
+    case "login_7d":
+    case "login_30d":
+    case "new_today":
+    case "new_7d":
+    case "new_30d":
+      return raw;
+    default:
+      return "all";
+  }
+}
+
+export function mapRawAdminUsersPage(raw: unknown): AdminUsersPageResult {
+  const root = toRecord(raw);
+  const rawItems = Array.isArray(root.items) ? root.items : [];
+  const items: AdminUserRow[] = rawItems.map((entry) => {
+    const r = toRecord(entry);
+    const rawGender = toStr(r.gender);
+    const gender: AdminUserRow["gender"] =
+      rawGender === "M" || rawGender === "F" || rawGender === "O"
+        ? rawGender
+        : null;
+    const rawNtrp = r.ntrp;
+    const ntrpNum =
+      rawNtrp === null || rawNtrp === undefined || rawNtrp === ""
+        ? null
+        : Number(rawNtrp);
+    const rawClubs = Array.isArray(r.clubs) ? r.clubs : [];
+    const clubs: AdminUserClubBadge[] = rawClubs.map((clubRaw) => {
+      const c = toRecord(clubRaw);
+      const roleRaw = toStr(c.role, "member");
+      const role: AdminUserClubBadge["role"] =
+        roleRaw === "owner" || roleRaw === "admin" || roleRaw === "guest"
+          ? roleRaw
+          : "member";
+      return {
+        slug: toStr(c.slug),
+        name: toStr(c.name),
+        role,
+        nickname: toStr(c.nickname),
+      };
+    });
+
+    return {
+      id: toStr(r.id),
+      nickname: toStr(r.nickname, "테니스 플레이어"),
+      kakaoName: toStr(r.kakao_name),
+      email: toStr(r.email),
+      gender,
+      ntrp: ntrpNum !== null && Number.isFinite(ntrpNum) ? ntrpNum : null,
+      region: toStr(r.region),
+      createdAt: toStr(r.created_at),
+      lastSignInAt:
+        typeof r.last_sign_in_at === "string" && r.last_sign_in_at
+          ? r.last_sign_in_at
+          : null,
+      clubs,
+    };
+  });
+
+  return {
+    filter: normalizeAdminUserFilter(root.filter),
+    query: toStr(root.query),
+    totalCount: Math.max(0, toNum(root.total_count)),
+    limit: Math.max(1, toNum(root.limit, 30)),
+    offset: Math.max(0, toNum(root.offset, 0)),
+    hasMore: Boolean(root.has_more),
+    items,
+  };
+}
+
 function toNum(value: unknown, fallback = 0): number {
   const num = Number(value);
   return Number.isFinite(num) ? num : fallback;

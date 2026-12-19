@@ -18,9 +18,11 @@ import {
   UserPlus,
   Users,
   Wallet,
+  X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ADMIN_USER_FILTER_OPTIONS,
   LIVE_PRESENCE_CHANNEL,
   filterAndSortAdminClubs,
   isClubActiveWithin30Days,
@@ -28,15 +30,21 @@ import {
   summarizeLivePresence,
   type AdminClubFilter,
   type AdminClubSort,
+  type AdminUserFilter,
+  type AdminUsersPageResult,
   type LivePresenceSummary,
   type PlatformAdminDashboard,
 } from "@/lib/admin-monitoring";
-import { fetchPlatformAdminDashboardClient } from "@/lib/supabase/admin-repository";
+import {
+  fetchPlatformAdminDashboardClient,
+  fetchPlatformAdminUsersClient,
+} from "@/lib/supabase/admin-repository";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import {
   cn,
   formatKRW,
+  formatNtrp,
   formatSessionDate,
   formatSessionTypeLabel,
   getErrorMessage,
@@ -44,7 +52,10 @@ import {
 
 interface AdminDashboardClientProps {
   initialData: PlatformAdminDashboard;
+  initialUsers?: AdminUsersPageResult | null;
 }
+
+const USERS_PAGE_SIZE = 30;
 
 type TrendMetric = "newUsers" | "newSessions" | "scoredMatches";
 
@@ -91,7 +102,10 @@ function formatShortDay(dateKey: string): string {
   return `${Number(parts[1])}/${Number(parts[2])}`;
 }
 
-export function AdminDashboardClient({ initialData }: AdminDashboardClientProps) {
+export function AdminDashboardClient({
+  initialData,
+  initialUsers = null,
+}: AdminDashboardClientProps) {
   const [data, setData] = useState<PlatformAdminDashboard>(initialData);
   const [days, setDays] = useState<14 | 30>(
     initialData.days >= 30 ? 30 : 14
@@ -103,6 +117,19 @@ export function AdminDashboardClient({ initialData }: AdminDashboardClientProps)
   const [clubQuery, setClubQuery] = useState("");
   const [clubFilter, setClubFilter] = useState<AdminClubFilter>("all");
   const [clubSort, setClubSort] = useState<AdminClubSort>("recent");
+
+  const [userFilter, setUserFilter] = useState<AdminUserFilter>("all");
+  const [userQueryInput, setUserQueryInput] = useState("");
+  const [appliedUserQuery, setAppliedUserQuery] = useState("");
+  const [usersPage, setUsersPage] = useState<AdminUsersPageResult | null>(
+    initialUsers
+  );
+  const [usersLoading, setUsersLoading] = useState<boolean>(!initialUsers);
+  const [usersLoadingMore, setUsersLoadingMore] = useState<boolean>(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const usersSectionRef = useRef<HTMLElement | null>(null);
+  const usersRequestSeqRef = useRef(0);
+  const skipNextSearchEffectRef = useRef(true);
 
   const presenceEnabled = isSupabaseConfigured() && isLivePresenceEnabled();
   const [presenceStatus, setPresenceStatus] = useState<
@@ -152,6 +179,73 @@ export function AdminDashboardClient({ initialData }: AdminDashboardClientProps)
     };
   }, [presenceEnabled]);
 
+  const loadUsers = useCallback(
+    async (options: {
+      filter: AdminUserFilter;
+      query: string;
+      offset: number;
+      append: boolean;
+    }) => {
+      const requestId = ++usersRequestSeqRef.current;
+      if (options.append) {
+        setUsersLoadingMore(true);
+      } else {
+        setUsersLoading(true);
+      }
+      setUsersError(null);
+
+      try {
+        const result = await fetchPlatformAdminUsersClient({
+          filter: options.filter,
+          query: options.query,
+          limit: USERS_PAGE_SIZE,
+          offset: options.offset,
+        });
+        if (requestId !== usersRequestSeqRef.current) return;
+        setUsersPage((prev) =>
+          options.append && prev
+            ? { ...result, items: [...prev.items, ...result.items] }
+            : result
+        );
+      } catch (err) {
+        if (requestId !== usersRequestSeqRef.current) return;
+        setUsersError(
+          getErrorMessage(err, "가입 회원 목록을 불러오지 못했습니다.")
+        );
+      } finally {
+        if (requestId === usersRequestSeqRef.current) {
+          setUsersLoading(false);
+          setUsersLoadingMore(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (initialUsers) return;
+    void loadUsers({ filter: "all", query: "", offset: 0, append: false });
+  }, [initialUsers, loadUsers]);
+
+  useEffect(() => {
+    if (skipNextSearchEffectRef.current) {
+      skipNextSearchEffectRef.current = false;
+      return;
+    }
+    const trimmed = userQueryInput.trim();
+    if (trimmed === appliedUserQuery) return;
+    const timerId = window.setTimeout(() => {
+      setAppliedUserQuery(trimmed);
+      void loadUsers({
+        filter: userFilter,
+        query: trimmed,
+        offset: 0,
+        append: false,
+      });
+    }, 300);
+    return () => window.clearTimeout(timerId);
+  }, [appliedUserQuery, loadUsers, userFilter, userQueryInput]);
+
   async function handleRefresh(nextDays = days) {
     setRefreshing(true);
     setErrorMsg(null);
@@ -159,12 +253,53 @@ export function AdminDashboardClient({ initialData }: AdminDashboardClientProps)
       const updated = await fetchPlatformAdminDashboardClient(nextDays);
       setData(updated);
       setDays(nextDays >= 30 ? 30 : 14);
+      await loadUsers({
+        filter: userFilter,
+        query: appliedUserQuery,
+        offset: 0,
+        append: false,
+      });
     } catch (err) {
       setErrorMsg(getErrorMessage(err, "데이터를 새로고침하지 못했습니다."));
     } finally {
       setRefreshing(false);
     }
   }
+
+  function handleSelectUserFilter(nextFilter: AdminUserFilter, scrollToList = false) {
+    skipNextSearchEffectRef.current = true;
+    const nextQuery = scrollToList ? "" : userQueryInput.trim();
+    setUserFilter(nextFilter);
+    if (scrollToList) {
+      setUserQueryInput("");
+    }
+    setAppliedUserQuery(nextQuery);
+    void loadUsers({
+      filter: nextFilter,
+      query: nextQuery,
+      offset: 0,
+      append: false,
+    });
+    if (scrollToList && usersSectionRef.current) {
+      usersSectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function handleClearUserQuery() {
+    skipNextSearchEffectRef.current = true;
+    setUserQueryInput("");
+    setAppliedUserQuery("");
+    void loadUsers({
+      filter: userFilter,
+      query: "",
+      offset: 0,
+      append: false,
+    });
+  }
+
+  const activeUserFilterOption =
+    ADMIN_USER_FILTER_OPTIONS.find((opt) => opt.key === userFilter) ??
+    ADMIN_USER_FILTER_OPTIONS[0];
 
   const filteredClubs = useMemo(
     () =>
@@ -373,9 +508,18 @@ export function AdminDashboardClient({ initialData }: AdminDashboardClientProps)
               <Users className="h-4 w-4 text-teal-700" />
               가입 · 로그인 활성 현황
             </h2>
-            <span className="text-[11px] font-semibold text-slate-500">
+            <button
+              type="button"
+              onClick={() => handleSelectUserFilter("all", true)}
+              className={cn(
+                "rounded-full px-2.5 py-0.5 text-[11px] font-bold transition",
+                userFilter === "all"
+                  ? "bg-teal-100 text-teal-900 ring-1 ring-teal-300"
+                  : "bg-slate-100 text-slate-600 hover:bg-teal-50 hover:text-teal-800"
+              )}
+            >
               전체 가입자 {data.users.total.toLocaleString("ko-KR")}명
-            </span>
+            </button>
           </div>
 
           <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -384,24 +528,51 @@ export function AdminDashboardClient({ initialData }: AdminDashboardClientProps)
                 최근 로그인 사용자 (KST 기준)
               </p>
               <div className="mt-2 grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-lg bg-white p-2 ring-1 ring-slate-200/80">
+                <button
+                  type="button"
+                  onClick={() => handleSelectUserFilter("login_today", true)}
+                  className={cn(
+                    "cursor-pointer rounded-lg bg-white p-2 ring-1 transition hover:bg-teal-50/60 hover:ring-teal-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600",
+                    userFilter === "login_today"
+                      ? "bg-teal-50/70 ring-2 ring-teal-600"
+                      : "ring-slate-200/80"
+                  )}
+                >
                   <p className="text-[10px] text-slate-500">오늘</p>
                   <p className="mt-0.5 text-base font-extrabold text-teal-800">
                     {data.users.activeLoginToday}
                   </p>
-                </div>
-                <div className="rounded-lg bg-white p-2 ring-1 ring-slate-200/80">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectUserFilter("login_7d", true)}
+                  className={cn(
+                    "cursor-pointer rounded-lg bg-white p-2 ring-1 transition hover:bg-teal-50/60 hover:ring-teal-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600",
+                    userFilter === "login_7d"
+                      ? "bg-teal-50/70 ring-2 ring-teal-600"
+                      : "ring-slate-200/80"
+                  )}
+                >
                   <p className="text-[10px] text-slate-500">최근 7일</p>
                   <p className="mt-0.5 text-base font-extrabold text-slate-900">
                     {data.users.activeLogin7d}
                   </p>
-                </div>
-                <div className="rounded-lg bg-white p-2 ring-1 ring-slate-200/80">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectUserFilter("login_30d", true)}
+                  className={cn(
+                    "cursor-pointer rounded-lg bg-white p-2 ring-1 transition hover:bg-teal-50/60 hover:ring-teal-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600",
+                    userFilter === "login_30d"
+                      ? "bg-teal-50/70 ring-2 ring-teal-600"
+                      : "ring-slate-200/80"
+                  )}
+                >
                   <p className="text-[10px] text-slate-500">최근 30일</p>
                   <p className="mt-0.5 text-base font-extrabold text-slate-900">
                     {data.users.activeLogin30d}
                   </p>
-                </div>
+                </button>
               </div>
             </div>
 
@@ -410,30 +581,57 @@ export function AdminDashboardClient({ initialData }: AdminDashboardClientProps)
                 신규 가입자 (KST 기준)
               </p>
               <div className="mt-2 grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-lg bg-white p-2 ring-1 ring-slate-200/80">
+                <button
+                  type="button"
+                  onClick={() => handleSelectUserFilter("new_today", true)}
+                  className={cn(
+                    "cursor-pointer rounded-lg bg-white p-2 ring-1 transition hover:bg-emerald-50/70 hover:ring-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600",
+                    userFilter === "new_today"
+                      ? "bg-emerald-50/70 ring-2 ring-emerald-600"
+                      : "ring-slate-200/80"
+                  )}
+                >
                   <p className="text-[10px] text-slate-500">오늘</p>
                   <p className="mt-0.5 text-base font-extrabold text-emerald-700">
                     {data.users.newToday}
                   </p>
-                </div>
-                <div className="rounded-lg bg-white p-2 ring-1 ring-slate-200/80">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectUserFilter("new_7d", true)}
+                  className={cn(
+                    "cursor-pointer rounded-lg bg-white p-2 ring-1 transition hover:bg-emerald-50/70 hover:ring-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600",
+                    userFilter === "new_7d"
+                      ? "bg-emerald-50/70 ring-2 ring-emerald-600"
+                      : "ring-slate-200/80"
+                  )}
+                >
                   <p className="text-[10px] text-slate-500">최근 7일</p>
                   <p className="mt-0.5 text-base font-extrabold text-slate-900">
                     {data.users.new7d}
                   </p>
-                </div>
-                <div className="rounded-lg bg-white p-2 ring-1 ring-slate-200/80">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectUserFilter("new_30d", true)}
+                  className={cn(
+                    "cursor-pointer rounded-lg bg-white p-2 ring-1 transition hover:bg-emerald-50/70 hover:ring-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600",
+                    userFilter === "new_30d"
+                      ? "bg-emerald-50/70 ring-2 ring-emerald-600"
+                      : "ring-slate-200/80"
+                  )}
+                >
                   <p className="text-[10px] text-slate-500">최근 30일</p>
                   <p className="mt-0.5 text-base font-extrabold text-slate-900">
                     {data.users.new30d}
                   </p>
-                </div>
+                </button>
               </div>
             </div>
           </div>
           <p className="mt-2 text-[10px] text-slate-500">
-            ※ 순 방문자(UV) · 페이지뷰(PV) · 체류 성능(LCP/CLS)은 상단 Vercel Analytics
-            대시보드에서 확인하세요.
+            숫자를 누르면 아래 가입 회원 리스트에서 해당 명단을 바로 확인할 수 있습니다. ·
+            순 방문자(UV) / 페이지뷰(PV)는 상단 Vercel Analytics에서 확인하세요.
           </p>
         </section>
 
@@ -731,6 +929,246 @@ export function AdminDashboardClient({ initialData }: AdminDashboardClientProps)
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+        </section>
+
+        {/* Registered Users Directory */}
+        <section
+          ref={usersSectionRef}
+          className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                <Users className="h-4 w-4 text-teal-700" />
+                가입 회원 리스트
+              </h2>
+              <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800 ring-1 ring-teal-200/80">
+                {activeUserFilterOption.label}
+              </span>
+            </div>
+            <span className="text-[11px] font-semibold text-slate-500">
+              {usersPage
+                ? `${usersPage.totalCount.toLocaleString("ko-KR")}명`
+                : usersLoading
+                  ? "불러오는 중..."
+                  : "-"}
+            </span>
+          </div>
+
+          <div className="mt-3 space-y-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                aria-label="가입 회원 검색"
+                type="text"
+                value={userQueryInput}
+                onChange={(e) => setUserQueryInput(e.target.value)}
+                placeholder="닉네임 · 카카오명 · 이메일 · 지역 · 클럽명 검색"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-8 text-xs outline-none focus:border-teal-600 focus:bg-white"
+              />
+              {userQueryInput && (
+                <button
+                  type="button"
+                  aria-label="회원 검색어 지우기"
+                  onClick={handleClearUserQuery}
+                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1">
+              {ADMIN_USER_FILTER_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => handleSelectUserFilter(opt.key, false)}
+                  className={cn(
+                    "rounded-full px-2.5 py-1 text-[11px] font-semibold transition",
+                    userFilter === opt.key
+                      ? opt.key.startsWith("new_")
+                        ? "bg-emerald-700 text-white"
+                        : "bg-teal-700 text-white"
+                      : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                  )}
+                >
+                  {opt.shortLabel}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {usersError ? (
+            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              <p className="font-semibold">회원 목록을 불러오지 못했습니다.</p>
+              <p className="mt-0.5 text-[11px] text-amber-800">{usersError}</p>
+            </div>
+          ) : usersLoading && !usersPage ? (
+            <p className="mt-4 rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
+              가입 회원 목록을 불러오는 중입니다...
+            </p>
+          ) : !usersPage || usersPage.items.length === 0 ? (
+            <p className="mt-4 rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
+              조건에 맞는 회원이 없습니다.
+            </p>
+          ) : (
+            <div
+              className={cn(
+                "mt-3 space-y-3 transition-opacity",
+                usersLoading && "opacity-60"
+              )}
+            >
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+                      <th className="py-2 pr-3 font-semibold">회원</th>
+                      <th className="px-2 py-2 font-semibold">프로필</th>
+                      <th className="px-2 py-2 font-semibold">소속 클럽</th>
+                      <th className="px-2 py-2 text-right font-semibold">가입일</th>
+                      <th className="py-2 pl-2 text-right font-semibold">
+                        최근 로그인
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {usersPage.items.map((member) => {
+                      const genderLabel =
+                        member.gender === "M"
+                          ? "남"
+                          : member.gender === "F"
+                            ? "여"
+                            : member.gender === "O"
+                              ? "기타"
+                              : "";
+                      const visibleClubs = member.clubs.slice(0, 3);
+                      const extraClubCount = Math.max(
+                        0,
+                        member.clubs.length - visibleClubs.length
+                      );
+                      const showKakaoName =
+                        member.kakaoName &&
+                        member.kakaoName !== member.nickname;
+                      return (
+                        <tr key={member.id} className="hover:bg-slate-50/80">
+                          <td className="py-2.5 pr-3 align-top">
+                            <p className="font-bold text-slate-900">
+                              {member.nickname}
+                              {showKakaoName && (
+                                <span className="ml-1 text-[10px] font-medium text-slate-500">
+                                  ({member.kakaoName})
+                                </span>
+                              )}
+                            </p>
+                            <p className="mt-0.5 text-[10px] text-slate-500">
+                              {member.email || "이메일 없음"}
+                            </p>
+                          </td>
+                          <td className="px-2 py-2.5 align-top text-[11px] text-slate-700">
+                            <p>
+                              {genderLabel || "-"} ·{" "}
+                              {member.ntrp != null
+                                ? `NTRP ${formatNtrp(member.ntrp)}`
+                                : "NTRP 미설정"}
+                            </p>
+                            <p className="mt-0.5 text-[10px] text-slate-500">
+                              {member.region || "지역 미설정"}
+                            </p>
+                          </td>
+                          <td className="px-2 py-2.5 align-top">
+                            {member.clubs.length === 0 ? (
+                              <span className="text-[11px] text-slate-400">
+                                미가입
+                              </span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {visibleClubs.map((club) => {
+                                  const roleLabel =
+                                    club.role === "owner"
+                                      ? "방장"
+                                      : club.role === "admin"
+                                        ? "운영진"
+                                        : "";
+                                  return (
+                                    <Link
+                                      key={`${member.id}-${club.slug}`}
+                                      href={`/c/${club.slug}`}
+                                      className={cn(
+                                        "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition hover:underline",
+                                        club.role === "owner" ||
+                                          club.role === "admin"
+                                          ? "bg-teal-50 text-teal-800 ring-1 ring-teal-200/80"
+                                          : "bg-slate-100 text-slate-700"
+                                      )}
+                                    >
+                                      <span>{club.name}</span>
+                                      {roleLabel && (
+                                        <span className="text-[9px] opacity-80">
+                                          {roleLabel}
+                                        </span>
+                                      )}
+                                    </Link>
+                                  );
+                                })}
+                                {extraClubCount > 0 && (
+                                  <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                                    +{extraClubCount}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td
+                            className={cn(
+                              "px-2 py-2.5 text-right align-top text-[11px] whitespace-nowrap",
+                              userFilter.startsWith("new_")
+                                ? "font-bold text-emerald-700"
+                                : "text-slate-600"
+                            )}
+                          >
+                            {formatDateTimeKst(member.createdAt)}
+                          </td>
+                          <td
+                            className={cn(
+                              "py-2.5 pl-2 text-right align-top text-[11px] whitespace-nowrap",
+                              userFilter.startsWith("login_")
+                                ? "font-bold text-teal-800"
+                                : "text-slate-600"
+                            )}
+                          >
+                            {formatDateTimeKst(member.lastSignInAt)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {usersPage.hasMore && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    disabled={usersLoadingMore || usersLoading}
+                    onClick={() =>
+                      void loadUsers({
+                        filter: userFilter,
+                        query: appliedUserQuery,
+                        offset: usersPage.items.length,
+                        append: true,
+                      })
+                    }
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 disabled:opacity-60"
+                  >
+                    {usersLoadingMore
+                      ? "불러오는 중..."
+                      : `더 보기 (${usersPage.items.length}/${usersPage.totalCount.toLocaleString("ko-KR")}명)`}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </section>
