@@ -33,7 +33,8 @@ self.addEventListener("fetch", (event) => {
   if (
     url.pathname.startsWith("/auth/") ||
     url.pathname.startsWith("/api/") ||
-    url.pathname.startsWith("/_next/")
+    url.pathname.startsWith("/_next/") ||
+    url.pathname.startsWith("/_vercel/")
   ) {
     return;
   }
