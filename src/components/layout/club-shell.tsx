@@ -14,6 +14,7 @@ import {
   RefreshCw,
   RotateCcw,
   Share2,
+  ShieldCheck,
   Trophy,
   UserPlus,
   Wallet,
@@ -68,6 +69,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     user,
     displayName: authDisplayName,
     isLiveAuth,
+    isPlatformAdmin,
     userProfile,
     profileLoaded,
     profileRevision,
@@ -388,6 +390,17 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
                   DEMO
                 </span>
+              )}
+              {isPlatformAdmin && (
+                <Link
+                  href="/admin"
+                  title="플랫폼 운영 모니터링"
+                  aria-label="플랫폼 운영 모니터링"
+                  className="inline-flex h-6 shrink-0 items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-1.5 text-[10px] font-bold text-teal-800 transition hover:bg-teal-100"
+                >
+                  <ShieldCheck className="h-3 w-3 shrink-0" />
+                  <span className="hidden sm:inline">관리자</span>
+                </Link>
               )}
             </div>
           </div>

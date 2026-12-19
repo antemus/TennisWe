@@ -26,6 +26,7 @@ interface AuthContextValue {
   avatarUrl: string | null;
   loading: boolean;
   isLiveAuth: boolean;
+  isPlatformAdmin: boolean;
   userProfile: UserProfile;
   profileLoaded: boolean;
   profileRevision: number;
@@ -145,6 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isLiveAuth = isSupabaseConfigured();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(isLiveAuth);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState<boolean>(false);
   const [userProfile, setUserProfile] = useState<UserProfile>(EMPTY_PROFILE);
   const [profileLoaded, setProfileLoaded] = useState<boolean>(!isLiveAuth);
   const [profileRevision, setProfileRevision] = useState<number>(0);
@@ -207,8 +209,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await supabase.auth.signOut();
     }
     setUser(null);
+    setIsPlatformAdmin(false);
     setUserProfile(EMPTY_PROFILE);
   }, []);
+
+  const userId = user?.id ?? null;
+
+  useEffect(() => {
+    if (loading) return;
+    if (!isLiveAuth || !userId) {
+      setIsPlatformAdmin(false);
+      return;
+    }
+
+    const supabase = createBrowserSupabaseClient();
+    if (!supabase) {
+      setIsPlatformAdmin(false);
+      return;
+    }
+
+    let active = true;
+    void (async () => {
+      try {
+        const { data, error } = await supabase.rpc("is_platform_admin");
+        if (!active) return;
+        setIsPlatformAdmin(!error && data === true);
+      } catch {
+        if (active) {
+          setIsPlatformAdmin(false);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [isLiveAuth, loading, userId]);
 
   const { displayName, avatarUrl } = useMemo(() => resolveUserMeta(user), [user]);
 
@@ -513,6 +549,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       avatarUrl,
       loading,
       isLiveAuth,
+      isPlatformAdmin,
       userProfile,
       profileLoaded,
       profileRevision,
@@ -531,6 +568,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       avatarUrl,
       loading,
       isLiveAuth,
+      isPlatformAdmin,
       userProfile,
       profileLoaded,
       profileRevision,

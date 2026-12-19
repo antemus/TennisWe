@@ -1,6 +1,7 @@
 "use client";
 
-import { Sparkles, User, X } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, ShieldCheck, Sparkles, User, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -21,6 +22,7 @@ export function FirstLoginProfileModal() {
   const {
     user,
     displayName,
+    isPlatformAdmin,
     userProfile,
     profileLoaded,
     profileModalOpen,
@@ -305,6 +307,20 @@ export function FirstLoginProfileModal() {
             />
           </div>
         </div>
+
+        {profileModalOpen && isPlatformAdmin && (
+          <Link
+            href="/admin"
+            onClick={closeProfileModal}
+            className="flex w-full items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2.5 text-xs font-bold text-teal-900 transition hover:bg-teal-100/80"
+          >
+            <span className="inline-flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-teal-700" />
+              <span>플랫폼 운영 모니터링 (/admin)</span>
+            </span>
+            <ArrowRight className="h-4 w-4 shrink-0 text-teal-700" />
+          </Link>
+        )}
 
         <div className="flex gap-2 pt-1">
           <button

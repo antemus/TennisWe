@@ -89,7 +89,7 @@ export function KakaoLoginButton({
             className="inline-flex items-center gap-1 transition hover:text-teal-700"
           >
             <User className="h-3 w-3 shrink-0 text-emerald-700" />
-            <span className="max-w-[130px] truncate">{identityLabel}</span>
+            <span className="max-w-[104px] truncate sm:max-w-[130px]">{identityLabel}</span>
           </button>
           <button
             type="button"

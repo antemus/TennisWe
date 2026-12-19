@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   Sparkles,
   UserPlus,
 } from "lucide-react";
@@ -70,6 +71,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const {
     user,
     displayName: authDisplayName,
+    isPlatformAdmin,
     profileRegion,
     profileRegionLoaded,
   } = useAuth();
@@ -370,7 +372,19 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             <span className="h-2 w-2 rounded-full bg-lime-300" />
             <span>{siteConfig.name}</span>
           </div>
-          <KakaoLoginButton compact nextPath="/" />
+          <div className="flex shrink-0 items-center gap-1.5">
+            {isPlatformAdmin && (
+              <Link
+                href="/admin"
+                title="플랫폼 운영 모니터링"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-lime-300/45 bg-lime-300/20 px-2.5 py-1.5 text-[11px] font-bold text-lime-200 backdrop-blur-xs transition hover:bg-lime-300/30"
+              >
+                <ShieldCheck className="h-3 w-3 shrink-0" />
+                <span>관리자</span>
+              </Link>
+            )}
+            <KakaoLoginButton compact nextPath="/" />
+          </div>
         </div>
 
         <div className="relative mt-2.5">
