@@ -718,19 +718,42 @@ export default function SessionDetailPage() {
   async function handleCancelParticipant(
     participantId: number,
     isSelf = false,
-    wasConfirmed = false
+    wasConfirmed?: boolean
   ) {
     if (!session) return;
-    if (
-      isSelf &&
-      wasConfirmed &&
-      !sessionBeforePreDeadline &&
-      typeof window !== "undefined" &&
-      !window.confirm(
-        "사전 마감 시간이 지나 참석 취소 시 '사후 취소'로 기록됩니다. 정말 취소하시겠습니까?"
-      )
-    ) {
-      return;
+    const target = sessionParticipants.find((p) => p.id === participantId);
+    const isConfirmed = wasConfirmed ?? target?.status === "confirmed";
+    const isPostCancel =
+      isConfirmed && session.status !== "canceled" && !sessionBeforePreDeadline;
+    const targetLabel = target
+      ? formatMemberDisplayName(
+          target.displayName,
+          resolveParticipantRealName(target, memberById, guestRequestById),
+          showRealNames
+        )
+      : "해당 회원";
+
+    if (typeof window !== "undefined") {
+      if (isSelf) {
+        if (
+          isPostCancel &&
+          !window.confirm(
+            "사전 마감 시간이 지나 참석 취소 시 '사후 취소'로 기록됩니다. 정말 취소하시겠습니까?"
+          )
+        ) {
+          return;
+        }
+      } else {
+        const message =
+          isConfirmed && isPostCancel
+            ? `사전 마감 시간이 지나 ${targetLabel} 님을 불참(참석 취소) 처리하면 '사후 취소'로 기록됩니다.\n정말 취소하시겠습니까?`
+            : isConfirmed
+              ? `${targetLabel} 님을 불참(참석 취소) 처리하시겠습니까?`
+              : `${targetLabel} 님의 대기 신청을 취소하시겠습니까?`;
+        if (!window.confirm(message)) {
+          return;
+        }
+      }
     }
     try {
       const res = await cancelParticipation(slug, session.id, participantId, isSelf);
@@ -1852,7 +1875,7 @@ export default function SessionDetailPage() {
                   <button
                     type="button"
                     title={`${p.displayName} 취소`}
-                    onClick={() => handleCancelParticipant(p.id)}
+                    onClick={() => void handleCancelParticipant(p.id, false, true)}
                     className="rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
                   >
                     <UserMinus className="h-3.5 w-3.5" />
@@ -1919,7 +1942,7 @@ export default function SessionDetailPage() {
                   {role === "admin" && (
                     <button
                       type="button"
-                      onClick={() => handleCancelParticipant(p.id)}
+                      onClick={() => void handleCancelParticipant(p.id, false, false)}
                       className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-rose-600 ring-1 ring-rose-200 hover:bg-rose-50"
                     >
                       취소

@@ -71,9 +71,9 @@ export default function ClubSessionsPage() {
   const mode = getClubMode(slug);
   const canCreateSession = role === "admin" || role === "member";
 
-  const [statusFilter, setStatusFilter] = useState<StatusFilterKey>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilterKey>("upcoming");
   const [typeFilter, setTypeFilter] = useState<TypeFilterKey>("all");
-  const [periodFilter, setPeriodFilter] = useState<SessionPeriodFilter>("all");
+  const [periodFilter, setPeriodFilter] = useState<SessionPeriodFilter>("this_month");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [visibleSessionCount, setVisibleSessionCount] = useState(10);
