@@ -3,6 +3,7 @@ import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { AuthProvider } from "@/components/providers/auth-provider";
 import { DemoProvider } from "@/components/providers/demo-provider";
+import { LivePresenceTracker } from "@/components/providers/live-presence-tracker";
 import { PwaRegister } from "@/components/pwa/pwa-register";
 import { siteConfig } from "@/config/site";
 import "./globals.css";
@@ -61,6 +62,7 @@ export default function RootLayout({
         <PwaRegister />
         <AuthProvider>
           <DemoProvider>{children}</DemoProvider>
+          <LivePresenceTracker />
         </AuthProvider>
         <Analytics />
         <SpeedInsights />
