@@ -71,6 +71,7 @@ import {
   formatSessionTypeLabel,
   formatTimeRange,
   getErrorMessage,
+  getKstTomorrowDateString,
   resolveEffectiveCareerMonths,
   sumSettlementConfigTotal,
 } from "@/lib/utils";
@@ -142,7 +143,7 @@ export default function SessionDetailPage() {
   // Edit session form fields
   const [editType, setEditType] = useState<SessionType>("flash");
   const [editTitle, setEditTitle] = useState("");
-  const [editDateStr, setEditDateStr] = useState("2026-12-22");
+  const [editDateStr, setEditDateStr] = useState(() => getKstTomorrowDateString());
   const [editStartTime, setEditStartTime] = useState("19:30");
   const [editEndTime, setEditEndTime] = useState("22:00");
   const [editLocation, setEditLocation] = useState("");

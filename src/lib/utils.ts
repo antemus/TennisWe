@@ -60,10 +60,20 @@ export function formatSessionFeeSummary(
   return `회원 ${formatKRW(session.memberFee)}${separator}게스트 ${formatKRW(session.guestFee)}`;
 }
 
+export function getKstTomorrowDateString(nowMs = Date.now()): string {
+  const tomorrow = new Date(nowMs + 24 * 60 * 60 * 1000);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(tomorrow);
+}
+
 export function extractKstDateTimeParts(iso: string): { date: string; time: string } {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) {
-    return { date: "2026-12-22", time: "19:30" };
+    return { date: getKstTomorrowDateString(), time: "19:30" };
   }
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Seoul",

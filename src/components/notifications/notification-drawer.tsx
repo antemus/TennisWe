@@ -87,8 +87,11 @@ export function NotificationDrawer() {
     vapidConfigured,
     pushBusy,
     pushError,
+    testPushBusy,
+    testPushMessage,
     enableWebPush,
     disableWebPush,
+    sendTestPush,
   } = useNotifications();
   const [activeTab, setActiveTab] = useState<"inbox" | "settings">("inbox");
 
@@ -284,31 +287,55 @@ export function NotificationDrawer() {
                     </p>
                   </div>
                   {vapidConfigured && pushEnv === "supported" && (
-                    <button
-                      type="button"
-                      disabled={pushBusy}
-                      onClick={() => {
-                        if (isPushSubscribed) {
-                          void disableWebPush();
-                        } else {
-                          void enableWebPush();
-                        }
-                      }}
-                      className={cn(
-                        "shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold transition disabled:opacity-50",
-                        isPushSubscribed
-                          ? "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-                          : "bg-teal-800 text-white hover:bg-teal-900"
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {isPushSubscribed && (
+                        <button
+                          type="button"
+                          disabled={testPushBusy || pushBusy}
+                          onClick={() => void sendTestPush()}
+                          className="rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1.5 text-[11px] font-bold text-teal-800 transition hover:bg-teal-100 disabled:opacity-50"
+                        >
+                          {testPushBusy ? "발송중..." : "테스트 발송"}
+                        </button>
                       )}
-                    >
-                      {pushBusy
-                        ? "처리중..."
-                        : isPushSubscribed
-                          ? "해제"
-                          : "켜기"}
-                    </button>
+                      <button
+                        type="button"
+                        disabled={pushBusy}
+                        onClick={() => {
+                          if (isPushSubscribed) {
+                            void disableWebPush();
+                          } else {
+                            void enableWebPush();
+                          }
+                        }}
+                        className={cn(
+                          "shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold transition disabled:opacity-50",
+                          isPushSubscribed
+                            ? "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                            : "bg-teal-800 text-white hover:bg-teal-900"
+                        )}
+                      >
+                        {pushBusy
+                          ? "처리중..."
+                          : isPushSubscribed
+                            ? "해제"
+                            : "켜기"}
+                      </button>
+                    </div>
                   )}
                 </div>
+                {testPushMessage && (
+                  <p
+                    className={cn(
+                      "mt-2 rounded-lg px-2.5 py-1.5 text-[11px] font-medium",
+                      testPushMessage.startsWith("발송 실패")
+                        ? "bg-rose-50 text-rose-700"
+                        : "bg-emerald-50 text-emerald-800"
+                    )}
+                  >
+                    {testPushMessage}
+                  </p>
+                )}
                 {pushError && (
                   <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700">
                     {pushError}

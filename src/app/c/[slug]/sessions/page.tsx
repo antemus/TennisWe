@@ -45,6 +45,7 @@ import {
   formatSessionTypeLabel,
   formatTimeRange,
   getErrorMessage,
+  getKstTomorrowDateString,
   resolveDefaultSessionBankInfo,
   sumSettlementConfigTotal,
 } from "@/lib/utils";
@@ -90,7 +91,7 @@ export default function ClubSessionsPage() {
 
   const [sessionType, setSessionType] = useState<SessionType>("flash");
   const [title, setTitle] = useState("");
-  const [dateStr, setDateStr] = useState("2026-12-22");
+  const [dateStr, setDateStr] = useState(() => getKstTomorrowDateString());
   const [startTime, setStartTime] = useState("19:30");
   const [endTime, setEndTime] = useState("22:00");
   const [location, setLocation] = useState("");

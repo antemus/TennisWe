@@ -8,6 +8,7 @@ import {
   formatLoginIdentity,
   formatSessionFeeSummary,
   getErrorMessage,
+  getKstTomorrowDateString,
   isValidCareerStartYm,
   resolveDefaultSessionBankInfo,
   resolveEffectiveCareerMonths,
@@ -104,5 +105,16 @@ describe("shared utils", () => {
     expect(
       resolveDefaultSessionBankInfo("friendly", club, "  ")
     ).toBe("");
+  });
+
+  it("computes tomorrow's date string in KST including midnight boundary", () => {
+    // 2026-12-20 15:30 UTC = 2026-12-21 00:30 KST -> tomorrow in KST is 2026-12-22
+    expect(getKstTomorrowDateString(Date.parse("2026-12-20T15:30:00.000Z"))).toBe(
+      "2026-12-22"
+    );
+    // 2026-12-20 14:30 UTC = 2026-12-20 23:30 KST -> tomorrow in KST is 2026-12-21
+    expect(getKstTomorrowDateString(Date.parse("2026-12-20T14:30:00.000Z"))).toBe(
+      "2026-12-21"
+    );
   });
 });

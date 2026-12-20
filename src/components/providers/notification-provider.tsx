@@ -56,20 +56,38 @@ interface NotificationContextValue {
   vapidConfigured: boolean;
   pushBusy: boolean;
   pushError: string | null;
+  testPushBusy: boolean;
+  testPushMessage: string | null;
   enableWebPush: () => Promise<boolean>;
   disableWebPush: () => Promise<void>;
+  sendTestPush: () => Promise<void>;
 }
 
 const NotificationContext = createContext<NotificationContextValue | null>(null);
 
-function encodeArrayBufferBase64(buffer: ArrayBuffer | null): string {
+function encodeArrayBufferBase64Url(buffer: ArrayBuffer | null): string {
   if (!buffer) return "";
   const bytes = new Uint8Array(buffer);
   let binary = "";
   for (let i = 0; i < bytes.byteLength; i += 1) {
     binary += String.fromCharCode(bytes[i]);
   }
-  return btoa(binary);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function extractSubscriptionKeys(subscription: PushSubscription): {
+  p256dh: string;
+  auth: string;
+} {
+  const json = subscription.toJSON();
+  const rawP256dh =
+    json.keys?.p256dh || encodeArrayBufferBase64Url(subscription.getKey("p256dh"));
+  const rawAuth =
+    json.keys?.auth || encodeArrayBufferBase64Url(subscription.getKey("auth"));
+  return {
+    p256dh: rawP256dh.trim().replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
+    auth: rawAuth.trim().replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
+  };
 }
 
 function resolvePushEnvironment(): PushEnvironment {
@@ -108,8 +126,11 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const [isPushSubscribed, setIsPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
+  const [testPushBusy, setTestPushBusy] = useState(false);
+  const [testPushMessage, setTestPushMessage] = useState<string | null>(null);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
+  const syncedSubKeyRef = useRef<string>("");
 
   const refreshNotifications = useCallback(async () => {
     if (!supabaseConfigured || !user?.id) {
@@ -152,10 +173,29 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       }
       const sub = await reg.pushManager.getSubscription();
       setIsPushSubscribed(Boolean(sub));
+
+      // Keep DB ownership synced when users switch accounts on the same browser
+      if (sub && user?.id && Notification.permission === "granted") {
+        const syncKey = `${user.id}:${sub.endpoint}`;
+        if (syncedSubKeyRef.current !== syncKey) {
+          const { p256dh, auth } = extractSubscriptionKeys(sub);
+          if (p256dh && auth) {
+            syncedSubKeyRef.current = syncKey;
+            void upsertPushSubscriptionLive({
+              endpoint: sub.endpoint,
+              p256dh,
+              auth,
+              userAgent: navigator.userAgent || "",
+            }).catch(() => {
+              syncedSubKeyRef.current = "";
+            });
+          }
+        }
+      }
     } catch {
       setIsPushSubscribed(false);
     }
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     void syncPushSubscriptionState();
@@ -320,8 +360,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         });
       }
 
-      const p256dh = encodeArrayBufferBase64(subscription.getKey("p256dh"));
-      const auth = encodeArrayBufferBase64(subscription.getKey("auth"));
+      const { p256dh, auth } = extractSubscriptionKeys(subscription);
       if (!subscription.endpoint || !p256dh || !auth) {
         throw new Error("푸시 구독 정보를 생성하지 못했습니다.");
       }
@@ -332,6 +371,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         auth,
         userAgent: navigator.userAgent || "",
       });
+      syncedSubKeyRef.current = `${user.id}:${subscription.endpoint}`;
 
       setIsPushSubscribed(true);
       if (!preferences.pushEnabled) {
@@ -360,10 +400,42 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         }
       }
       setIsPushSubscribed(false);
+      syncedSubKeyRef.current = "";
+      setTestPushMessage(null);
     } catch (err) {
       setPushError(getErrorMessage(err, "푸시 알림 해제 중 오류가 발생했습니다."));
     } finally {
       setPushBusy(false);
+    }
+  }, []);
+
+  const sendTestPush = useCallback(async () => {
+    setTestPushBusy(true);
+    setTestPushMessage(null);
+    try {
+      const res = await fetch("/api/notifications/test", { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        sentCount?: number;
+        failedCount?: number;
+        subscriptionCount?: number;
+        error?: string;
+        errors?: string[];
+      };
+      if (!res.ok || !data.ok) {
+        const detail = data.error || data.errors?.[0] || "테스트 발송에 실패했습니다.";
+        setTestPushMessage(`발송 실패: ${detail}`);
+        return;
+      }
+      setTestPushMessage(
+        `테스트 푸시를 ${data.sentCount ?? 1}개 기기로 발송했습니다. (실패 ${data.failedCount ?? 0})`
+      );
+    } catch (err) {
+      setTestPushMessage(
+        `발송 실패: ${getErrorMessage(err, "네트워크 오류가 발생했습니다.")}`
+      );
+    } finally {
+      setTestPushBusy(false);
     }
   }, []);
 
@@ -403,8 +475,11 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       vapidConfigured,
       pushBusy,
       pushError,
+      testPushBusy,
+      testPushMessage,
       enableWebPush,
       disableWebPush,
+      sendTestPush,
     }),
     [
       notifications,
@@ -426,8 +501,11 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       vapidConfigured,
       pushBusy,
       pushError,
+      testPushBusy,
+      testPushMessage,
       enableWebPush,
       disableWebPush,
+      sendTestPush,
     ]
   );
 

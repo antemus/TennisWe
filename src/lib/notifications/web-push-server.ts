@@ -84,6 +84,10 @@ const EMPTY_STATS: DispatchStats = {
   deactivatedCount: 0,
 };
 
+function toBase64Url(value: string): string {
+  return value.trim().replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 function mapPrefRow(row?: RawPrefRow): NotificationPreferences {
   if (!row) return DEFAULT_NOTIFICATION_PREFERENCES;
   return {
@@ -210,8 +214,8 @@ export async function dispatchNotificationsByIds(
           {
             endpoint: sub.endpoint,
             keys: {
-              p256dh: sub.p256dh,
-              auth: sub.auth,
+              p256dh: toBase64Url(sub.p256dh),
+              auth: toBase64Url(sub.auth),
             },
           },
           payload,
@@ -219,10 +223,18 @@ export async function dispatchNotificationsByIds(
         )
           .then(() => ({ ok: true, subId: sub.id, dead: false }))
           .catch((err: unknown) => {
-            const statusCode =
-              typeof err === "object" && err !== null && "statusCode" in err
-                ? Number((err as { statusCode?: unknown }).statusCode)
-                : 0;
+            const e =
+              typeof err === "object" && err !== null
+                ? (err as { statusCode?: unknown; message?: unknown; body?: unknown })
+                : {};
+            const statusCode = Number(e.statusCode ?? 0);
+            console.error("[web-push] sendNotification failed", {
+              notificationId: notif.id,
+              subId: sub.id,
+              statusCode,
+              message: String(e.message ?? err),
+              body: e.body ? String(e.body).slice(0, 200) : undefined,
+            });
             const dead = statusCode === 404 || statusCode === 410;
             return { ok: false, subId: sub.id, dead };
           })
@@ -303,4 +315,137 @@ export async function dispatchRecentUndispatchedForScope(
 
   const ids = (data as { id: number }[]).map((row) => row.id);
   return dispatchNotificationsByIds(adminClient, ids);
+}
+
+export interface TestPushResult {
+  subscriptionCount: number;
+  sentCount: number;
+  failedCount: number;
+  deactivatedCount: number;
+  errors: string[];
+}
+
+export async function sendTestPushToUser(
+  adminClient: AdminSupabaseClient,
+  userId: string
+): Promise<TestPushResult> {
+  if (!ensureVapidConfigured()) {
+    return {
+      subscriptionCount: 0,
+      sentCount: 0,
+      failedCount: 0,
+      deactivatedCount: 0,
+      errors: ["VAPID 키가 설정되지 않았습니다."],
+    };
+  }
+
+  const { data, error } = await adminClient
+    .from("push_subscriptions")
+    .select("id, user_id, endpoint, p256dh, auth")
+    .eq("user_id", userId)
+    .eq("is_active", true);
+
+  if (error) {
+    return {
+      subscriptionCount: 0,
+      sentCount: 0,
+      failedCount: 0,
+      deactivatedCount: 0,
+      errors: [error.message],
+    };
+  }
+
+  const subs = (data ?? []) as RawSubRow[];
+  if (subs.length === 0) {
+    return {
+      subscriptionCount: 0,
+      sentCount: 0,
+      failedCount: 0,
+      deactivatedCount: 0,
+      errors: ["현재 계정에 활성화된 푸시 구독 기기가 없습니다."],
+    };
+  }
+
+  const payload = JSON.stringify({
+    notificationId: null,
+    type: "test",
+    title: "TennisWe 테스트 알림",
+    body: "이 기기에서 웹 푸시 알림이 정상 동작합니다!",
+    url: "/",
+    tag: "tenniswe-test",
+  });
+
+  const settled = await Promise.allSettled(
+    subs.map((sub) =>
+      sendNotification(
+        {
+          endpoint: sub.endpoint,
+          keys: {
+            p256dh: toBase64Url(sub.p256dh),
+            auth: toBase64Url(sub.auth),
+          },
+        },
+        payload,
+        { TTL: 300 }
+      )
+        .then(() => ({ ok: true as const, subId: sub.id, dead: false, errorMsg: "" }))
+        .catch((err: unknown) => {
+          const e =
+            typeof err === "object" && err !== null
+              ? (err as { statusCode?: unknown; message?: unknown; body?: unknown })
+              : {};
+          const statusCode = Number(e.statusCode ?? 0);
+          const errorMsg = `HTTP ${statusCode || "?"}: ${String(e.message ?? err)}`;
+          console.error("[web-push] test sendNotification failed", {
+            userId,
+            subId: sub.id,
+            statusCode,
+            message: String(e.message ?? err),
+            body: e.body ? String(e.body).slice(0, 200) : undefined,
+          });
+          return {
+            ok: false as const,
+            subId: sub.id,
+            dead: statusCode === 404 || statusCode === 410,
+            errorMsg,
+          };
+        })
+    )
+  );
+
+  let sentCount = 0;
+  let failedCount = 0;
+  const deadSubIds: number[] = [];
+  const errors: string[] = [];
+
+  for (const res of settled) {
+    if (res.status === "fulfilled") {
+      if (res.value.ok) {
+        sentCount += 1;
+      } else {
+        failedCount += 1;
+        errors.push(res.value.errorMsg);
+        if (res.value.dead) deadSubIds.push(res.value.subId);
+      }
+    } else {
+      failedCount += 1;
+      errors.push(String(res.reason));
+    }
+  }
+
+  const uniqueDeadSubIds = Array.from(new Set(deadSubIds));
+  if (uniqueDeadSubIds.length > 0) {
+    await adminClient
+      .from("push_subscriptions")
+      .update({ is_active: false, updated_at: new Date().toISOString() })
+      .in("id", uniqueDeadSubIds);
+  }
+
+  return {
+    subscriptionCount: subs.length,
+    sentCount,
+    failedCount,
+    deactivatedCount: uniqueDeadSubIds.length,
+    errors,
+  };
 }
