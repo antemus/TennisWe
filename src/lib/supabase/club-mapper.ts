@@ -125,6 +125,7 @@ export interface DbGuestRequestRow {
   club_id: number;
   session_id: number;
   user_id?: string | null;
+  requested_by?: string | null;
   name: string;
   depositor_name?: string | null;
   gender: Gender;
@@ -288,6 +289,7 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
     clubId: row.club_id,
     sessionId: row.session_id,
     userId: row.user_id ?? null,
+    requestedBy: row.requested_by ?? null,
     name: row.name,
     depositorName: row.depositor_name ?? "",
     gender: row.gender,

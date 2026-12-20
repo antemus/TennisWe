@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
+import { NotificationBellButton } from "@/components/notifications/notification-bell-button";
 import { FirstLoginProfileModal } from "@/components/profile/first-login-profile-modal";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -394,11 +395,14 @@ export function ClubShell({ slug, children }: ClubShellProps) {
 
           <div className="flex shrink-0 items-center gap-1.5">
             {isLiveAuth && (
-              <KakaoLoginButton
-                compact
-                clubNickname={myMember?.nickname}
-                nextPath={pathname || `/c/${slug}`}
-              />
+              <>
+                <NotificationBellButton variant="light" />
+                <KakaoLoginButton
+                  compact
+                  clubNickname={myMember?.nickname}
+                  nextPath={pathname || `/c/${slug}`}
+                />
+              </>
             )}
             {!isPrivateBlocked && !isClubMissing && (
               <button

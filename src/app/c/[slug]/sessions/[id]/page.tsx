@@ -21,6 +21,7 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
 import { formatParticipantAttendanceTags } from "@/components/bracket/attendance-panel";
+import { PushOptInBanner } from "@/components/notifications/push-opt-in-banner";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
@@ -1557,6 +1558,10 @@ export default function SessionDetailPage() {
           {myParticipation?.status === "confirmed" &&
             renderSelfAttendanceBox(myParticipation)}
 
+          {myParticipation?.status === "waitlisted" && (
+            <PushOptInBanner context="waitlisted" className="mt-2.5" />
+          )}
+
           {!myParticipation &&
             ((session.minNtrp != null && selectedMember.ntrp < session.minNtrp) ||
               (session.maxNtrp != null && selectedMember.ntrp > session.maxNtrp)) && (
@@ -1649,6 +1654,9 @@ export default function SessionDetailPage() {
             <p className="mt-1 text-[11px] text-emerald-800">
               신청 닉네임: {myActiveGuestRequest.name} · 동일 계정으로 중복 신청할 수 없습니다.
             </p>
+            {myActiveGuestRequest.status === "pending" && (
+              <PushOptInBanner context="guest_applied" className="mt-2.5" />
+            )}
             {myConfirmedGuestParticipant &&
               renderSelfAttendanceBox(myConfirmedGuestParticipant)}
           </div>

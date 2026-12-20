@@ -55,3 +55,59 @@
 
 1. `src/config/site.ts`에서 `name`, `koreanName`, `shortName`, `tagline`, `description`, `siteUrl`을 최종 브랜드에 맞게 수정합니다.
 2. Vercel → Project Settings → **Domains**에 최종 도메인(`.kr`, `.com`, `.app`)을 연결하고 `NEXT_PUBLIC_SITE_URL`을 동일하게 업데이트한 뒤 재배포합니다.
+
+---
+
+## 6. 인앱 알림함 · Web Push · 사전취소 마감 1시간 전 리마인더 설정
+
+### 6-1. Supabase 마이그레이션 실행
+Supabase Dashboard → **SQL Editor**에서 아래 파일을 실행합니다:
+- `supabase/migrations/202612200001_notifications_and_web_push.sql`
+  - `guest_requests.requested_by` 추가 (지인 대리 신청자 알림 추적)
+  - `notifications`, `push_subscriptions`, `notification_preferences` 테이블 및 RLS 생성
+  - 게스트 신청/승인/반려, 대기 승격, 마감 후 취소, 모임 생성/변경/취소 자동 트리거 등록
+  - `public.enqueue_pre_cancel_reminders()` RPC 생성 (클럽 `pre_notice_am_hours` / `pre_notice_pm_hours` 마감 1시간 전 리마인더)
+  - `notifications` 테이블을 `supabase_realtime` 퍼블리케이션에 추가
+
+### 6-2. VAPID 키 발급 및 환경변수 등록
+```bash
+npx web-push generate-vapid-keys
+```
+Vercel → Project Settings → **Environment Variables**에 아래 값을 추가하고 재배포합니다:
+```env
+NEXT_PUBLIC_VAPID_PUBLIC_KEY=<발급된 Public Key>
+VAPID_PRIVATE_KEY=<발급된 Private Key>
+VAPID_SUBJECT=mailto:admin@your-domain.com
+SUPABASE_SERVICE_ROLE_KEY=<Supabase Secret / service_role Key>
+NOTIFICATION_WEBHOOK_SECRET=<임의 긴 문자열 (선택: Database Webhook 연동 시)>
+CRON_SECRET=<임의 긴 문자열 (리마인더 크론 보호용)>
+```
+*주의: `VAPID_PRIVATE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NOTIFICATION_WEBHOOK_SECRET`, `CRON_SECRET`에는 절대 `NEXT_PUBLIC_` 접두사를 붙이지 마세요.*
+
+### 6-3. 사전취소 마감 1시간 전 리마인더 스케줄링 (Supabase `pg_cron` 권장)
+Vercel Hobby 플랜은 일 1회 Cron만 지원하므로, 10분 간격 실행을 위해 Supabase SQL Editor에서 아래 SQL을 등록합니다:
+```sql
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+
+select cron.schedule(
+  'tenniswe-pre-cancel-reminders',
+  '*/10 * * * *',
+  $$
+  select net.http_post(
+    url := 'https://your-domain.com/api/cron/session-reminders',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'Authorization', 'Bearer <YOUR_CRON_SECRET>'
+    ),
+    body := '{}'::jsonb
+  );
+  $$
+);
+```
+
+### 6-4. (선택) Supabase Database Webhook 연동
+클라이언트에서 실행되지 않은 DB 직접 수정/트리거 알림까지 빠짐없이 푸시로 보내려면 Supabase Dashboard → **Database → Webhooks**에서 아래 웹훅을 추가합니다:
+- Table: `public.notifications` / Events: `INSERT`
+- URL: `https://your-domain.com/api/notifications/dispatch`
+- HTTP Headers: `x-notification-secret: <YOUR_NOTIFICATION_WEBHOOK_SECRET>`

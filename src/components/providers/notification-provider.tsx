@@ -1,0 +1,448 @@
+"use client";
+
+import type { RealtimeChannel } from "@supabase/supabase-js";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { NotificationDrawer } from "@/components/notifications/notification-drawer";
+import { useAuth } from "@/components/providers/auth-provider";
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  detectPushEnvironment,
+  urlBase64ToUint8Array,
+} from "@/lib/notifications/logic";
+import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
+import {
+  deactivatePushSubscriptionLive,
+  fetchMyNotificationsLive,
+  fetchNotificationPreferencesLive,
+  markAllNotificationsReadLive,
+  markNotificationReadLive,
+  upsertNotificationPreferencesLive,
+  upsertPushSubscriptionLive,
+} from "@/lib/supabase/notification-repository";
+import { getErrorMessage } from "@/lib/utils";
+import type {
+  AppNotification,
+  NotificationPreferences,
+  PushEnvironment,
+} from "@/types/domain";
+
+interface NotificationContextValue {
+  notifications: AppNotification[];
+  unreadCount: number;
+  loading: boolean;
+  schemaMissing: boolean;
+  drawerOpen: boolean;
+  openDrawer: () => void;
+  closeDrawer: () => void;
+  refreshNotifications: () => Promise<void>;
+  markAsRead: (notificationId: number) => Promise<void>;
+  markAllAsRead: () => Promise<void>;
+  preferences: NotificationPreferences;
+  savingPreferences: boolean;
+  updatePreferences: (patch: Partial<NotificationPreferences>) => Promise<void>;
+  pushEnv: PushEnvironment;
+  pushPermission: NotificationPermission | "unsupported";
+  isPushSubscribed: boolean;
+  vapidConfigured: boolean;
+  pushBusy: boolean;
+  pushError: string | null;
+  enableWebPush: () => Promise<boolean>;
+  disableWebPush: () => Promise<void>;
+}
+
+const NotificationContext = createContext<NotificationContextValue | null>(null);
+
+function encodeArrayBufferBase64(buffer: ArrayBuffer | null): string {
+  if (!buffer) return "";
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function resolvePushEnvironment(): PushEnvironment {
+  if (typeof window === "undefined") return "unsupported";
+  const isStandalone =
+    window.matchMedia?.("(display-mode: standalone)")?.matches === true ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return detectPushEnvironment({
+    userAgent: navigator.userAgent || "",
+    isStandalone,
+    hasNotificationApi: "Notification" in window,
+    hasPushManager: "PushManager" in window,
+    hasServiceWorker: "serviceWorker" in navigator,
+  });
+}
+
+export function NotificationProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const supabaseConfigured = isSupabaseConfigured();
+  const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() ?? "";
+  const vapidConfigured = Boolean(vapidPublicKey);
+
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [schemaMissing, setSchemaMissing] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [preferences, setPreferences] = useState<NotificationPreferences>(
+    DEFAULT_NOTIFICATION_PREFERENCES
+  );
+  const [savingPreferences, setSavingPreferences] = useState(false);
+
+  const [pushEnv, setPushEnv] = useState<PushEnvironment>("unsupported");
+  const [pushPermission, setPushPermission] = useState<
+    NotificationPermission | "unsupported"
+  >("unsupported");
+  const [isPushSubscribed, setIsPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushError, setPushError] = useState<string | null>(null);
+
+  const channelRef = useRef<RealtimeChannel | null>(null);
+
+  const refreshNotifications = useCallback(async () => {
+    if (!supabaseConfigured || !user?.id) {
+      setNotifications([]);
+      setSchemaMissing(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetchMyNotificationsLive(40);
+      setNotifications(res.items);
+      setSchemaMissing(res.schemaMissing);
+    } catch {
+      // Keep UI usable on transient network failures
+    } finally {
+      setLoading(false);
+    }
+  }, [supabaseConfigured, user?.id]);
+
+  const syncPushSubscriptionState = useCallback(async () => {
+    if (typeof window === "undefined") return;
+    const env = resolvePushEnvironment();
+    setPushEnv(env);
+    if ("Notification" in window) {
+      setPushPermission(Notification.permission);
+    } else {
+      setPushPermission("unsupported");
+    }
+
+    if (env !== "supported") {
+      setIsPushSubscribed(false);
+      return;
+    }
+
+    try {
+      const reg = await navigator.serviceWorker.getRegistration("/");
+      if (!reg || !reg.pushManager) {
+        setIsPushSubscribed(false);
+        return;
+      }
+      const sub = await reg.pushManager.getSubscription();
+      setIsPushSubscribed(Boolean(sub));
+    } catch {
+      setIsPushSubscribed(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void syncPushSubscriptionState();
+  }, [syncPushSubscriptionState]);
+
+  useEffect(() => {
+    if (!supabaseConfigured || !user?.id) {
+      setNotifications([]);
+      setPreferences(DEFAULT_NOTIFICATION_PREFERENCES);
+      setSchemaMissing(false);
+      return;
+    }
+
+    let cancelled = false;
+    void refreshNotifications();
+    void fetchNotificationPreferencesLive(user.id)
+      .then((pref) => {
+        if (!cancelled) setPreferences(pref);
+      })
+      .catch(() => {
+        // Ignore preference fetch failure
+      });
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void refreshNotifications();
+        void syncPushSubscriptionState();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [refreshNotifications, supabaseConfigured, syncPushSubscriptionState, user?.id]);
+
+  useEffect(() => {
+    if (!supabaseConfigured || !user?.id || schemaMissing) return;
+    const supabase = createBrowserSupabaseClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel(`notifications:${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          void refreshNotifications();
+        }
+      )
+      .subscribe();
+
+    channelRef.current = channel;
+    return () => {
+      channelRef.current = null;
+      void supabase.removeChannel(channel);
+    };
+  }, [refreshNotifications, schemaMissing, supabaseConfigured, user?.id]);
+
+  const markAsRead = useCallback(
+    async (notificationId: number) => {
+      const target = notifications.find((n) => n.id === notificationId);
+      if (!target || target.readAt) return;
+      const optimisticReadAt = new Date().toISOString();
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.id === notificationId ? { ...n, readAt: optimisticReadAt } : n
+        )
+      );
+      try {
+        await markNotificationReadLive(notificationId);
+      } catch {
+        // Roll back only if fetch refresh is needed
+        void refreshNotifications();
+      }
+    },
+    [notifications, refreshNotifications]
+  );
+
+  const markAllAsRead = useCallback(async () => {
+    if (!user?.id || notifications.every((n) => n.readAt)) return;
+    const nowIso = new Date().toISOString();
+    setNotifications((prev) =>
+      prev.map((n) => (n.readAt ? n : { ...n, readAt: nowIso }))
+    );
+    try {
+      await markAllNotificationsReadLive();
+    } catch {
+      void refreshNotifications();
+    }
+  }, [notifications, refreshNotifications, user?.id]);
+
+  const updatePreferences = useCallback(
+    async (patch: Partial<NotificationPreferences>) => {
+      if (!user?.id) return;
+      const prev = preferences;
+      const next: NotificationPreferences = { ...prev, ...patch };
+      setPreferences(next);
+      setSavingPreferences(true);
+      setPushError(null);
+      try {
+        const saved = await upsertNotificationPreferencesLive(user.id, next);
+        setPreferences(saved);
+      } catch (err) {
+        setPreferences(prev);
+        setPushError(getErrorMessage(err, "알림 설정 저장에 실패했습니다."));
+      } finally {
+        setSavingPreferences(false);
+      }
+    },
+    [preferences, user?.id]
+  );
+
+  const enableWebPush = useCallback(async (): Promise<boolean> => {
+    if (!user?.id) {
+      setPushError("로그인 후 푸시 알림을 켤 수 있습니다.");
+      return false;
+    }
+    if (!vapidConfigured) {
+      setPushError("푸시 서버 키(VAPID)가 아직 설정되지 않았습니다.");
+      return false;
+    }
+    const env = resolvePushEnvironment();
+    setPushEnv(env);
+    if (env !== "supported") {
+      setPushError(
+        env === "kakao_inapp"
+          ? "카카오톡 인앱 브라우저에서는 푸시 알림을 지원하지 않습니다. 외부 브라우저로 열어주세요."
+          : env === "ios_safari_tab"
+            ? "iPhone/iPad에서는 '공유 → 홈 화면에 추가' 후 홈 화면 아이콘으로 열어야 알림을 받을 수 있습니다."
+            : "현재 브라우저는 웹 푸시 알림을 지원하지 않습니다."
+      );
+      return false;
+    }
+
+    setPushBusy(true);
+    setPushError(null);
+    try {
+      const permission = await Notification.requestPermission();
+      setPushPermission(permission);
+      if (permission !== "granted") {
+        setPushError(
+          permission === "denied"
+            ? "브라우저 알림 권한이 차단되어 있습니다. 사이트 설정에서 알림을 허용해 주세요."
+            : "알림 권한이 허용되지 않았습니다."
+        );
+        return false;
+      }
+
+      const registration = await navigator.serviceWorker.ready;
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+        });
+      }
+
+      const p256dh = encodeArrayBufferBase64(subscription.getKey("p256dh"));
+      const auth = encodeArrayBufferBase64(subscription.getKey("auth"));
+      if (!subscription.endpoint || !p256dh || !auth) {
+        throw new Error("푸시 구독 정보를 생성하지 못했습니다.");
+      }
+
+      await upsertPushSubscriptionLive({
+        endpoint: subscription.endpoint,
+        p256dh,
+        auth,
+        userAgent: navigator.userAgent || "",
+      });
+
+      setIsPushSubscribed(true);
+      if (!preferences.pushEnabled) {
+        await updatePreferences({ pushEnabled: true });
+      }
+      return true;
+    } catch (err) {
+      setPushError(getErrorMessage(err, "푸시 알림 설정 중 오류가 발생했습니다."));
+      return false;
+    } finally {
+      setPushBusy(false);
+    }
+  }, [preferences.pushEnabled, updatePreferences, user?.id, vapidConfigured, vapidPublicKey]);
+
+  const disableWebPush = useCallback(async () => {
+    setPushBusy(true);
+    setPushError(null);
+    try {
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration("/");
+        const sub = await reg?.pushManager?.getSubscription();
+        if (sub) {
+          const endpoint = sub.endpoint;
+          await deactivatePushSubscriptionLive(endpoint);
+          await sub.unsubscribe().catch(() => {});
+        }
+      }
+      setIsPushSubscribed(false);
+    } catch (err) {
+      setPushError(getErrorMessage(err, "푸시 알림 해제 중 오류가 발생했습니다."));
+    } finally {
+      setPushBusy(false);
+    }
+  }, []);
+
+  const unreadCount = useMemo(
+    () => notifications.reduce((acc, n) => acc + (n.readAt ? 0 : 1), 0),
+    [notifications]
+  );
+
+  const openDrawer = useCallback(() => {
+    setDrawerOpen(true);
+    void refreshNotifications();
+    void syncPushSubscriptionState();
+  }, [refreshNotifications, syncPushSubscriptionState]);
+
+  const closeDrawer = useCallback(() => {
+    setDrawerOpen(false);
+  }, []);
+
+  const value = useMemo<NotificationContextValue>(
+    () => ({
+      notifications,
+      unreadCount,
+      loading,
+      schemaMissing,
+      drawerOpen,
+      openDrawer,
+      closeDrawer,
+      refreshNotifications,
+      markAsRead,
+      markAllAsRead,
+      preferences,
+      savingPreferences,
+      updatePreferences,
+      pushEnv,
+      pushPermission,
+      isPushSubscribed,
+      vapidConfigured,
+      pushBusy,
+      pushError,
+      enableWebPush,
+      disableWebPush,
+    }),
+    [
+      notifications,
+      unreadCount,
+      loading,
+      schemaMissing,
+      drawerOpen,
+      openDrawer,
+      closeDrawer,
+      refreshNotifications,
+      markAsRead,
+      markAllAsRead,
+      preferences,
+      savingPreferences,
+      updatePreferences,
+      pushEnv,
+      pushPermission,
+      isPushSubscribed,
+      vapidConfigured,
+      pushBusy,
+      pushError,
+      enableWebPush,
+      disableWebPush,
+    ]
+  );
+
+  return (
+    <NotificationContext.Provider value={value}>
+      {children}
+      <NotificationDrawer />
+    </NotificationContext.Provider>
+  );
+}
+
+export function useNotifications(): NotificationContextValue {
+  const ctx = useContext(NotificationContext);
+  if (!ctx) {
+    throw new Error("useNotifications must be used within NotificationProvider");
+  }
+  return ctx;
+}

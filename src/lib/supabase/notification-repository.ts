@@ -1,0 +1,281 @@
+import { DEFAULT_NOTIFICATION_PREFERENCES } from "@/lib/notifications/logic";
+import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import {
+  getSupabaseClientOrThrow,
+  isMissingSchemaError,
+} from "@/lib/supabase/client-helper";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
+import type {
+  AppNotification,
+  NotificationPreferences,
+  NotificationType,
+} from "@/types/domain";
+
+interface DbNotificationRow {
+  id: number;
+  user_id: string;
+  club_id: number | null;
+  session_id: number | null;
+  type: NotificationType;
+  title: string;
+  body: string;
+  url: string;
+  payload: Record<string, unknown> | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+interface DbNotificationPrefRow {
+  user_id: string;
+  push_enabled: boolean;
+  notify_guest_events: boolean;
+  notify_waitlist_promoted: boolean;
+  notify_session_changes: boolean;
+  notify_session_reminders: boolean;
+  notify_session_created: boolean;
+  quiet_hours_enabled: boolean;
+  quiet_hours_start: number;
+  quiet_hours_end: number;
+}
+
+export function mapDbNotificationRow(row: DbNotificationRow): AppNotification {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    clubId: row.club_id ?? null,
+    sessionId: row.session_id ?? null,
+    type: row.type,
+    title: row.title,
+    body: row.body,
+    url: row.url || "/",
+    payload: row.payload && typeof row.payload === "object" ? row.payload : {},
+    readAt: row.read_at ?? null,
+    createdAt: row.created_at,
+  };
+}
+
+function mapDbNotificationPrefRow(
+  row: DbNotificationPrefRow | null | undefined
+): NotificationPreferences {
+  if (!row) return DEFAULT_NOTIFICATION_PREFERENCES;
+  return {
+    pushEnabled: Boolean(row.push_enabled),
+    notifyGuestEvents: Boolean(row.notify_guest_events),
+    notifyWaitlistPromoted: Boolean(row.notify_waitlist_promoted),
+    notifySessionChanges: Boolean(row.notify_session_changes),
+    notifySessionReminders: Boolean(row.notify_session_reminders),
+    notifySessionCreated: Boolean(row.notify_session_created),
+    quietHoursEnabled: Boolean(row.quiet_hours_enabled),
+    quietHoursStart: Number(row.quiet_hours_start ?? 22),
+    quietHoursEnd: Number(row.quiet_hours_end ?? 8),
+  };
+}
+
+export async function fetchMyNotificationsLive(limit = 40): Promise<{
+  items: AppNotification[];
+  schemaMissing: boolean;
+}> {
+  if (!isSupabaseConfigured()) return { items: [], schemaMissing: false };
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return { items: [], schemaMissing: false };
+
+  const { data, error } = await supabase
+    .from("notifications")
+    .select(
+      "id, user_id, club_id, session_id, type, title, body, url, payload, read_at, created_at"
+    )
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    if (isMissingSchemaError(error, "notifications")) {
+      return { items: [], schemaMissing: true };
+    }
+    throw new Error(error.message);
+  }
+
+  return {
+    items: ((data ?? []) as DbNotificationRow[]).map(mapDbNotificationRow),
+    schemaMissing: false,
+  };
+}
+
+export async function markNotificationReadLive(
+  notificationId: number
+): Promise<string> {
+  const supabase = getSupabaseClientOrThrow();
+  const readAt = new Date().toISOString();
+  const { error } = await supabase
+    .from("notifications")
+    .update({ read_at: readAt })
+    .eq("id", notificationId)
+    .is("read_at", null);
+
+  if (error && !isMissingSchemaError(error, "notifications")) {
+    throw new Error(error.message);
+  }
+  return readAt;
+}
+
+export async function markAllNotificationsReadLive(): Promise<void> {
+  const supabase = getSupabaseClientOrThrow();
+  const { error: rpcErr } = await supabase.rpc("mark_all_notifications_read");
+  if (!rpcErr) return;
+
+  if (!isMissingSchemaError(rpcErr, "mark_all_notifications_read")) {
+    throw new Error(rpcErr.message);
+  }
+
+  const { error } = await supabase
+    .from("notifications")
+    .update({ read_at: new Date().toISOString() })
+    .is("read_at", null);
+
+  if (error && !isMissingSchemaError(error, "notifications")) {
+    throw new Error(error.message);
+  }
+}
+
+export async function fetchNotificationPreferencesLive(
+  userId: string
+): Promise<NotificationPreferences> {
+  if (!isSupabaseConfigured() || !userId) return DEFAULT_NOTIFICATION_PREFERENCES;
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return DEFAULT_NOTIFICATION_PREFERENCES;
+
+  const { data, error } = await supabase
+    .from("notification_preferences")
+    .select(
+      "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+    )
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingSchemaError(error, "notification_preferences")) {
+      return DEFAULT_NOTIFICATION_PREFERENCES;
+    }
+    throw new Error(error.message);
+  }
+
+  return mapDbNotificationPrefRow(data as DbNotificationPrefRow | null);
+}
+
+export async function upsertNotificationPreferencesLive(
+  userId: string,
+  next: NotificationPreferences
+): Promise<NotificationPreferences> {
+  const supabase = getSupabaseClientOrThrow();
+  const payload = {
+    user_id: userId,
+    push_enabled: next.pushEnabled,
+    notify_guest_events: next.notifyGuestEvents,
+    notify_waitlist_promoted: next.notifyWaitlistPromoted,
+    notify_session_changes: next.notifySessionChanges,
+    notify_session_reminders: next.notifySessionReminders,
+    notify_session_created: next.notifySessionCreated,
+    quiet_hours_enabled: next.quietHoursEnabled,
+    quiet_hours_start: next.quietHoursStart,
+    quiet_hours_end: next.quietHoursEnd,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data, error } = await supabase
+    .from("notification_preferences")
+    .upsert(payload, { onConflict: "user_id" })
+    .select(
+      "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+    )
+    .single();
+
+  if (error) {
+    if (isMissingSchemaError(error, "notification_preferences")) {
+      throw new Error(
+        "알림 설정 테이블이 아직 없습니다. 202612200001_notifications_and_web_push.sql을 실행해 주세요."
+      );
+    }
+    throw new Error(error.message);
+  }
+
+  return mapDbNotificationPrefRow(data as DbNotificationPrefRow);
+}
+
+export async function upsertPushSubscriptionLive(sub: {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  userAgent: string;
+}): Promise<void> {
+  const supabase = getSupabaseClientOrThrow();
+  const { error: rpcErr } = await supabase.rpc("upsert_push_subscription", {
+    p_endpoint: sub.endpoint,
+    p_p256dh: sub.p256dh,
+    p_auth: sub.auth,
+    p_user_agent: sub.userAgent.slice(0, 500),
+  });
+  if (!rpcErr) return;
+
+  if (!isMissingSchemaError(rpcErr, "upsert_push_subscription")) {
+    throw new Error(rpcErr.message);
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("로그인이 필요합니다.");
+
+  const { error } = await supabase.from("push_subscriptions").upsert(
+    {
+      user_id: user.id,
+      endpoint: sub.endpoint,
+      p256dh: sub.p256dh,
+      auth: sub.auth,
+      user_agent: sub.userAgent.slice(0, 500),
+      is_active: true,
+      last_used_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "endpoint" }
+  );
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function deactivatePushSubscriptionLive(
+  endpoint: string
+): Promise<void> {
+  if (!isSupabaseConfigured() || !endpoint) return;
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return;
+
+  const { error } = await supabase
+    .from("push_subscriptions")
+    .update({ is_active: false, updated_at: new Date().toISOString() })
+    .eq("endpoint", endpoint);
+
+  if (error && !isMissingSchemaError(error, "push_subscriptions")) {
+    throw new Error(error.message);
+  }
+}
+
+/**
+ * Non-blocking fire-and-forget trigger for asynchronous Web Push delivery.
+ */
+export function triggerNotificationDispatch(scope: {
+  sessionId?: number;
+  clubId?: number;
+}): void {
+  if (typeof window === "undefined") return;
+  if (!scope.sessionId && !scope.clubId) return;
+
+  void fetch("/api/notifications/dispatch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(scope),
+    keepalive: true,
+  }).catch(() => {
+    // Ignore transient push dispatch failures; in-app notifications are already persisted in DB.
+  });
+}

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { KakaoLoginButton } from "@/components/auth/kakao-login-button";
+import { PushOptInBanner } from "@/components/notifications/push-opt-in-banner";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
 import { CareerStartInput } from "@/components/ui/career-start-input";
@@ -169,6 +170,7 @@ export function GuestApplyForm({
         <p className="mt-1 text-[11px] text-emerald-800">
           운영진 승인 후 확정 명단에 반영됩니다.
         </p>
+        <PushOptInBanner context="guest_applied" className="mt-2.5" />
       </div>
     );
   }

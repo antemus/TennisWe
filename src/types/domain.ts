@@ -188,6 +188,7 @@ export interface GuestRequest {
   clubId: number;
   sessionId: number;
   userId?: string | null;
+  requestedBy?: string | null;
   name: string;
   depositorName?: string;
   gender: Gender;
@@ -448,3 +449,46 @@ export interface MyActivitySummary {
   settlementItems: MySettlementActivity[];
   membershipDues: MyDueActivity[];
 }
+
+export type NotificationType =
+  | "guest_request_created"
+  | "guest_request_approved"
+  | "guest_request_rejected"
+  | "waitlist_promoted"
+  | "session_canceled"
+  | "session_updated"
+  | "session_created"
+  | "session_pre_cancel_reminder"
+  | "post_cancel_notice";
+
+export interface AppNotification {
+  id: number;
+  userId: string;
+  clubId: number | null;
+  sessionId: number | null;
+  type: NotificationType;
+  title: string;
+  body: string;
+  url: string;
+  payload: Record<string, unknown>;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationPreferences {
+  pushEnabled: boolean;
+  notifyGuestEvents: boolean;
+  notifyWaitlistPromoted: boolean;
+  notifySessionChanges: boolean;
+  notifySessionReminders: boolean;
+  notifySessionCreated: boolean;
+  quietHoursEnabled: boolean;
+  quietHoursStart: number;
+  quietHoursEnd: number;
+}
+
+export type PushEnvironment =
+  | "supported"
+  | "kakao_inapp"
+  | "ios_safari_tab"
+  | "unsupported";

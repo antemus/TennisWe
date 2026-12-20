@@ -4,6 +4,7 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 import { AuthProvider } from "@/components/providers/auth-provider";
 import { DemoProvider } from "@/components/providers/demo-provider";
 import { LivePresenceTracker } from "@/components/providers/live-presence-tracker";
+import { NotificationProvider } from "@/components/providers/notification-provider";
 import { PwaRegister } from "@/components/pwa/pwa-register";
 import { siteConfig } from "@/config/site";
 import "./globals.css";
@@ -61,7 +62,9 @@ export default function RootLayout({
       <body className="font-sans antialiased">
         <PwaRegister />
         <AuthProvider>
-          <DemoProvider>{children}</DemoProvider>
+          <NotificationProvider>
+            <DemoProvider>{children}</DemoProvider>
+          </NotificationProvider>
           <LivePresenceTracker />
         </AuthProvider>
         <Analytics />

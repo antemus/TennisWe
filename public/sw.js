@@ -1,4 +1,4 @@
-const CACHE_NAME = "tenniswe-static-v1";
+const CACHE_NAME = "tenniswe-static-v2";
 const PRECACHE_URLS = ["/offline", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -70,4 +70,87 @@ self.addEventListener("fetch", (event) => {
       })
     );
   }
+});
+
+self.addEventListener("push", (event) => {
+  let payload = {
+    title: "TennisWe 알림",
+    body: "새로운 소식이 도착했습니다.",
+    url: "/",
+    tag: "tenniswe-notification",
+    notificationId: null,
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") {
+        payload = {
+          title: typeof parsed.title === "string" && parsed.title ? parsed.title : payload.title,
+          body: typeof parsed.body === "string" ? parsed.body : payload.body,
+          url: typeof parsed.url === "string" && parsed.url ? parsed.url : "/",
+          tag: typeof parsed.tag === "string" && parsed.tag ? parsed.tag : payload.tag,
+          notificationId: parsed.notificationId ?? null,
+        };
+      }
+    } catch {
+      try {
+        const text = event.data.text();
+        if (text) payload.body = text;
+      } catch {
+        // Ignore unparseable payload
+      }
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      tag: payload.tag,
+      renotify: true,
+      data: {
+        url: payload.url,
+        notificationId: payload.notificationId,
+      },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+
+  const rawUrl =
+    event.notification.data && typeof event.notification.data.url === "string"
+      ? event.notification.data.url
+      : "/";
+  let targetUrl = "/";
+  try {
+    const resolved = new URL(rawUrl, self.location.origin);
+    targetUrl =
+      resolved.origin === self.location.origin
+        ? `${resolved.pathname}${resolved.search}${resolved.hash}`
+        : "/";
+  } catch {
+    targetUrl = "/";
+  }
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((windowClients) => {
+        for (const client of windowClients) {
+          if (client.url.startsWith(self.location.origin) && "focus" in client) {
+            return client.focus().then(() => {
+              if ("navigate" in client) {
+                return client.navigate(targetUrl).catch(() => self.clients.openWindow(targetUrl));
+              }
+              return undefined;
+            });
+          }
+        }
+        return self.clients.openWindow(targetUrl);
+      })
+  );
 });

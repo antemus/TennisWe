@@ -25,6 +25,7 @@ import {
   TENNISWE_FEATURES,
 } from "@/components/home/feature-guide-modal";
 import { MyActivityBoard } from "@/components/my/my-activity-board";
+import { NotificationBellButton } from "@/components/notifications/notification-bell-button";
 import { FirstLoginProfileModal } from "@/components/profile/first-login-profile-modal";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
@@ -383,6 +384,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                 <span>관리자</span>
               </Link>
             )}
+            <NotificationBellButton variant="dark" />
             <KakaoLoginButton compact nextPath="/" />
           </div>
         </div>

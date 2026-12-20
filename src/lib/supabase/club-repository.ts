@@ -31,6 +31,7 @@ import {
   type DbSettlementRow,
 } from "@/lib/supabase/club-mapper";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { triggerNotificationDispatch } from "@/lib/supabase/notification-repository";
 import { resolveEffectiveCareerMonths, slugifyClubName } from "@/lib/utils";
 import type {
   AttendanceNoticeKind,
@@ -977,7 +978,9 @@ export async function createSessionDb(
     }
     throw new Error(msg);
   }
-  return data.id as number;
+  const createdSessionId = data.id as number;
+  triggerNotificationDispatch({ sessionId: createdSessionId, clubId });
+  return createdSessionId;
 }
 
 export async function updateSessionDb(
@@ -1041,6 +1044,7 @@ export async function updateSessionDb(
   if (error) {
     throw new Error(error.message);
   }
+  triggerNotificationDispatch({ sessionId });
 }
 
 interface RawGuestRecruitRow {
@@ -1162,6 +1166,7 @@ export async function updateSessionStatusDb(
   }
 
   if (error) throw new Error(error.message);
+  triggerNotificationDispatch({ sessionId });
 }
 
 export async function joinSessionDb(
@@ -1203,6 +1208,9 @@ export async function cancelSelfSessionDb(
     promoted_display_name?: string | null;
     cancel_notice_status?: AttendanceNoticeKind | null;
   };
+  if (result.promoted_display_name || result.cancel_notice_status === "post") {
+    triggerNotificationDispatch({ sessionId });
+  }
   return {
     promotedDisplayName: result.promoted_display_name ?? null,
     cancelNoticeStatus: result.cancel_notice_status ?? "none",
@@ -1230,6 +1238,9 @@ export async function adminCancelParticipantDb(
       promoted_display_name?: string | null;
       cancel_notice_status?: AttendanceNoticeKind | null;
     };
+    if (res.promoted_display_name || res.cancel_notice_status === "post") {
+      triggerNotificationDispatch({ sessionId });
+    }
     return {
       promotedDisplayName: res.promoted_display_name ?? null,
       cancelNoticeStatus: res.cancel_notice_status ?? "none",
@@ -1323,6 +1334,9 @@ export async function adminCancelParticipantDb(
     }
   }
 
+  if (promotedDisplayName) {
+    triggerNotificationDispatch({ sessionId });
+  }
   return { promotedDisplayName, cancelNoticeStatus: "none" };
 }
 
@@ -1381,7 +1395,18 @@ export async function submitGuestRequestDb(
     depositor_name: cleanDepositor,
     career_start_ym: cleanCareerStartYm,
     user_id: insertUserId,
+    requested_by: user.id,
   });
+
+  if (error && isMissingSchemaError(error, "requested_by")) {
+    const retry = await supabase.from("guest_requests").insert({
+      ...basePayload,
+      depositor_name: cleanDepositor,
+      career_start_ym: cleanCareerStartYm,
+      user_id: insertUserId,
+    });
+    error = retry.error;
+  }
 
   if (error && isMissingSchemaError(error, "career_start_ym")) {
     const retry = await supabase.from("guest_requests").insert({
@@ -1416,6 +1441,7 @@ export async function submitGuestRequestDb(
     }
     throw new Error(error.message);
   }
+  triggerNotificationDispatch({ sessionId: input.sessionId, clubId });
 }
 
 export async function reviewGuestRequestDb(
@@ -1438,6 +1464,7 @@ export async function reviewGuestRequestDb(
 
   if (revErr) throw new Error(revErr.message);
   if (decision === "rejected") {
+    triggerNotificationDispatch({ sessionId: request.sessionId, clubId: request.clubId });
     return { addedStatus: null, waitlistOrder: null };
   }
 
@@ -1473,6 +1500,7 @@ export async function reviewGuestRequestDb(
       .eq("id", request.sessionId)
       .eq("status", "open");
   }
+  triggerNotificationDispatch({ sessionId: request.sessionId, clubId: request.clubId });
   return { addedStatus: status, waitlistOrder };
 }
 
