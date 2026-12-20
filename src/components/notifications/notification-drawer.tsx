@@ -23,6 +23,7 @@ const PREF_TOGGLES: {
   key: keyof Pick<
     NotificationPreferences,
     | "notifyGuestEvents"
+    | "notifyGuestRecruitAlerts"
     | "notifyWaitlistPromoted"
     | "notifySessionChanges"
     | "notifySessionReminders"
@@ -35,6 +36,11 @@ const PREF_TOGGLES: {
     key: "notifyGuestEvents",
     label: "게스트 신청 · 승인 · 반려",
     description: "내 신청 결과, 대리 초대 결과, 운영진 접수 알림",
+  },
+  {
+    key: "notifyGuestRecruitAlerts",
+    label: "맞춤 게스트 모집",
+    description: "설정한 반경 · 지역 · 시간대에 맞는 게스트 모집 오픈 시",
   },
   {
     key: "notifyWaitlistPromoted",

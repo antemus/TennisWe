@@ -459,7 +459,8 @@ export type NotificationType =
   | "session_updated"
   | "session_created"
   | "session_pre_cancel_reminder"
-  | "post_cancel_notice";
+  | "post_cancel_notice"
+  | "guest_recruit_match";
 
 export interface AppNotification {
   id: number;
@@ -482,9 +483,31 @@ export interface NotificationPreferences {
   notifySessionChanges: boolean;
   notifySessionReminders: boolean;
   notifySessionCreated: boolean;
+  notifyGuestRecruitAlerts: boolean;
   quietHoursEnabled: boolean;
   quietHoursStart: number;
   quietHoursEnd: number;
+}
+
+export type GuestAlertTimeSlot = "am" | "pm" | "eve";
+
+export interface GuestAlertSubscription {
+  id: number;
+  userId: string;
+  label: string;
+  isActive: boolean;
+  region: string;
+  courtKeyword: string;
+  centerName: string;
+  centerAddress: string;
+  centerLat: number | null;
+  centerLng: number | null;
+  radiusKm: number;
+  daysOfWeek: number[];
+  timeSlots: GuestAlertTimeSlot[];
+  matchMyNtrp: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type PushEnvironment =

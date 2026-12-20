@@ -54,6 +54,7 @@ interface RawPrefRow {
   notify_session_changes: boolean;
   notify_session_reminders: boolean;
   notify_session_created: boolean;
+  notify_guest_recruit_alerts?: boolean | null;
   quiet_hours_enabled: boolean;
   quiet_hours_start: number;
   quiet_hours_end: number;
@@ -92,6 +93,7 @@ function mapPrefRow(row?: RawPrefRow): NotificationPreferences {
     notifySessionChanges: Boolean(row.notify_session_changes),
     notifySessionReminders: Boolean(row.notify_session_reminders),
     notifySessionCreated: Boolean(row.notify_session_created),
+    notifyGuestRecruitAlerts: Boolean(row.notify_guest_recruit_alerts ?? true),
     quietHoursEnabled: Boolean(row.quiet_hours_enabled),
     quietHoursStart: Number(row.quiet_hours_start ?? 22),
     quietHoursEnd: Number(row.quiet_hours_end ?? 8),
@@ -133,11 +135,11 @@ export async function dispatchNotificationsByIds(
   const notifications = claimedData as RawNotificationRow[];
   const userIds = Array.from(new Set(notifications.map((n) => n.user_id)));
 
-  const [prefsRes, subsRes] = await Promise.all([
+  const [initialPrefsRes, subsRes] = await Promise.all([
     adminClient
       .from("notification_preferences")
       .select(
-        "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+        "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, notify_guest_recruit_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
       )
       .in("user_id", userIds),
     adminClient
@@ -146,6 +148,20 @@ export async function dispatchNotificationsByIds(
       .in("user_id", userIds)
       .eq("is_active", true),
   ]);
+
+  let prefsRes = initialPrefsRes;
+  if (
+    prefsRes.error &&
+    (prefsRes.error.code === "42703" ||
+      prefsRes.error.message?.includes("notify_guest_recruit_alerts"))
+  ) {
+    prefsRes = (await adminClient
+      .from("notification_preferences")
+      .select(
+        "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+      )
+      .in("user_id", userIds)) as typeof initialPrefsRes;
+  }
 
   const prefsByUser = new Map<string, NotificationPreferences>();
   if (!prefsRes.error && Array.isArray(prefsRes.data)) {

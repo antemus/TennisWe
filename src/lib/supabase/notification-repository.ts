@@ -1,3 +1,4 @@
+import type { GuestAlertRuleInput } from "@/lib/notifications/guest-alerts";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "@/lib/notifications/logic";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import {
@@ -7,6 +8,8 @@ import {
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import type {
   AppNotification,
+  GuestAlertSubscription,
+  GuestAlertTimeSlot,
   NotificationPreferences,
   NotificationType,
 } from "@/types/domain";
@@ -33,6 +36,7 @@ interface DbNotificationPrefRow {
   notify_session_changes: boolean;
   notify_session_reminders: boolean;
   notify_session_created: boolean;
+  notify_guest_recruit_alerts?: boolean | null;
   quiet_hours_enabled: boolean;
   quiet_hours_start: number;
   quiet_hours_end: number;
@@ -65,6 +69,7 @@ function mapDbNotificationPrefRow(
     notifySessionChanges: Boolean(row.notify_session_changes),
     notifySessionReminders: Boolean(row.notify_session_reminders),
     notifySessionCreated: Boolean(row.notify_session_created),
+    notifyGuestRecruitAlerts: Boolean(row.notify_guest_recruit_alerts ?? true),
     quietHoursEnabled: Boolean(row.quiet_hours_enabled),
     quietHoursStart: Number(row.quiet_hours_start ?? 22),
     quietHoursEnd: Number(row.quiet_hours_end ?? 8),
@@ -143,13 +148,25 @@ export async function fetchNotificationPreferencesLive(
   const supabase = createBrowserSupabaseClient();
   if (!supabase) return DEFAULT_NOTIFICATION_PREFERENCES;
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("notification_preferences")
     .select(
-      "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+      "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, notify_guest_recruit_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
     )
     .eq("user_id", userId)
     .maybeSingle();
+
+  if (error && isMissingSchemaError(error, "notify_guest_recruit_alerts")) {
+    const retry = await supabase
+      .from("notification_preferences")
+      .select(
+        "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+      )
+      .eq("user_id", userId)
+      .maybeSingle();
+    data = retry.data as typeof data;
+    error = retry.error;
+  }
 
   if (error) {
     if (isMissingSchemaError(error, "notification_preferences")) {
@@ -166,7 +183,7 @@ export async function upsertNotificationPreferencesLive(
   next: NotificationPreferences
 ): Promise<NotificationPreferences> {
   const supabase = getSupabaseClientOrThrow();
-  const payload = {
+  const basePayload = {
     user_id: userId,
     push_enabled: next.pushEnabled,
     notify_guest_events: next.notifyGuestEvents,
@@ -180,13 +197,28 @@ export async function upsertNotificationPreferencesLive(
     updated_at: new Date().toISOString(),
   };
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("notification_preferences")
-    .upsert(payload, { onConflict: "user_id" })
+    .upsert(
+      { ...basePayload, notify_guest_recruit_alerts: next.notifyGuestRecruitAlerts },
+      { onConflict: "user_id" }
+    )
     .select(
-      "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+      "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, notify_guest_recruit_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
     )
     .single();
+
+  if (error && isMissingSchemaError(error, "notify_guest_recruit_alerts")) {
+    const retry = await supabase
+      .from("notification_preferences")
+      .upsert(basePayload, { onConflict: "user_id" })
+      .select(
+        "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+      )
+      .single();
+    data = retry.data as typeof data;
+    error = retry.error;
+  }
 
   if (error) {
     if (isMissingSchemaError(error, "notification_preferences")) {
@@ -278,4 +310,175 @@ export function triggerNotificationDispatch(scope: {
   }).catch(() => {
     // Ignore transient push dispatch failures; in-app notifications are already persisted in DB.
   });
+}
+
+// ---------------------------------------------------------------------------
+// Custom Guest Recruitment Alert Subscriptions
+// ---------------------------------------------------------------------------
+
+interface DbGuestAlertRow {
+  id: number;
+  user_id: string;
+  label: string | null;
+  is_active: boolean;
+  region: string | null;
+  court_keyword: string | null;
+  center_name: string | null;
+  center_address: string | null;
+  center_lat: number | null;
+  center_lng: number | null;
+  radius_km: number;
+  days_of_week: number[] | null;
+  time_slots: string[] | null;
+  match_my_ntrp: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+const VALID_TIME_SLOTS = new Set<GuestAlertTimeSlot>(["am", "pm", "eve"]);
+
+function mapDbGuestAlertRow(row: DbGuestAlertRow): GuestAlertSubscription {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    label: row.label ?? "",
+    isActive: Boolean(row.is_active),
+    region: row.region ?? "",
+    courtKeyword: row.court_keyword ?? "",
+    centerName: row.center_name ?? "",
+    centerAddress: row.center_address ?? "",
+    centerLat: row.center_lat ?? null,
+    centerLng: row.center_lng ?? null,
+    radiusKm: Number(row.radius_km ?? 5),
+    daysOfWeek: Array.isArray(row.days_of_week) ? row.days_of_week.map(Number) : [0, 1, 2, 3, 4, 5, 6],
+    timeSlots: Array.isArray(row.time_slots)
+      ? row.time_slots.filter((s): s is GuestAlertTimeSlot =>
+          VALID_TIME_SLOTS.has(s as GuestAlertTimeSlot)
+        )
+      : ["am", "pm", "eve"],
+    matchMyNtrp: Boolean(row.match_my_ntrp),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function fetchMyGuestAlertSubscriptionsLive(): Promise<{
+  items: GuestAlertSubscription[];
+  schemaMissing: boolean;
+}> {
+  if (!isSupabaseConfigured()) return { items: [], schemaMissing: false };
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return { items: [], schemaMissing: false };
+
+  const { data, error } = await supabase
+    .from("guest_alert_subscriptions")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    if (isMissingSchemaError(error, "guest_alert_subscriptions")) {
+      return { items: [], schemaMissing: true };
+    }
+    throw new Error(error.message);
+  }
+
+  return {
+    items: ((data ?? []) as DbGuestAlertRow[]).map(mapDbGuestAlertRow),
+    schemaMissing: false,
+  };
+}
+
+export async function createGuestAlertSubscriptionLive(
+  userId: string,
+  input: GuestAlertRuleInput
+): Promise<GuestAlertSubscription> {
+  const supabase = getSupabaseClientOrThrow();
+  const { data, error } = await supabase
+    .from("guest_alert_subscriptions")
+    .insert({
+      user_id: userId,
+      label: (input.label ?? "").trim(),
+      is_active: true,
+      region: input.region.trim(),
+      court_keyword: input.courtKeyword.trim(),
+      center_name: input.centerName.trim(),
+      center_address: input.centerAddress.trim(),
+      center_lat: input.centerLat,
+      center_lng: input.centerLng,
+      radius_km: Math.max(1, Math.min(50, Math.round(input.radiusKm || 5))),
+      days_of_week: input.daysOfWeek,
+      time_slots: input.timeSlots,
+      match_my_ntrp: Boolean(input.matchMyNtrp),
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    if (isMissingSchemaError(error, "guest_alert_subscriptions")) {
+      throw new Error(
+        "맞춤 게스트 알림 테이블이 아직 없습니다. 202612200002_guest_recruit_alerts.sql을 실행해 주세요."
+      );
+    }
+    throw new Error(error?.message ?? "알림 조건 저장에 실패했습니다.");
+  }
+
+  return mapDbGuestAlertRow(data as DbGuestAlertRow);
+}
+
+export async function updateGuestAlertSubscriptionLive(
+  id: number,
+  patch: Partial<GuestAlertRuleInput> & { isActive?: boolean }
+): Promise<GuestAlertSubscription> {
+  const supabase = getSupabaseClientOrThrow();
+  const updatePayload: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  };
+
+  if (patch.label !== undefined) updatePayload.label = patch.label.trim();
+  if (patch.isActive !== undefined) updatePayload.is_active = patch.isActive;
+  if (patch.region !== undefined) updatePayload.region = patch.region.trim();
+  if (patch.courtKeyword !== undefined) {
+    updatePayload.court_keyword = patch.courtKeyword.trim();
+  }
+  if (patch.centerName !== undefined) {
+    updatePayload.center_name = patch.centerName.trim();
+  }
+  if (patch.centerAddress !== undefined) {
+    updatePayload.center_address = patch.centerAddress.trim();
+  }
+  if (patch.centerLat !== undefined) updatePayload.center_lat = patch.centerLat;
+  if (patch.centerLng !== undefined) updatePayload.center_lng = patch.centerLng;
+  if (patch.radiusKm !== undefined) {
+    updatePayload.radius_km = Math.max(1, Math.min(50, Math.round(patch.radiusKm)));
+  }
+  if (patch.daysOfWeek !== undefined) updatePayload.days_of_week = patch.daysOfWeek;
+  if (patch.timeSlots !== undefined) updatePayload.time_slots = patch.timeSlots;
+  if (patch.matchMyNtrp !== undefined) {
+    updatePayload.match_my_ntrp = Boolean(patch.matchMyNtrp);
+  }
+
+  const { data, error } = await supabase
+    .from("guest_alert_subscriptions")
+    .update(updatePayload)
+    .eq("id", id)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "알림 조건 수정에 실패했습니다.");
+  }
+
+  return mapDbGuestAlertRow(data as DbGuestAlertRow);
+}
+
+export async function deleteGuestAlertSubscriptionLive(id: number): Promise<void> {
+  const supabase = getSupabaseClientOrThrow();
+  const { error } = await supabase
+    .from("guest_alert_subscriptions")
+    .delete()
+    .eq("id", id);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }

@@ -61,13 +61,17 @@
 ## 6. 인앱 알림함 · Web Push · 사전취소 마감 1시간 전 리마인더 설정
 
 ### 6-1. Supabase 마이그레이션 실행
-Supabase Dashboard → **SQL Editor**에서 아래 파일을 실행합니다:
+Supabase Dashboard → **SQL Editor**에서 아래 파일을 순서대로 실행합니다:
 - `supabase/migrations/202612200001_notifications_and_web_push.sql`
   - `guest_requests.requested_by` 추가 (지인 대리 신청자 알림 추적)
   - `notifications`, `push_subscriptions`, `notification_preferences` 테이블 및 RLS 생성
   - 게스트 신청/승인/반려, 대기 승격, 마감 후 취소, 모임 생성/변경/취소 자동 트리거 등록
   - `public.enqueue_pre_cancel_reminders()` RPC 생성 (클럽 `pre_notice_am_hours` / `pre_notice_pm_hours` 마감 1시간 전 리마인더)
   - `notifications` 테이블을 `supabase_realtime` 퍼블리케이션에 추가
+- `supabase/migrations/202612200002_guest_recruit_alerts.sql`
+  - `notifications.type`에 `'guest_recruit_match'` 추가, `notification_preferences.notify_guest_recruit_alerts` 추가
+  - `guest_alert_subscriptions` 테이블 생성 (1인당 최대 5개 규칙, 지도 반경·지역·키워드·요일·시간대·NTRP 필터)
+  - `private.haversine_km()` 거리 계산 함수 및 `sessions` 트리거 등록 (신규 게스트 모집 오픈 또는 `guest_recruit: false → true` 전환 시 자동 매칭)
 
 ### 6-2. VAPID 키 발급 및 환경변수 등록
 ```bash

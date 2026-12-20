@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
+  BellRing,
   CalendarDays,
   ChevronRight,
   Lock,
@@ -25,6 +26,7 @@ import {
   TENNISWE_FEATURES,
 } from "@/components/home/feature-guide-modal";
 import { MyActivityBoard } from "@/components/my/my-activity-board";
+import { GuestAlertManagerModal } from "@/components/notifications/guest-alert-manager-modal";
 import { NotificationBellButton } from "@/components/notifications/notification-bell-button";
 import { FirstLoginProfileModal } from "@/components/profile/first-login-profile-modal";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -50,6 +52,7 @@ import {
   fetchGuestRecruitSessionsLive,
 } from "@/lib/supabase/club-repository";
 import { fetchMyActivityLive } from "@/lib/supabase/my-activity-repository";
+import { fetchMyGuestAlertSubscriptionsLive } from "@/lib/supabase/notification-repository";
 import {
   cn,
   formatSessionDate,
@@ -130,6 +133,28 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [activeTab, setActiveTab] = useState<HomeTab>("clubs");
   const [tabManuallySet, setTabManuallySet] = useState(false);
   const [selectedFeatureId, setSelectedFeatureId] = useState<string | null>(null);
+  const [guestAlertModalOpen, setGuestAlertModalOpen] = useState(false);
+  const [activeGuestAlertCount, setActiveGuestAlertCount] = useState(0);
+
+  useEffect(() => {
+    if (!supabaseConfigured || !user?.id) {
+      setActiveGuestAlertCount(0);
+      return;
+    }
+    let cancelled = false;
+    void fetchMyGuestAlertSubscriptionsLive()
+      .then((res) => {
+        if (!cancelled) {
+          setActiveGuestAlertCount(res.items.filter((r) => r.isActive).length);
+        }
+      })
+      .catch(() => {
+        // Ignore if migration isn't applied yet
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [supabaseConfigured, user?.id]);
 
   const loadMyActivity = useCallback(async () => {
     if (!supabaseConfigured || !user?.id) {
@@ -862,17 +887,34 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                     </span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void loadGuestSessions()}
-                  disabled={loadingGuestSessions}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`h-3 w-3 ${loadingGuestSessions ? "animate-spin" : ""}`}
-                  />
-                  새로고침
-                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => setGuestAlertModalOpen(true)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900 transition hover:bg-amber-100"
+                    >
+                      <BellRing className="h-3 w-3 text-amber-600" />
+                      <span>맞춤 알림</span>
+                      {activeGuestAlertCount > 0 && (
+                        <span className="rounded-full bg-amber-600 px-1.5 py-0.2 text-[9px] leading-tight font-extrabold text-white">
+                          {activeGuestAlertCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void loadGuestSessions()}
+                    disabled={loadingGuestSessions}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${loadingGuestSessions ? "animate-spin" : ""}`}
+                    />
+                    새로고침
+                  </button>
+                </div>
               </div>
 
               <div className="mt-2.5 flex items-center gap-1.5">
@@ -951,6 +993,16 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                       className="inline-flex items-center gap-1 rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-amber-700"
                     >
                       전체 지역 보기 ({guestSessions.length})
+                    </button>
+                  )}
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => setGuestAlertModalOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-900 transition hover:bg-amber-100"
+                    >
+                      <BellRing className="h-3.5 w-3.5 text-amber-600" />
+                      이 조건으로 새 게스트 모집 알림 받기
                     </button>
                   )}
                 </div>
@@ -1407,6 +1459,14 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
           featureId={selectedFeatureId}
           onClose={() => setSelectedFeatureId(null)}
           onSelectFeature={(id) => setSelectedFeatureId(id)}
+        />
+
+        <GuestAlertManagerModal
+          open={guestAlertModalOpen}
+          onClose={() => setGuestAlertModalOpen(false)}
+          initialRegion={guestRegionFilter}
+          openGuestSessions={guestSessions}
+          onCountChange={setActiveGuestAlertCount}
         />
 
         <footer className="border-t border-slate-200/80 pt-4 pb-2 text-center text-[11px] text-slate-500">

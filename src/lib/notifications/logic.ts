@@ -17,6 +17,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   notifySessionChanges: true,
   notifySessionReminders: true,
   notifySessionCreated: true,
+  notifyGuestRecruitAlerts: true,
   quietHoursEnabled: false,
   quietHoursStart: 22,
   quietHoursEnd: 8,
@@ -118,6 +119,9 @@ export function shouldSendPushForPreference(
       break;
     case "session_created":
       categoryEnabled = pref.notifySessionCreated;
+      break;
+    case "guest_recruit_match":
+      categoryEnabled = pref.notifyGuestRecruitAlerts;
       break;
   }
 
@@ -251,6 +255,11 @@ export function getNotificationMeta(type: NotificationType): NotificationMeta {
       return {
         label: "마감 후 취소",
         badgeClassName: "bg-rose-100 text-rose-800",
+      };
+    case "guest_recruit_match":
+      return {
+        label: "맞춤 게스트",
+        badgeClassName: "bg-amber-100 text-amber-900",
       };
   }
 }

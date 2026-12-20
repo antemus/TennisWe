@@ -208,6 +208,32 @@ describe("notifications logic", () => {
         "마감 1시간 전"
       );
       expect(getNotificationMeta("waitlist_promoted").label).toBe("대기 승격");
+      expect(getNotificationMeta("guest_recruit_match").label).toBe("맞춤 게스트");
+    });
+
+    it("gates guest_recruit_match by category toggle and quiet hours", () => {
+      const lateNight = Date.parse("2026-12-20T14:30:00.000Z"); // 23:30 KST
+      const daytime = Date.parse("2026-12-21T03:00:00.000Z"); // 12:00 KST
+      const pref = {
+        ...DEFAULT_NOTIFICATION_PREFERENCES,
+        quietHoursEnabled: true,
+        quietHoursStart: 22,
+        quietHoursEnd: 8,
+      };
+
+      expect(shouldSendPushForPreference("guest_recruit_match", pref, daytime)).toBe(
+        true
+      );
+      expect(shouldSendPushForPreference("guest_recruit_match", pref, lateNight)).toBe(
+        false
+      );
+      expect(
+        shouldSendPushForPreference(
+          "guest_recruit_match",
+          { ...pref, notifyGuestRecruitAlerts: false },
+          daytime
+        )
+      ).toBe(false);
     });
   });
 });
