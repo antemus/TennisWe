@@ -231,6 +231,7 @@ const demoSessions: TennisSession[] = [
     guestFee: 16000,
     notice: "KDK 4게임 노애드 로테이션 진행합니다. 시작 10분 전 도착 부탁드려요!",
     status: "open",
+    createdBy: "demo-admin",
   },
   {
     id: 2,
@@ -254,6 +255,7 @@ const demoSessions: TennisSession[] = [
     guestFee: 20000,
     notice: "혼복·남복·여복 한울 로테이션으로 진행합니다. 새 볼 3캔 준비 완료.",
     status: "open",
+    createdBy: "demo-admin",
   },
   {
     id: 3,
@@ -277,6 +279,7 @@ const demoSessions: TennisSession[] = [
     guestFee: 15000,
     notice: "6게임 1세트 노애드 진행 후 정산 완료했습니다.",
     status: "completed",
+    createdBy: "demo-admin",
   },
 ];
 

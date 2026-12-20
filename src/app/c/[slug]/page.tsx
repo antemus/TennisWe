@@ -9,6 +9,7 @@ import {
   ChevronRight,
   MapPin,
   Medal,
+  User,
   Users,
 } from "lucide-react";
 import { ClubNoticesSection } from "@/components/club/club-notices-section";
@@ -24,6 +25,7 @@ import {
   getGuestParticipationInfo,
   isClubMemberRole,
   maskDisplayName,
+  resolveSessionCreatorDisplay,
 } from "@/lib/privacy";
 import {
   isSessionActiveOrUpcoming,
@@ -149,6 +151,12 @@ export default function ClubHomePage() {
     nextSession &&
       canViewSessionPrivateData(role, nextSession.id, allowedSessionIds)
   );
+  const nextCreatorLabel = nextSession
+    ? resolveSessionCreatorDisplay(nextSession, members, {
+        showRealName: showRealNames,
+        maskForNonMember: !canViewNextPrivate,
+      })
+    : null;
 
   const pendingGuests = guestRequests.filter((g) => g.status === "pending");
   const pendingMembers = members.filter((m) => m.status === "pending");
@@ -308,6 +316,12 @@ export default function ClubHomePage() {
                   ? ` · 총비용 ${formatKRW(nextSettlementTotal)}`
                   : ""}
               </p>
+              {nextCreatorLabel && (
+                <p className="flex items-center gap-1">
+                  <User className="h-3.5 w-3.5 text-teal-700" />
+                  <span>등록자: {nextCreatorLabel}</span>
+                </p>
+              )}
               {showNextGuestStatus && (
                 <p className="flex items-center gap-1.5 pt-0.5 text-[11px] font-medium text-amber-900">
                   <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500" />

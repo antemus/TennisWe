@@ -246,6 +246,7 @@ export interface AdminRecentSessionRow {
   endsAt: string;
   capacity: number;
   confirmedCount: number;
+  creatorName: string;
   createdAt: string;
 }
 
@@ -470,6 +471,7 @@ export function mapRawAdminDashboard(raw: unknown): PlatformAdminDashboard {
       endsAt: toStr(r.ends_at),
       capacity: toNum(r.capacity),
       confirmedCount: toNum(r.confirmed_count),
+      creatorName: toStr(r.creator_name),
       createdAt: toStr(r.created_at),
     };
   });

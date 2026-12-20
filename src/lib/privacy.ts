@@ -5,6 +5,7 @@ import type {
   DemoRole,
   GuestRequest,
   SessionParticipant,
+  TennisSession,
 } from "@/types/domain";
 
 export function isClubMemberRole(role: DemoRole): boolean {
@@ -151,6 +152,57 @@ export function getGuestParticipationInfo(
   }
 
   return { allowedSessionIds, myGuestParticipantIds };
+}
+
+export function resolveSessionCreatorDisplay(
+  session: Pick<
+    TennisSession,
+    "createdBy" | "createdByMemberId" | "createdByName"
+  >,
+  members: readonly Pick<
+    ClubMember,
+    "id" | "userId" | "nickname" | "depositorName" | "role"
+  >[],
+  options: {
+    showRealName: boolean;
+    maskForNonMember: boolean;
+  }
+): string | null {
+  let matched:
+    | Pick<ClubMember, "id" | "userId" | "nickname" | "depositorName" | "role">
+    | undefined;
+
+  if (session.createdByMemberId != null) {
+    matched = members.find((m) => m.id === session.createdByMemberId);
+  }
+  if (!matched && session.createdBy) {
+    matched = members.find((m) => Boolean(m.userId) && m.userId === session.createdBy);
+  }
+  if (!matched && session.createdBy === "demo-admin") {
+    matched =
+      members.find((m) => m.role === "owner") ??
+      members.find((m) => m.role === "admin");
+  }
+  if (!matched && session.createdBy?.startsWith("demo-member-")) {
+    const parsedId = Number(session.createdBy.slice("demo-member-".length));
+    if (Number.isFinite(parsedId)) {
+      matched = members.find((m) => m.id === parsedId);
+    }
+  }
+
+  let label: string | null = null;
+  if (matched) {
+    label = formatMemberDisplayName(
+      matched.nickname,
+      matched.depositorName,
+      options.showRealName
+    );
+  } else if (session.createdByName?.trim()) {
+    label = session.createdByName.trim();
+  }
+
+  if (!label) return null;
+  return options.maskForNonMember ? maskDisplayName(label) : label;
 }
 
 export function canViewSessionPrivateData(

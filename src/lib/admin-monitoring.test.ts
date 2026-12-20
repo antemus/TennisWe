@@ -178,6 +178,7 @@ describe("admin-monitoring", () => {
           ends_at: "2026-12-20T12:00:00+09:00",
           capacity: 8,
           confirmed_count: 5,
+          creator_name: "박방장",
           created_at: "2026-12-19T09:00:00+09:00",
         },
       ],
@@ -185,6 +186,7 @@ describe("admin-monitoring", () => {
 
     expect(mapped.users.total).toBe(42);
     expect(mapped.settlements.totalAmount).toBe(840000);
+    expect(mapped.recentSessions[0].creatorName).toBe("박방장");
     expect(isClubActiveWithin30Days(mapped.clubHealth[0], nowMs)).toBe(true);
     expect(isClubActiveWithin30Days(mapped.clubHealth[1], nowMs)).toBe(false);
 

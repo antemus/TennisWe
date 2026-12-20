@@ -25,6 +25,7 @@ import {
   type DbMatchRow,
   type DbMembershipDueRow,
   type DbSessionCommentRow,
+  type DbSessionCreatorRow,
   type DbSessionParticipantRow,
   type DbSessionRow,
   type DbSettlementItemRow,
@@ -220,6 +221,19 @@ async function fetchClubMemberRows(
   return [];
 }
 
+async function fetchClubSessionCreators(
+  supabase: BrowserSupabaseClient,
+  clubId: number
+): Promise<DbSessionCreatorRow[]> {
+  const { data, error } = await supabase.rpc("list_club_session_creators", {
+    p_club_id: clubId,
+  });
+  if (error || !Array.isArray(data)) {
+    return [];
+  }
+  return data as DbSessionCreatorRow[];
+}
+
 async function fetchClubGuestRequestRows(
   supabase: BrowserSupabaseClient,
   clubId: number
@@ -266,6 +280,7 @@ export async function fetchClubSnapshotLive(
   const [
     memberRows,
     sessionsRes,
+    sessionCreatorRows,
     duesRes,
     settlementsRes,
     guestRows,
@@ -278,6 +293,7 @@ export async function fetchClubSnapshotLive(
       .select("*")
       .eq("club_id", club.id)
       .order("starts_at", { ascending: false }),
+    fetchClubSessionCreators(supabase, club.id),
     supabase
       .from("membership_dues")
       .select("*")
@@ -365,6 +381,7 @@ export async function fetchClubSnapshotLive(
       ? []
       : ((noticesRes.data ?? []) as DbClubNoticeRow[]),
     sessionComments: commentRows,
+    sessionCreators: sessionCreatorRows,
   });
 
   const myMember = currentUserId

@@ -229,6 +229,12 @@ export interface DbSessionCommentRow {
   created_at: string;
 }
 
+export interface DbSessionCreatorRow {
+  session_id: number;
+  creator_member_id: number | null;
+  creator_name: string | null;
+}
+
 export interface RawClubBundle {
   club: DbClubRow;
   members: DbClubMemberRow[];
@@ -242,6 +248,7 @@ export interface RawClubBundle {
   ledgerEntries?: DbClubLedgerEntryRow[];
   notices?: DbClubNoticeRow[];
   sessionComments?: DbSessionCommentRow[];
+  sessionCreators?: DbSessionCreatorRow[];
 }
 
 export function mapDbClub(row: DbClubRow): Club {
@@ -335,11 +342,32 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
   }));
 
   const participantMap = new Map(participants.map((p) => [p.id, p]));
+  const sessionCreatorMap = new Map(
+    (bundle.sessionCreators ?? []).map((row) => [row.session_id, row])
+  );
+  const memberByUserIdMap = new Map<string, DbClubMemberRow>();
+  for (const row of bundle.members) {
+    if (!row.user_id) continue;
+    const prev = memberByUserIdMap.get(row.user_id);
+    if (!prev || (prev.status !== "active" && row.status === "active")) {
+      memberByUserIdMap.set(row.user_id, row);
+    }
+  }
 
   const sessions: TennisSession[] = bundle.sessions.map((row) => {
     const confirmedCount = participants.filter(
       (p) => p.sessionId === row.id && p.status === "confirmed"
     ).length;
+    const creatorRow = sessionCreatorMap.get(row.id);
+    const fallbackCreator = row.created_by
+      ? memberByUserIdMap.get(row.created_by)
+      : undefined;
+    const createdByMemberId =
+      creatorRow?.creator_member_id ?? fallbackCreator?.id ?? null;
+    const createdByName =
+      creatorRow?.creator_name?.trim() ||
+      fallbackCreator?.nickname?.trim() ||
+      null;
     return {
       id: row.id,
       clubId: row.club_id,
@@ -374,6 +402,8 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
       ),
       cancelReason: row.cancel_reason ?? "",
       createdBy: row.created_by ?? null,
+      createdByMemberId,
+      createdByName,
       guestRecruit: Boolean(row.guest_recruit),
       guestSlots: row.guest_slots ?? null,
       settlementConfig: row.settlement_config ?? null,

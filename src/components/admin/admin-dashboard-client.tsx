@@ -1219,6 +1219,7 @@ export function AdminDashboardClient({
                       <p className="mt-0.5 text-[11px] text-slate-500">
                         {sess.clubName} · {formatSessionDate(sess.startsAt)} · 개설{" "}
                         {formatDateTimeKst(sess.createdAt)}
+                        {sess.creatorName ? ` · 등록 ${sess.creatorName}` : ""}
                       </p>
                     </div>
                     <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700">

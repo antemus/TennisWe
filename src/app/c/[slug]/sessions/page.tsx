@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { CalendarDays, MapPin, Plus, Sparkles, Users, X } from "lucide-react";
+import { CalendarDays, MapPin, Plus, Sparkles, User, Users, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { CourtLocationPickerModal } from "@/components/map/court-location-picker-modal";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -21,8 +21,10 @@ import {
   type SelectedCourtLocation,
 } from "@/lib/map-utils";
 import {
+  canViewRealName,
   canViewSessionPrivateData,
   getGuestParticipationInfo,
+  resolveSessionCreatorDisplay,
 } from "@/lib/privacy";
 import { parseSessionTitle, type ParsedSessionTitle, insertWeekdayIntoSessionTitle } from "@/lib/session-title-parser";
 import {
@@ -147,8 +149,16 @@ export default function ClubSessionsPage() {
     );
   }
 
-  const { club, sessions, participants, guestRequests, settlements, settlementItems } =
-    snapshot;
+  const {
+    club,
+    members,
+    sessions,
+    participants,
+    guestRequests,
+    settlements,
+    settlementItems,
+  } = snapshot;
+  const showRealNames = canViewRealName(role, club);
   const recentLocations = extractRecentClubLocations(sessions);
   const parsedTitle = parseSessionTitle(title, { recentLocations });
 
@@ -983,6 +993,14 @@ export default function ClubSessionsPage() {
                   : session.status === "canceled"
                     ? { text: "취소됨", cls: "bg-rose-100 text-rose-700" }
                     : { text: "모집중", cls: "bg-emerald-100 text-emerald-800" };
+            const creatorLabel = resolveSessionCreatorDisplay(session, members, {
+              showRealName: showRealNames,
+              maskForNonMember: !canViewSessionPrivateData(
+                role,
+                session.id,
+                allowedSessionIds
+              ),
+            });
 
             return (
               <article
@@ -1067,6 +1085,12 @@ export default function ClubSessionsPage() {
                       {session.maxNtrp != null ? formatNtrp(session.maxNtrp) : "무관"}
                     </span>
                   </p>
+                  {creatorLabel && (
+                    <p className="flex items-center gap-1.5">
+                      <User className="h-3.5 w-3.5 text-slate-400" />
+                      <span>등록자: {creatorLabel}</span>
+                    </p>
+                  )}
                   {session.status === "canceled" && (
                     <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700">
                       취소 사유: {session.cancelReason?.trim() || "운영진 취소"}

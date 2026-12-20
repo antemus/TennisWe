@@ -8,6 +8,7 @@ import {
   isClubMemberRole,
   maskDisplayName,
   resolveParticipantRealName,
+  resolveSessionCreatorDisplay,
 } from "@/lib/privacy";
 
 describe("privacy helpers", () => {
@@ -167,5 +168,80 @@ describe("privacy helpers", () => {
 
     const secondPass = migrateLegacyDemoSnapshot(migrated);
     expect(secondPass.changed).toBe(false);
+  });
+
+  it("resolves session creator labels with real-name and non-member privacy rules", () => {
+    const members = [
+      {
+        id: 1,
+        userId: "uuid-owner",
+        nickname: "랠리킹",
+        depositorName: "박준영",
+        role: "owner" as const,
+      },
+      {
+        id: 2,
+        userId: null,
+        nickname: "서브장인",
+        depositorName: "김민수",
+        role: "member" as const,
+      },
+    ];
+
+    expect(
+      resolveSessionCreatorDisplay(
+        { createdBy: "uuid-owner", createdByMemberId: 1, createdByName: "랠리킹" },
+        members,
+        { showRealName: false, maskForNonMember: false }
+      )
+    ).toBe("랠리킹");
+
+    expect(
+      resolveSessionCreatorDisplay(
+        { createdBy: "uuid-owner", createdByMemberId: 1, createdByName: "랠리킹" },
+        members,
+        { showRealName: true, maskForNonMember: false }
+      )
+    ).toBe("랠리킹(박준영)");
+
+    expect(
+      resolveSessionCreatorDisplay(
+        { createdBy: "uuid-owner", createdByMemberId: null, createdByName: null },
+        members,
+        { showRealName: false, maskForNonMember: true }
+      )
+    ).toBe("랠*킹");
+
+    expect(
+      resolveSessionCreatorDisplay(
+        { createdBy: "demo-admin", createdByMemberId: null, createdByName: null },
+        members,
+        { showRealName: false, maskForNonMember: false }
+      )
+    ).toBe("랠리킹");
+
+    expect(
+      resolveSessionCreatorDisplay(
+        { createdBy: "demo-member-2", createdByMemberId: null, createdByName: null },
+        members,
+        { showRealName: true, maskForNonMember: false }
+      )
+    ).toBe("서브장인(김민수)");
+
+    expect(
+      resolveSessionCreatorDisplay(
+        { createdBy: "uuid-left", createdByMemberId: null, createdByName: "탈퇴회원" },
+        members,
+        { showRealName: true, maskForNonMember: false }
+      )
+    ).toBe("탈퇴회원");
+
+    expect(
+      resolveSessionCreatorDisplay(
+        { createdBy: null, createdByMemberId: null, createdByName: null },
+        members,
+        { showRealName: false, maskForNonMember: false }
+      )
+    ).toBeNull();
   });
 });

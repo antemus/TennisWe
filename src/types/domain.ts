@@ -92,6 +92,8 @@ export interface TennisSession {
   status: SessionStatus;
   cancelReason?: string;
   createdBy?: string | null;
+  createdByMemberId?: number | null;
+  createdByName?: string | null;
   guestRecruit?: boolean;
   guestSlots?: number | null;
   settlementConfig?: SessionSettlementConfig | null;

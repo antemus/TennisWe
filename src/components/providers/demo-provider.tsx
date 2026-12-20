@@ -1194,9 +1194,18 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         };
       }
 
+      const demoCreatorMember =
+        effectiveRole === "admin"
+          ? current.members.find((m) => m.role === "owner") ??
+            current.members.find((m) => m.role === "admin") ??
+            null
+          : current.members.find((m) => m.id === activeMemberId) ?? null;
+
       const createdRes = createSessionInSnapshot(current, {
         ...normalizedInput,
         createdBy: user?.id ?? demoCreatorTag,
+        createdByMemberId: demoCreatorMember?.id ?? null,
+        createdByName: demoCreatorMember?.nickname ?? null,
       });
       let nextSnapshot = createdRes.snapshot;
       if (shouldCreateSettlement && cfg) {

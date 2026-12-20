@@ -36,6 +36,8 @@ export interface CreateSessionInput {
   guestFee: number;
   notice?: string;
   createdBy?: string | null;
+  createdByMemberId?: number | null;
+  createdByName?: string | null;
   guestRecruit?: boolean;
   guestSlots?: number | null;
   settlementConfig?: SessionSettlementConfig | null;
@@ -141,6 +143,8 @@ export function createSessionInSnapshot(
     notice: (input.notice ?? "").trim(),
     status: "open",
     createdBy: input.createdBy ?? null,
+    createdByMemberId: input.createdByMemberId ?? null,
+    createdByName: input.createdByName ?? null,
     guestRecruit: Boolean(input.guestRecruit),
     guestSlots: input.guestSlots ?? null,
     settlementConfig: input.settlementConfig ?? null,

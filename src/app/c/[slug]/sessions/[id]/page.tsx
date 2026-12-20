@@ -15,6 +15,7 @@ import {
   Pencil,
   Sparkles,
   Trophy,
+  User,
   UserMinus,
   UserPlus,
 } from "lucide-react";
@@ -51,6 +52,7 @@ import {
   isClubMemberRole,
   maskDisplayName,
   resolveParticipantRealName,
+  resolveSessionCreatorDisplay,
 } from "@/lib/privacy";
 import {
   getMemberUnpaidDuesSummary,
@@ -300,6 +302,10 @@ export default function SessionDetailPage() {
     allowedSessionIds
   );
   const showRealNames = canViewRealName(role, club);
+  const creatorLabel = resolveSessionCreatorDisplay(session, members, {
+    showRealName: showRealNames,
+    maskForNonMember: !canViewThisSession,
+  });
   const memberById = new Map(members.map((m) => [m.id, m]));
   const guestRequestById = new Map(guestRequests.map((g) => [g.id, g]));
   const noticeText = formatSessionNotice(
@@ -936,6 +942,12 @@ export default function SessionDetailPage() {
               {totalCost > 0 ? ` · 총비용 ${formatKRW(totalCost)}` : ""}
             </span>
           </p>
+          {creatorLabel && (
+            <p className="flex items-center gap-1.5">
+              <User className="h-4 w-4 text-teal-700" />
+              <span>등록자: {creatorLabel}</span>
+            </p>
+          )}
         </div>
 
         {session.status === "canceled" && (
