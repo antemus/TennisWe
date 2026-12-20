@@ -428,7 +428,8 @@ describe("session-engine", () => {
     expect(matchesSessionPeriodFilter("2026-12-19T19:00:00+09:00", "this_week", undefined, nowMs)).toBe(true);
     expect(matchesSessionPeriodFilter("2026-12-25T10:00:00+09:00", "this_week", undefined, nowMs)).toBe(false);
     expect(matchesSessionPeriodFilter("2026-12-25T10:00:00+09:00", "this_month", undefined, nowMs)).toBe(true);
-    expect(matchesSessionPeriodFilter("2026-11-20T10:00:00+09:00", "last_month", undefined, nowMs)).toBe(true);
+    expect(matchesSessionPeriodFilter("2027-01-10T10:00:00+09:00", "next_month", undefined, nowMs)).toBe(true);
+    expect(matchesSessionPeriodFilter("2026-12-25T10:00:00+09:00", "next_month", undefined, nowMs)).toBe(false);
     expect(
       matchesSessionPeriodFilter(
         "2026-12-19T19:00:00+09:00",

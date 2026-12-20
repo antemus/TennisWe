@@ -221,7 +221,7 @@ export type SessionPeriodFilter =
   | "all"
   | "this_week"
   | "this_month"
-  | "last_month"
+  | "next_month"
   | "custom";
 
 function shiftDateStrDays(dateStr: string, deltaDays: number): string {
@@ -253,11 +253,11 @@ export function matchesSessionPeriodFilter(
     return sessionDate.slice(0, 7) === nowKstDate.slice(0, 7);
   }
 
-  if (period === "last_month") {
+  if (period === "next_month") {
     const [y, m] = nowKstDate.split("-").map(Number);
-    const prevDt = new Date(Date.UTC(y, m - 2, 1));
-    const prevYm = prevDt.toISOString().slice(0, 7);
-    return sessionDate.slice(0, 7) === prevYm;
+    const nextDt = new Date(Date.UTC(y, m, 1));
+    const nextYm = nextDt.toISOString().slice(0, 7);
+    return sessionDate.slice(0, 7) === nextYm;
   }
 
   const from = customRange?.from?.trim() || "";

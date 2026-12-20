@@ -266,7 +266,7 @@ export default function ClubSessionsPage() {
     { key: "all", label: "전체 기간" },
     { key: "this_week", label: "이번 주" },
     { key: "this_month", label: "이번 달" },
-    { key: "last_month", label: "지난 달" },
+    { key: "next_month", label: "다음 달" },
     { key: "custom", label: "직접 선택" },
   ];
 
