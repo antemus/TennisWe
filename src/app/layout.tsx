@@ -18,7 +18,7 @@ const naverVerification =
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.siteUrl),
   title: {
-    default: `${siteConfig.name} (${siteConfig.koreanName}) | ${siteConfig.tagline}`,
+    default: `${siteConfig.name} (${siteConfig.koreanName}) | 테니스 클럽·모임 올인원 매니저`,
     template: `%s | ${siteConfig.name}`,
   },
   description: siteConfig.description,
