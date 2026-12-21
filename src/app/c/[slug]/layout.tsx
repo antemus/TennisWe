@@ -3,17 +3,30 @@ import type { ReactNode } from "react";
 import { ClubShell } from "@/components/layout/club-shell";
 import { siteConfig } from "@/config/site";
 import { getDemoClubSnapshot } from "@/lib/demo-data";
+import {
+  buildCanonicalUrl,
+  buildClubJsonLd,
+  serializeJsonLd,
+} from "@/lib/seo";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
-async function resolveServerClubMeta(slug: string): Promise<{
+interface ResolvedClubMeta {
   name: string;
   description: string;
-}> {
+  region: string;
+  isPublic: boolean;
+  found: boolean;
+}
+
+async function resolveServerClubMeta(slug: string): Promise<ResolvedClubMeta> {
   const demo = getDemoClubSnapshot(slug);
   if (demo) {
     return {
       name: demo.club.name,
       description: demo.club.description || siteConfig.description,
+      region: demo.club.region ?? "",
+      isPublic: demo.club.isPublic,
+      found: true,
     };
   }
 
@@ -22,15 +35,26 @@ async function resolveServerClubMeta(slug: string): Promise<{
     if (supabase) {
       const { data: clubRow } = await supabase
         .from("clubs")
-        .select("name, description")
+        .select("name, description, region, is_public")
         .eq("slug", slug)
         .maybeSingle();
 
-      const row = clubRow as { name?: string | null; description?: string | null } | null;
+      const row = clubRow as {
+        name?: string | null;
+        description?: string | null;
+        region?: string | null;
+        is_public?: boolean | null;
+      } | null;
       if (row?.name?.trim()) {
+        const isPublic = Boolean(row.is_public);
         return {
           name: row.name.trim(),
-          description: row.description?.trim() || siteConfig.description,
+          description: isPublic
+            ? row.description?.trim() || siteConfig.description
+            : siteConfig.description,
+          region: isPublic ? row.region?.trim() || "" : "",
+          isPublic,
+          found: true,
         };
       }
 
@@ -42,6 +66,9 @@ async function resolveServerClubMeta(slug: string): Promise<{
         return {
           name: gate.name.trim(),
           description: siteConfig.description,
+          region: "",
+          isPublic: false,
+          found: true,
         };
       }
     }
@@ -52,6 +79,9 @@ async function resolveServerClubMeta(slug: string): Promise<{
   return {
     name: slug,
     description: siteConfig.description,
+    region: "",
+    isPublic: false,
+    found: false,
   };
 }
 
@@ -61,13 +91,48 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const { name: clubName, description } = await resolveServerClubMeta(slug);
+  const { name, description, region, isPublic, found } =
+    await resolveServerClubMeta(slug);
+
+  if (!found || !isPublic) {
+    return {
+      title: name,
+      description: siteConfig.description,
+      robots: {
+        index: false,
+        follow: false,
+      },
+      openGraph: {
+        title: `${name} | ${siteConfig.name}`,
+        description: siteConfig.description,
+      },
+    };
+  }
+
+  const pageTitle = region ? `${name} · ${region} 테니스 클럽` : name;
+  const canonicalPath = `/c/${slug}`;
 
   return {
-    title: clubName,
+    title: pageTitle,
     description,
+    alternates: {
+      canonical: canonicalPath,
+    },
+    robots: {
+      index: true,
+      follow: true,
+    },
     openGraph: {
-      title: `${clubName} | ${siteConfig.name}`,
+      type: "website",
+      locale: "ko_KR",
+      siteName: siteConfig.name,
+      url: buildCanonicalUrl(canonicalPath),
+      title: `${name} | ${siteConfig.name}`,
+      description,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${name} | ${siteConfig.name}`,
       description,
     },
   };
@@ -81,5 +146,26 @@ export default async function ClubLayout({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  return <ClubShell slug={slug}>{children}</ClubShell>;
+  const meta = await resolveServerClubMeta(slug);
+
+  return (
+    <>
+      {meta.found && meta.isPublic && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: serializeJsonLd(
+              buildClubJsonLd({
+                slug,
+                name: meta.name,
+                description: meta.description,
+                region: meta.region,
+              })
+            ),
+          }}
+        />
+      )}
+      <ClubShell slug={slug}>{children}</ClubShell>
+    </>
+  );
 }

@@ -5,6 +5,10 @@ import { OfflineRetryButton } from "@/components/pwa/offline-retry-button";
 export const metadata = {
   title: "오프라인",
   description: "인터넷 연결이 끊어졌습니다.",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default function OfflinePage() {

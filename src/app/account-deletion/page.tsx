@@ -6,6 +6,9 @@ import { siteConfig } from "@/config/site";
 export const metadata: Metadata = {
   title: "계정 및 데이터 삭제 안내",
   description: `${siteConfig.name} 계정 탈퇴 및 개인정보 삭제 요청 절차 안내`,
+  alternates: {
+    canonical: "/account-deletion",
+  },
 };
 
 export default function AccountDeletionPage() {

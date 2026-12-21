@@ -6,6 +6,9 @@ import { siteConfig } from "@/config/site";
 export const metadata: Metadata = {
   title: "개인정보처리방침",
   description: `${siteConfig.name} 개인정보처리방침 및 이용자 정보 보호 안내`,
+  alternates: {
+    canonical: "/privacy",
+  },
 };
 
 export default function PrivacyPage() {

@@ -6,6 +6,9 @@ import { siteConfig } from "@/config/site";
 export const metadata: Metadata = {
   title: "이용약관",
   description: `${siteConfig.name} 서비스 이용약관`,
+  alternates: {
+    canonical: "/terms",
+  },
 };
 
 export default function TermsPage() {
