@@ -216,8 +216,12 @@ interface DemoContextValue {
   liveClubs: Club[];
   loadingClubSlug: string | null;
   refreshLiveClubs: () => Promise<void>;
+  ensureLiveClubsLoaded: (options?: { maxAgeMs?: number }) => Promise<void>;
   ensureClubLoaded: (slug: string, options?: { maxAgeMs?: number }) => Promise<void>;
-  refreshClub: (slug: string, options?: { silent?: boolean }) => Promise<void>;
+  refreshClub: (
+    slug: string,
+    options?: { silent?: boolean }
+  ) => Promise<ClubSnapshot | null>;
   getClubMode: (slug: string) => "live" | "demo";
   getClubGateInfo: (slug: string) => ClubGateInfo | null;
   getMyMember: (slug: string) => ClubMember | null;
@@ -424,6 +428,22 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const loadedSlugsRef = useRef<Set<string>>(new Set());
   const inFlightSlugsRef = useRef<Set<string>>(new Set());
   const lastFetchedAtRef = useRef<Record<string, number>>({});
+  const liveClubsInFlightRef = useRef<Promise<void> | null>(null);
+  const liveClubsFetchedAtRef = useRef<number>(0);
+  const liveSnapshotsRef = useRef<Record<string, ClubSnapshot>>({});
+  const mutationVersionRef = useRef<Record<string, number>>({});
+  const bgRefreshTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    liveSnapshotsRef.current = liveSnapshots;
+  }, [liveSnapshots]);
+
+  useEffect(() => {
+    const timers = bgRefreshTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -481,26 +501,66 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const refreshLiveClubs = useCallback(async () => {
     if (!isLiveAuth) {
       setLiveClubs([]);
+      liveClubsFetchedAtRef.current = 0;
       return;
     }
-    const clubs = await fetchClubsLive();
-    setLiveClubs(clubs);
+    if (liveClubsInFlightRef.current) {
+      return liveClubsInFlightRef.current;
+    }
+    const task = (async () => {
+      try {
+        const clubs = await fetchClubsLive();
+        liveClubsFetchedAtRef.current = Date.now();
+        setLiveClubs(clubs);
+      } finally {
+        liveClubsInFlightRef.current = null;
+      }
+    })();
+    liveClubsInFlightRef.current = task;
+    return task;
   }, [isLiveAuth]);
+
+  const ensureLiveClubsLoaded = useCallback(
+    async (options?: { maxAgeMs?: number }) => {
+      if (!isLiveAuth) return;
+      const maxAgeMs = options?.maxAgeMs ?? 30_000;
+      if (
+        liveClubsFetchedAtRef.current > 0 &&
+        Date.now() - liveClubsFetchedAtRef.current < maxAgeMs
+      ) {
+        return;
+      }
+      await refreshLiveClubs();
+    },
+    [isLiveAuth, refreshLiveClubs]
+  );
 
   useEffect(() => {
     attemptedLiveSlugsRef.current.clear();
     loadedSlugsRef.current.clear();
     inFlightSlugsRef.current.clear();
     lastFetchedAtRef.current = {};
+    liveClubsFetchedAtRef.current = 0;
+    liveClubsInFlightRef.current = null;
+    mutationVersionRef.current = {};
+    Object.values(bgRefreshTimersRef.current).forEach((timerId) =>
+      window.clearTimeout(timerId)
+    );
+    bgRefreshTimersRef.current = {};
     setLiveGateInfos({});
-    void refreshLiveClubs();
-  }, [refreshLiveClubs, user?.id]);
+  }, [user?.id]);
 
   const refreshClub = useCallback(
-    async (slug: string, options?: { silent?: boolean }) => {
-      if (!isLiveAuth) return;
-      if (inFlightSlugsRef.current.has(slug)) return;
+    async (
+      slug: string,
+      options?: { silent?: boolean }
+    ): Promise<ClubSnapshot | null> => {
+      if (!isLiveAuth) return null;
+      if (inFlightSlugsRef.current.has(slug)) {
+        return liveSnapshotsRef.current[slug] ?? null;
+      }
       inFlightSlugsRef.current.add(slug);
+      const startVersion = mutationVersionRef.current[slug] ?? 0;
       const shouldShowLoading =
         !options?.silent || !loadedSlugsRef.current.has(slug);
       if (shouldShowLoading) {
@@ -508,13 +568,29 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }
       try {
         const res = await fetchClubSnapshotLive(slug, user?.id ?? null);
+        if ((mutationVersionRef.current[slug] ?? 0) !== startVersion) {
+          // A newer optimistic mutation ran while this fetch was in flight.
+          // Keep the optimistic state and schedule one trailing sync.
+          const existingTimer = bgRefreshTimersRef.current[slug];
+          if (existingTimer) window.clearTimeout(existingTimer);
+          bgRefreshTimersRef.current[slug] = window.setTimeout(() => {
+            delete bgRefreshTimersRef.current[slug];
+            void refreshClub(slug, { silent: true });
+          }, 400);
+          return liveSnapshotsRef.current[slug] ?? null;
+        }
         attemptedLiveSlugsRef.current.add(slug);
         lastFetchedAtRef.current[slug] = Date.now();
         if (res) {
           loadedSlugsRef.current.add(slug);
+          liveSnapshotsRef.current = {
+            ...liveSnapshotsRef.current,
+            [slug]: res.snapshot,
+          };
           setLiveSnapshots((prev) => ({ ...prev, [slug]: res.snapshot }));
           setLiveMyMembers((prev) => ({ ...prev, [slug]: res.myMember }));
           setLiveGateInfos((prev) => ({ ...prev, [slug]: null }));
+          return res.snapshot;
         } else {
           const gate = await fetchClubGateInfoLive(slug);
           setLiveGateInfos((prev) => ({ ...prev, [slug]: gate }));
@@ -522,9 +598,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             if (!(slug in prev)) return prev;
             const next = { ...prev };
             delete next[slug];
+            liveSnapshotsRef.current = next;
             return next;
           });
           setLiveMyMembers((prev) => ({ ...prev, [slug]: null }));
+          return null;
         }
       } finally {
         inFlightSlugsRef.current.delete(slug);
@@ -534,6 +612,53 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }
     },
     [isLiveAuth, user?.id]
+  );
+
+  const scheduleBackgroundRefresh = useCallback(
+    (slug: string, delayMs = 600) => {
+      const existing = bgRefreshTimersRef.current[slug];
+      if (existing) {
+        window.clearTimeout(existing);
+      }
+      bgRefreshTimersRef.current[slug] = window.setTimeout(() => {
+        delete bgRefreshTimersRef.current[slug];
+        void refreshClub(slug, { silent: true });
+      }, delayMs);
+    },
+    [refreshClub]
+  );
+
+  const runOptimisticLiveMutation = useCallback(
+    async (
+      slug: string,
+      optimisticSnapshot: ClubSnapshot,
+      writeDb: () => Promise<void>
+    ) => {
+      const previousSnapshot =
+        liveSnapshotsRef.current[slug] ?? optimisticSnapshot;
+      mutationVersionRef.current[slug] =
+        (mutationVersionRef.current[slug] ?? 0) + 1;
+      liveSnapshotsRef.current = {
+        ...liveSnapshotsRef.current,
+        [slug]: optimisticSnapshot,
+      };
+      setLiveSnapshots((prev) => ({ ...prev, [slug]: optimisticSnapshot }));
+      try {
+        await writeDb();
+        scheduleBackgroundRefresh(slug, 600);
+      } catch (err) {
+        mutationVersionRef.current[slug] =
+          (mutationVersionRef.current[slug] ?? 0) + 1;
+        liveSnapshotsRef.current = {
+          ...liveSnapshotsRef.current,
+          [slug]: previousSnapshot,
+        };
+        setLiveSnapshots((prev) => ({ ...prev, [slug]: previousSnapshot }));
+        scheduleBackgroundRefresh(slug, 100);
+        throw err;
+      }
+    },
+    [scheduleBackgroundRefresh]
   );
 
   const ensureClubLoaded = useCallback(
@@ -1184,9 +1309,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           });
           await upsertSettlementDb(settlement, items);
         }
-        await refreshClub(slug);
-        const refreshed = await fetchClubSnapshotLive(slug, user?.id ?? null);
-        const found = refreshed?.snapshot.sessions.find((s) => s.id === newId);
+        const refreshedSnapshot = await refreshClub(slug, { silent: true });
+        const found = refreshedSnapshot?.sessions.find((s) => s.id === newId);
         if (found) return found;
         return {
           ...createSessionInSnapshot(current, normalizedInput).session,
@@ -1317,9 +1441,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           });
           await upsertSettlementDb(settlement, items);
         }
-        await refreshClub(slug);
-        const refreshed = await fetchClubSnapshotLive(slug, user?.id ?? null);
-        const found = refreshed?.snapshot.sessions.find((s) => s.id === sessionId);
+        const refreshedSnapshot = await refreshClub(slug, { silent: true });
+        const found = refreshedSnapshot?.sessions.find((s) => s.id === sessionId);
         if (found) return found;
         return updateSessionInSnapshot(current, sessionId, normalizedInput).session;
       }
@@ -1359,7 +1482,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       getEffectiveRole,
       getClubMode,
       refreshClub,
-      user?.id,
       snapshots,
       persistSnapshots,
     ]
@@ -1372,11 +1494,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       status: SessionStatus,
       cancelReason?: string
     ) => {
-      if (getClubMode(slug) === "live") {
-        await updateSessionStatusDb(sessionId, status, cancelReason);
-        await refreshClub(slug);
-        return;
-      }
       const current = requireSnapshot(slug);
       const updated = updateSessionStatusInSnapshot(
         current,
@@ -1384,16 +1501,22 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         status,
         cancelReason
       );
+      if (getClubMode(slug) === "live") {
+        await runOptimisticLiveMutation(slug, updated, () =>
+          updateSessionStatusDb(sessionId, status, cancelReason)
+        );
+        return;
+      }
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [getClubMode, refreshClub, requireSnapshot, snapshots, persistSnapshots]
+    [getClubMode, runOptimisticLiveMutation, requireSnapshot, snapshots, persistSnapshots]
   );
 
   const joinSession = useCallback(
     async (slug: string, sessionId: number, memberId?: number) => {
       if (getClubMode(slug) === "live") {
         const res = await joinSessionDb(sessionId);
-        await refreshClub(slug);
+        await refreshClub(slug, { silent: true });
         return { outcome: res.status, waitlistOrder: res.waitlistOrder };
       }
       const current = requireSnapshot(slug);
@@ -1423,7 +1546,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         const res = isSelfCancel
           ? await cancelSelfSessionDb(sessionId)
           : await adminCancelParticipantDb(sessionId, participantId);
-        await refreshClub(slug);
+        await refreshClub(slug, { silent: true });
         return {
           canceledName,
           promotedName: res.promotedDisplayName,
@@ -1644,16 +1767,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       );
 
       if (getClubMode(slug) === "live") {
-        await recordMatchScoreDb(
-          current.club.id,
-          targetMatch.sessionId,
-          matchId,
-          teamAScore,
-          teamBScore,
-          result.snapshot.members,
-          result.match.eloApplied ?? []
+        await runOptimisticLiveMutation(slug, result.snapshot, () =>
+          recordMatchScoreDb(
+            current.club.id,
+            targetMatch.sessionId,
+            matchId,
+            teamAScore,
+            teamBScore,
+            result.snapshot.members,
+            result.match.eloApplied ?? []
+          )
         );
-        await refreshClub(slug);
         return { deltaA: result.deltaA, deltaB: result.deltaB };
       }
 
@@ -1667,7 +1791,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       assertCanManageBracket,
       requireSnapshot,
       getClubMode,
-      refreshClub,
+      runOptimisticLiveMutation,
       snapshots,
       persistSnapshots,
     ]
@@ -1681,7 +1805,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
       if (getClubMode(slug) === "live") {
         await addMatchDb(sessionId, result.created);
-        await refreshClub(slug);
+        await refreshClub(slug, { silent: true });
         return result.created;
       }
 
@@ -1716,7 +1840,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           result.match,
           result.snapshot.members
         );
-        await refreshClub(slug);
+        await refreshClub(slug, { silent: true });
         return result.match;
       }
 
@@ -1746,7 +1870,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
       if (getClubMode(slug) === "live") {
         await deleteMatchDb(targetMatch.sessionId, matchId);
-        await refreshClub(slug);
+        await refreshClub(slug, { silent: true });
         return;
       }
 
@@ -1919,33 +2043,35 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       if (getClubMode(slug) === "live") {
         const updatedItem = updated.settlementItems.find((i) => i.id === itemId);
         const updatedSettlement = updated.settlements.find((s) => s.id === settlementId);
-        await toggleSettlementItemPaidDb(
-          settlementId,
-          itemId,
-          Boolean(updatedItem?.isPaid),
-          updatedSettlement?.status === "settled"
+        await runOptimisticLiveMutation(slug, updated, () =>
+          toggleSettlementItemPaidDb(
+            settlementId,
+            itemId,
+            Boolean(updatedItem?.isPaid),
+            updatedSettlement?.status === "settled"
+          )
         );
-        await refreshClub(slug);
         return;
       }
 
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, runOptimisticLiveMutation, snapshots, persistSnapshots]
   );
 
   const requestSettlementPayment = useCallback(
     async (slug: string, settlementId: number, itemId: number) => {
-      if (getClubMode(slug) === "live") {
-        await requestSettlementPaymentDb(itemId);
-        await refreshClub(slug);
-        return;
-      }
       const current = requireSnapshot(slug);
       const updated = requestSettlementPaymentInSnapshot(current, settlementId, itemId);
+      if (getClubMode(slug) === "live") {
+        await runOptimisticLiveMutation(slug, updated, () =>
+          requestSettlementPaymentDb(itemId)
+        );
+        return;
+      }
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [getClubMode, refreshClub, requireSnapshot, snapshots, persistSnapshots]
+    [getClubMode, runOptimisticLiveMutation, requireSnapshot, snapshots, persistSnapshots]
   );
 
   const applyDepositMatches = useCallback(
@@ -1955,18 +2081,19 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
       if (getClubMode(slug) === "live") {
         const updatedSettlement = updated.settlements.find((s) => s.id === settlementId);
-        await applyDepositMatchesDb(
-          settlementId,
-          itemIds,
-          updatedSettlement?.status === "settled"
+        await runOptimisticLiveMutation(slug, updated, () =>
+          applyDepositMatchesDb(
+            settlementId,
+            itemIds,
+            updatedSettlement?.status === "settled"
+          )
         );
-        await refreshClub(slug);
         return;
       }
 
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, runOptimisticLiveMutation, snapshots, persistSnapshots]
   );
 
   const toggleMembershipDue = useCallback(
@@ -1976,14 +2103,15 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
       if (getClubMode(slug) === "live") {
         const nextDue = updated.membershipDues.find((d) => d.id === dueId);
-        await toggleMembershipDueDb(dueId, Boolean(nextDue?.isPaid));
-        await refreshClub(slug);
+        await runOptimisticLiveMutation(slug, updated, () =>
+          toggleMembershipDueDb(dueId, Boolean(nextDue?.isPaid))
+        );
         return;
       }
 
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, runOptimisticLiveMutation, snapshots, persistSnapshots]
   );
 
   const applyDuesDepositMatches = useCallback(
@@ -1993,14 +2121,15 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const updated = applyDuesDepositMatchesInSnapshot(current, dueIds);
 
       if (getClubMode(slug) === "live") {
-        await applyDuesDepositMatchesDb(dueIds);
-        await refreshClub(slug);
+        await runOptimisticLiveMutation(slug, updated, () =>
+          applyDuesDepositMatchesDb(dueIds)
+        );
         return;
       }
 
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, runOptimisticLiveMutation, snapshots, persistSnapshots]
   );
 
   const requestMembershipDuePayment = useCallback(
@@ -2009,14 +2138,15 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const updated = requestMembershipDuePaymentInSnapshot(current, dueId);
 
       if (getClubMode(slug) === "live") {
-        await requestMembershipDuePaymentDb(dueId);
-        await refreshClub(slug);
+        await runOptimisticLiveMutation(slug, updated, () =>
+          requestMembershipDuePaymentDb(dueId)
+        );
         return;
       }
 
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, runOptimisticLiveMutation, snapshots, persistSnapshots]
   );
 
   const updateMembershipDue = useCallback(
@@ -2029,14 +2159,15 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const updated = updateMembershipDueInSnapshot(current, dueId, input);
 
       if (getClubMode(slug) === "live") {
-        await updateMembershipDueDb(dueId, input);
-        await refreshClub(slug);
+        await runOptimisticLiveMutation(slug, updated, () =>
+          updateMembershipDueDb(dueId, input)
+        );
         return;
       }
 
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [requireSnapshot, getClubMode, runOptimisticLiveMutation, snapshots, persistSnapshots]
   );
 
   const bulkUpdatePeriodDuesAmount = useCallback(
@@ -2262,15 +2393,16 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         throw new Error("공지사항은 운영진만 삭제할 수 있습니다.");
       }
       const current = requireSnapshot(slug);
+      const updated = deleteClubNoticeInSnapshot(current, noticeId);
       if (getClubMode(slug) === "live") {
-        await deleteClubNoticeDb(noticeId);
-        await refreshClub(slug);
+        await runOptimisticLiveMutation(slug, updated, () =>
+          deleteClubNoticeDb(noticeId)
+        );
         return;
       }
-      const updated = deleteClubNoticeInSnapshot(current, noticeId);
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [getEffectiveRole, requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [getEffectiveRole, requireSnapshot, getClubMode, runOptimisticLiveMutation, snapshots, persistSnapshots]
   );
 
   const addSessionComment = useCallback(
@@ -2307,7 +2439,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           isGuest: !isActiveMember,
           isAdmin,
         });
-        await refreshClub(slug);
+        await refreshClub(slug, { silent: true });
         return;
       }
 
@@ -2353,8 +2485,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const effectiveRole = getEffectiveRole(slug);
       const current = requireSnapshot(slug);
       if (getClubMode(slug) === "live") {
-        await deleteSessionCommentDb(commentId);
-        await refreshClub(slug);
+        const updated = deleteSessionCommentInSnapshot(current, commentId);
+        await runOptimisticLiveMutation(slug, updated, () =>
+          deleteSessionCommentDb(commentId)
+        );
         return;
       }
       const target = (current.sessionComments ?? []).find((c) => c.id === commentId);
@@ -2368,7 +2502,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const updated = deleteSessionCommentInSnapshot(current, commentId);
       persistSnapshots({ ...snapshots, [slug]: updated });
     },
-    [getEffectiveRole, requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+    [getEffectiveRole, requireSnapshot, getClubMode, runOptimisticLiveMutation, snapshots, persistSnapshots]
   );
 
   const resetClubSnapshot = useCallback(
@@ -2390,6 +2524,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       liveClubs,
       loadingClubSlug,
       refreshLiveClubs,
+      ensureLiveClubsLoaded,
       ensureClubLoaded,
       refreshClub,
       getClubMode,
@@ -2452,6 +2587,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       liveClubs,
       loadingClubSlug,
       refreshLiveClubs,
+      ensureLiveClubsLoaded,
       ensureClubLoaded,
       refreshClub,
       getClubMode,

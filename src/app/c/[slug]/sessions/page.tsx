@@ -1,11 +1,19 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { CalendarDays, MapPin, Plus, Sparkles, User, Users, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { CourtLocationPickerModal } from "@/components/map/court-location-picker-modal";
 import { useAuth } from "@/components/providers/auth-provider";
+
+const CourtLocationPickerModal = dynamic(
+  () =>
+    import("@/components/map/court-location-picker-modal").then(
+      (mod) => mod.CourtLocationPickerModal
+    ),
+  { ssr: false }
+);
 import { useDemo } from "@/components/providers/demo-provider";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
@@ -1169,21 +1177,23 @@ export default function ClubSessionsPage() {
         />
       </div>
 
-      <CourtLocationPickerModal
-        open={showLocationPicker}
-        initialQuery={location}
-        initialLocation={{
-          location,
-          locationAddress,
-          locationLat,
-          locationLng,
-          locationMapUrl,
-        }}
-        clubRegion={club.region}
-        recentLocations={recentLocations}
-        onSelect={applySelectedLocation}
-        onClose={() => setShowLocationPicker(false)}
-      />
+      {showLocationPicker && (
+        <CourtLocationPickerModal
+          open={showLocationPicker}
+          initialQuery={location}
+          initialLocation={{
+            location,
+            locationAddress,
+            locationLat,
+            locationLng,
+            locationMapUrl,
+          }}
+          clubRegion={club.region}
+          recentLocations={recentLocations}
+          onSelect={applySelectedLocation}
+          onClose={() => setShowLocationPicker(false)}
+        />
+      )}
     </div>
   );
 }

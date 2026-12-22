@@ -142,6 +142,12 @@ function resolveUserMeta(user: User | null): {
   return { displayName: rawName, avatarUrl };
 }
 
+function isSameAuthUser(prev: User | null, next: User | null): boolean {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  return prev.id === next.id && prev.updated_at === next.updated_at;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const isLiveAuth = isSupabaseConfigured();
   const [user, setUser] = useState<User | null>(null);
@@ -176,25 +182,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let active = true;
 
-    void supabase.auth.getUser().then(({ data }) => {
-      if (!active) return;
-      setUser(data.user ?? null);
-      setLoading(false);
-    });
+    void (async () => {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!active) return;
+        if (session?.user) {
+          setUser((prev) => (isSameAuthUser(prev, session.user) ? prev : session.user));
+          setLoading(false);
+        }
+      } catch {
+        // Fall through to getUser() verification
+      }
+
+      try {
+        const { data } = await supabase.auth.getUser();
+        if (!active) return;
+        const nextUser = data.user ?? null;
+        setUser((prev) => (isSameAuthUser(prev, nextUser) ? prev : nextUser));
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    })();
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      if (session?.user) {
-        setUser(session.user);
-      } else {
-        setUser(null);
-      }
-      void supabase.auth.getUser().then(({ data }) => {
-        if (!active) return;
-        setUser(data.user ?? null);
-      });
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active || event === "INITIAL_SESSION") return;
+      const nextUser = session?.user ?? null;
+      setUser((prev) => (isSameAuthUser(prev, nextUser) ? prev : nextUser));
     });
 
     return () => {

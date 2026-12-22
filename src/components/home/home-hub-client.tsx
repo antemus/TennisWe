@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -26,14 +27,35 @@ import {
   TENNISWE_FEATURES,
 } from "@/components/home/feature-guide-modal";
 import { MyActivityBoard } from "@/components/my/my-activity-board";
-import { GuestAlertManagerModal } from "@/components/notifications/guest-alert-manager-modal";
 import { NotificationBellButton } from "@/components/notifications/notification-bell-button";
 import { FirstLoginProfileModal } from "@/components/profile/first-login-profile-modal";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { GuestApplyForm } from "@/components/session/guest-apply-form";
-import { GuestRecruitMapView } from "@/components/map/guest-recruit-map-view";
 import { LoadMoreFooter } from "@/components/ui/load-more-footer";
+
+const GuestAlertManagerModal = dynamic(
+  () =>
+    import("@/components/notifications/guest-alert-manager-modal").then(
+      (mod) => mod.GuestAlertManagerModal
+    ),
+  { ssr: false }
+);
+
+const GuestRecruitMapView = dynamic(
+  () =>
+    import("@/components/map/guest-recruit-map-view").then(
+      (mod) => mod.GuestRecruitMapView
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
+        지도를 불러오는 중입니다...
+      </div>
+    ),
+  }
+);
 import { getNextVisibleCount, sliceVisibleItems } from "@/lib/list-pagination";
 import { siteConfig } from "@/config/site";
 import {
@@ -74,6 +96,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const router = useRouter();
   const {
     user,
+    loading: authLoading,
     displayName: authDisplayName,
     isPlatformAdmin,
     profileRegion,
@@ -83,6 +106,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
     customClubs,
     liveClubs,
     refreshLiveClubs,
+    ensureLiveClubsLoaded,
     createClub,
     role,
     activeMemberId,
@@ -212,8 +236,14 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   }, [supabaseConfigured]);
 
   useEffect(() => {
+    if (authLoading) return;
+    void ensureLiveClubsLoaded();
+  }, [authLoading, ensureLiveClubsLoaded, user?.id]);
+
+  useEffect(() => {
+    if (authLoading) return;
     void loadMyActivity();
-  }, [loadMyActivity]);
+  }, [authLoading, loadMyActivity]);
 
   useEffect(() => {
     setGuestRegionManual(false);
@@ -1461,13 +1491,15 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
           onSelectFeature={(id) => setSelectedFeatureId(id)}
         />
 
-        <GuestAlertManagerModal
-          open={guestAlertModalOpen}
-          onClose={() => setGuestAlertModalOpen(false)}
-          initialRegion={guestRegionFilter}
-          openGuestSessions={guestSessions}
-          onCountChange={setActiveGuestAlertCount}
-        />
+        {guestAlertModalOpen && (
+          <GuestAlertManagerModal
+            open={guestAlertModalOpen}
+            onClose={() => setGuestAlertModalOpen(false)}
+            initialRegion={guestRegionFilter}
+            openGuestSessions={guestSessions}
+            onCountChange={setActiveGuestAlertCount}
+          />
+        )}
 
         <footer className="border-t border-slate-200/80 pt-4 pb-2 text-center text-[11px] text-slate-500">
           <div className="flex flex-wrap items-center justify-center gap-3">

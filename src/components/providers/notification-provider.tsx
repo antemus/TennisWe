@@ -11,8 +11,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { NotificationDrawer } from "@/components/notifications/notification-drawer";
+import dynamic from "next/dynamic";
 import { useAuth } from "@/components/providers/auth-provider";
+
+const NotificationDrawer = dynamic(
+  () =>
+    import("@/components/notifications/notification-drawer").then(
+      (mod) => mod.NotificationDrawer
+    ),
+  { ssr: false }
+);
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   detectPushEnvironment,
@@ -131,16 +139,20 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const syncedSubKeyRef = useRef<string>("");
+  const lastNotifFetchedAtRef = useRef<number>(0);
+  const prefsLoadedForUserRef = useRef<string | null>(null);
 
   const refreshNotifications = useCallback(async () => {
     if (!supabaseConfigured || !user?.id) {
       setNotifications([]);
       setSchemaMissing(false);
+      lastNotifFetchedAtRef.current = 0;
       return;
     }
     setLoading(true);
     try {
       const res = await fetchMyNotificationsLive(40);
+      lastNotifFetchedAtRef.current = Date.now();
       setNotifications(res.items);
       setSchemaMissing(res.schemaMissing);
     } catch {
@@ -206,32 +218,44 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       setNotifications([]);
       setPreferences(DEFAULT_NOTIFICATION_PREFERENCES);
       setSchemaMissing(false);
+      prefsLoadedForUserRef.current = null;
+      lastNotifFetchedAtRef.current = 0;
       return;
     }
 
-    let cancelled = false;
     void refreshNotifications();
-    void fetchNotificationPreferencesLive(user.id)
-      .then((pref) => {
-        if (!cancelled) setPreferences(pref);
-      })
-      .catch(() => {
-        // Ignore preference fetch failure
-      });
 
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
-        void refreshNotifications();
+        if (Date.now() - lastNotifFetchedAtRef.current >= 15_000) {
+          void refreshNotifications();
+        }
         void syncPushSubscriptionState();
       }
     };
     document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
-      cancelled = true;
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [refreshNotifications, supabaseConfigured, syncPushSubscriptionState, user?.id]);
+
+  useEffect(() => {
+    if (!drawerOpen || !supabaseConfigured || !user?.id) return;
+    if (prefsLoadedForUserRef.current === user.id) return;
+    prefsLoadedForUserRef.current = user.id;
+    let cancelled = false;
+    void fetchNotificationPreferencesLive(user.id)
+      .then((pref) => {
+        if (!cancelled) setPreferences(pref);
+      })
+      .catch(() => {
+        if (!cancelled) prefsLoadedForUserRef.current = null;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [drawerOpen, supabaseConfigured, user?.id]);
 
   useEffect(() => {
     if (!supabaseConfigured || !user?.id || schemaMissing) return;
@@ -512,7 +536,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   return (
     <NotificationContext.Provider value={value}>
       {children}
-      <NotificationDrawer />
+      {drawerOpen && <NotificationDrawer />}
     </NotificationContext.Provider>
   );
 }

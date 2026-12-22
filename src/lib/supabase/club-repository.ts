@@ -321,46 +321,51 @@ export async function fetchClubSnapshotLive(
 
   const sessionRows = (sessionsRes.data ?? []) as DbSessionRow[];
   const sessionIds = sessionRows.map((s) => s.id);
+  const settlementRows = (settlementsRes.data ?? []) as DbSettlementRow[];
+  const settlementIds = settlementRows.map((s) => s.id);
 
   let participantRows: DbSessionParticipantRow[] = [];
   let matchRows: DbMatchRow[] = [];
   let commentRows: DbSessionCommentRow[] = [];
+  let settlementItemRows: DbSettlementItemRow[] = [];
 
-  if (sessionIds.length > 0) {
-    const [partRes, matchRes, commentsRes] = await Promise.all([
-      supabase
-        .from("session_participants")
-        .select("*")
-        .in("session_id", sessionIds)
-        .order("id", { ascending: true }),
-      supabase
-        .from("matches")
-        .select("*, match_players(participant_id, team, slot)")
-        .in("session_id", sessionIds)
-        .order("round_no", { ascending: true })
-        .order("court_no", { ascending: true }),
-      supabase
-        .from("session_comments")
-        .select("*")
-        .in("session_id", sessionIds)
-        .order("created_at", { ascending: true }),
+  if (sessionIds.length > 0 || settlementIds.length > 0) {
+    const [partRes, matchRes, commentsRes, itemRes] = await Promise.all([
+      sessionIds.length > 0
+        ? supabase
+            .from("session_participants")
+            .select("*")
+            .in("session_id", sessionIds)
+            .order("id", { ascending: true })
+        : Promise.resolve({ data: [] as DbSessionParticipantRow[] }),
+      sessionIds.length > 0
+        ? supabase
+            .from("matches")
+            .select("*, match_players(participant_id, team, slot)")
+            .in("session_id", sessionIds)
+            .order("round_no", { ascending: true })
+            .order("court_no", { ascending: true })
+        : Promise.resolve({ data: [] as DbMatchRow[] }),
+      sessionIds.length > 0
+        ? supabase
+            .from("session_comments")
+            .select("*")
+            .in("session_id", sessionIds)
+            .order("created_at", { ascending: true })
+        : Promise.resolve({ data: [] as DbSessionCommentRow[], error: null }),
+      settlementIds.length > 0
+        ? supabase
+            .from("settlement_items")
+            .select("*")
+            .in("settlement_id", settlementIds)
+            .order("id", { ascending: true })
+        : Promise.resolve({ data: [] as DbSettlementItemRow[] }),
     ]);
     participantRows = (partRes.data ?? []) as DbSessionParticipantRow[];
     matchRows = (matchRes.data ?? []) as DbMatchRow[];
     commentRows = commentsRes.error
       ? []
       : ((commentsRes.data ?? []) as DbSessionCommentRow[]);
-  }
-
-  const settlementRows = (settlementsRes.data ?? []) as DbSettlementRow[];
-  const settlementIds = settlementRows.map((s) => s.id);
-  let settlementItemRows: DbSettlementItemRow[] = [];
-  if (settlementIds.length > 0) {
-    const itemRes = await supabase
-      .from("settlement_items")
-      .select("*")
-      .in("settlement_id", settlementIds)
-      .order("id", { ascending: true });
     settlementItemRows = (itemRes.data ?? []) as DbSettlementItemRow[];
   }
 

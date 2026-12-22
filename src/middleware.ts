@@ -1,10 +1,20 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseConfig } from "@/lib/supabase/env";
+import { shouldRefreshSupabaseSessionInMiddleware } from "@/lib/supabase/middleware-auth";
 
 export async function middleware(request: NextRequest) {
   const { url, publishableKey, configured } = getSupabaseConfig();
   if (!configured) {
+    return NextResponse.next();
+  }
+
+  if (
+    !shouldRefreshSupabaseSessionInMiddleware(
+      request.nextUrl.pathname,
+      request.cookies.getAll()
+    )
+  ) {
     return NextResponse.next();
   }
 

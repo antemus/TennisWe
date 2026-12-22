@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -26,8 +27,15 @@ import { PushOptInBanner } from "@/components/notifications/push-opt-in-banner";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
-import { CourtLocationPickerModal } from "@/components/map/court-location-picker-modal";
 import { SessionLocationCard } from "@/components/map/session-location-card";
+
+const CourtLocationPickerModal = dynamic(
+  () =>
+    import("@/components/map/court-location-picker-modal").then(
+      (mod) => mod.CourtLocationPickerModal
+    ),
+  { ssr: false }
+);
 import { SessionCommentsSection } from "@/components/session/session-comments-section";
 import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
@@ -2096,27 +2104,29 @@ export default function SessionDetailPage() {
         대진표 보기
       </Link>
 
-      <CourtLocationPickerModal
-        open={showEditLocationPicker}
-        initialQuery={editLocation}
-        initialLocation={{
-          location: editLocation,
-          locationAddress: editLocationAddress,
-          locationLat: editLocationLat,
-          locationLng: editLocationLng,
-          locationMapUrl: editLocationMapUrl,
-        }}
-        clubRegion={club.region}
-        recentLocations={extractRecentClubLocations(snapshot.sessions)}
-        onSelect={(picked) => {
-          setEditLocation(picked.location);
-          setEditLocationAddress(picked.locationAddress);
-          setEditLocationLat(picked.locationLat);
-          setEditLocationLng(picked.locationLng);
-          setEditLocationMapUrl(picked.locationMapUrl);
-        }}
-        onClose={() => setShowEditLocationPicker(false)}
-      />
+      {showEditLocationPicker && (
+        <CourtLocationPickerModal
+          open={showEditLocationPicker}
+          initialQuery={editLocation}
+          initialLocation={{
+            location: editLocation,
+            locationAddress: editLocationAddress,
+            locationLat: editLocationLat,
+            locationLng: editLocationLng,
+            locationMapUrl: editLocationMapUrl,
+          }}
+          clubRegion={club.region}
+          recentLocations={extractRecentClubLocations(snapshot.sessions)}
+          onSelect={(picked) => {
+            setEditLocation(picked.location);
+            setEditLocationAddress(picked.locationAddress);
+            setEditLocationLat(picked.locationLat);
+            setEditLocationLng(picked.locationLng);
+            setEditLocationMapUrl(picked.locationMapUrl);
+          }}
+          onClose={() => setShowEditLocationPicker(false)}
+        />
+      )}
     </div>
   );
 }

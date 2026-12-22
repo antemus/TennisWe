@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
+import { cache, type ReactNode } from "react";
 import { ClubShell } from "@/components/layout/club-shell";
 import { siteConfig } from "@/config/site";
 import { getDemoClubSnapshot } from "@/lib/demo-data";
@@ -18,7 +18,7 @@ interface ResolvedClubMeta {
   found: boolean;
 }
 
-async function resolveServerClubMeta(slug: string): Promise<ResolvedClubMeta> {
+const resolveServerClubMeta = cache(async (slug: string): Promise<ResolvedClubMeta> => {
   const demo = getDemoClubSnapshot(slug);
   if (demo) {
     return {
@@ -83,7 +83,7 @@ async function resolveServerClubMeta(slug: string): Promise<ResolvedClubMeta> {
     isPublic: false,
     found: false,
   };
-}
+});
 
 export async function generateMetadata({
   params,

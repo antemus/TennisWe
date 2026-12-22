@@ -187,7 +187,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
   }, [slug]);
 
   useEffect(() => {
-    void ensureClubLoaded(slug, { maxAgeMs: 2000 });
+    void ensureClubLoaded(slug, { maxAgeMs: 30_000 });
   }, [slug, pathname, user?.id, ensureClubLoaded]);
 
   useEffect(() => {
@@ -216,20 +216,24 @@ export function ClubShell({ slug, children }: ClubShellProps) {
 
     const syncSilently = () => {
       if (document.visibilityState === "visible") {
-        void refreshClub(slug, { silent: true });
+        void ensureClubLoaded(slug, { maxAgeMs: 15_000 });
       }
     };
 
     window.addEventListener("focus", syncSilently);
     document.addEventListener("visibilitychange", syncSilently);
-    const intervalId = window.setInterval(syncSilently, 15000);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void refreshClub(slug, { silent: true });
+      }
+    }, 60_000);
 
     return () => {
       window.removeEventListener("focus", syncSilently);
       document.removeEventListener("visibilitychange", syncSilently);
       window.clearInterval(intervalId);
     };
-  }, [mode, slug, refreshClub]);
+  }, [mode, slug, ensureClubLoaded, refreshClub]);
 
   useEffect(() => {
     if (authDisplayName && !joinDepositorName) {
