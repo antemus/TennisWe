@@ -97,7 +97,6 @@ export function SessionSettlementPanel({
   const [guestFixedFee, setGuestFixedFee] = useState(0);
   const [bankInfoInput, setBankInfoInput] = useState("");
   const [weights, setWeights] = useState<Record<number, number>>({});
-  const [includedPostCanceledIds, setIncludedPostCanceledIds] = useState<number[]>([]);
 
   const [showDepositMatcher, setShowDepositMatcher] = useState(false);
   const [depositText, setDepositText] = useState("");
@@ -114,7 +113,6 @@ export function SessionSettlementPanel({
     setSettlementFeedback(null);
     setEditingItemId(null);
     setAddAmounts({});
-    setIncludedPostCanceledIds([]);
   }, [session.id]);
 
   const {
@@ -136,9 +134,6 @@ export function SessionSettlementPanel({
   const confirmedForSession = getSettlementTargetParticipants(
     participants,
     session.id
-  );
-  const postCanceledForSession = participants.filter(
-    (p) => p.sessionId === session.id && isPostCanceledParticipant(p)
   );
   const participantById = new Map(participants.map((p) => [p.id, p]));
   const postCanceledItems = items.filter((item) =>
@@ -230,15 +225,10 @@ export function SessionSettlementPanel({
         activeSettlement.guestFixedFee ?? session.guestFee ?? 0
       );
       const nextWeights: Record<number, number> = {};
-      const existingPostCancelIds: number[] = [];
       items.forEach((it) => {
         nextWeights[it.participantId] = it.weight;
-        if (isPostCanceledParticipant(participantById.get(it.participantId))) {
-          existingPostCancelIds.push(it.participantId);
-        }
       });
       setWeights(nextWeights);
-      setIncludedPostCanceledIds(existingPostCancelIds);
     } else {
       const cfg = session.settlementConfig;
       const hasCfg = Boolean(cfg && Object.keys(cfg).length > 0);
@@ -255,7 +245,6 @@ export function SessionSettlementPanel({
       setBankInfoInput(cfg?.bankInfo || defaultBank);
       setGuestFixedFee(session.guestFee ?? 0);
       setWeights({});
-      setIncludedPostCanceledIds([]);
     }
     setShowCalculator((prev) => !prev);
     if (options?.scrollToTop) {
@@ -323,6 +312,10 @@ export function SessionSettlementPanel({
         return;
       }
 
+      const existingIncludedPostCanceledIds = items
+        .map((it) => it.participantId)
+        .filter((pid) => isPostCanceledParticipant(participantById.get(pid)));
+
       const res = await upsertSettlement(slug, {
         sessionId: session.id,
         breakdown,
@@ -332,7 +325,7 @@ export function SessionSettlementPanel({
         bankInfo: bankInfoInput.trim() || formatClubBankInfo(club),
         participantWeights: weights,
         guestFixedFee: splitMode === "guest_fixed" ? guestFixedFee : 0,
-        includedPostCanceledIds,
+        includedPostCanceledIds: existingIncludedPostCanceledIds,
       });
       setShowCalculator(false);
       setSettlementFeedback(
@@ -545,7 +538,7 @@ export function SessionSettlementPanel({
           {confirmedForSession.length > 0 && (
             <div>
               <p className="text-[11px] font-semibold text-slate-600">
-                확정 참가자 가중치 ({confirmedForSession.length}명)
+                참가자 가중치 ({confirmedForSession.length}명)
               </p>
               <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                 {confirmedForSession.map((p) => {
@@ -576,78 +569,6 @@ export function SessionSettlementPanel({
                       </span>
                       <span className="shrink-0">{w === 0.5 ? "0.5배" : "1.0배"}</span>
                     </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {postCanceledForSession.length > 0 && (
-            <div className="rounded-xl border border-dashed border-rose-200 bg-rose-50/40 p-2.5">
-              <p className="text-[11px] font-semibold text-rose-900">
-                사후 취소자 정산 포함 (기본 0원 · 미포함)
-              </p>
-              <div className="mt-1.5 space-y-1.5">
-                {postCanceledForSession.map((p) => {
-                  const isIncluded = includedPostCanceledIds.includes(p.id);
-                  const w = weights[p.id] ?? 1;
-                  return (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-rose-100 bg-white px-2.5 py-1.5 text-[11px]"
-                    >
-                      <span className="flex min-w-0 items-center gap-1">
-                        <span className="truncate font-semibold text-slate-800">
-                          {formatMemberDisplayName(
-                            p.displayName,
-                            depositorNameByParticipantId[p.id],
-                            showRealNames
-                          )}
-                        </span>
-                        <span className="shrink-0 rounded bg-rose-100 px-1 py-0.5 text-[9px] font-bold text-rose-700">
-                          사후 취소
-                        </span>
-                      </span>
-                      <div className="flex shrink-0 items-center gap-1">
-                        {isIncluded && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setWeights((prev) => ({
-                                ...prev,
-                                [p.id]: w === 1 ? 0.5 : 1,
-                              }))
-                            }
-                            className={cn(
-                              "rounded-md border px-2 py-0.5 text-[10px] font-bold transition",
-                              w === 0.5
-                                ? "border-amber-300 bg-amber-50 text-amber-900"
-                                : "border-slate-200 bg-slate-50 text-slate-700"
-                            )}
-                          >
-                            {w === 0.5 ? "0.5배" : "1.0배"}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setIncludedPostCanceledIds((prev) =>
-                              prev.includes(p.id)
-                                ? prev.filter((id) => id !== p.id)
-                                : [...prev, p.id]
-                            )
-                          }
-                          className={cn(
-                            "rounded-md px-2 py-0.5 text-[10px] font-bold transition",
-                            isIncluded
-                              ? "bg-teal-700 text-white hover:bg-teal-800"
-                              : "border border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200"
-                          )}
-                        >
-                          {isIncluded ? "포함" : "미포함 (0원)"}
-                        </button>
-                      </div>
-                    </div>
                   );
                 })}
               </div>
