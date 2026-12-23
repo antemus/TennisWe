@@ -362,9 +362,11 @@ describe("session-engine", () => {
 
   it("records pre vs post cancellation status and clears it on re-join", () => {
     const initial = loadFixture();
-    // Session 2 starts 2026-12-20T09:00:00+09:00 (AM -> default 12h cutoff = 2026-12-19T21:00:00+09:00)
-    const beforeDeadline = Date.parse("2026-12-19T18:00:00+09:00");
-    const afterDeadline = Date.parse("2026-12-20T07:30:00+09:00");
+    const session2 = initial.sessions.find((s) => s.id === 2)!;
+    const startsMs = Date.parse(session2.startsAt);
+    // AM session default cutoff is 12h before start
+    const beforeDeadline = startsMs - 15 * 60 * 60 * 1000;
+    const afterDeadline = startsMs - 90 * 60 * 1000;
 
     // Participant 201 is confirmed in Session 2
     const preCancel = cancelParticipationInSnapshot(initial, 2, 201, beforeDeadline);
@@ -382,6 +384,80 @@ describe("session-engine", () => {
       afterDeadline
     );
     expect(postCancel.canceled.cancelStatus).toBe("post");
+  });
+
+  it("blocks canceling on completed or canceled sessions and cleans up unpaid settlement items only", () => {
+    const initial = loadFixture();
+    const completed = updateSessionStatusInSnapshot(initial, 1, "completed");
+    expect(() => cancelParticipationInSnapshot(completed, 1, 101)).toThrow(
+      "종료되거나 취소된 모임은 참석 취소를 할 수 없습니다."
+    );
+
+    const canceled = updateSessionStatusInSnapshot(initial, 1, "canceled");
+    expect(() => cancelParticipationInSnapshot(canceled, 1, 101)).toThrow(
+      "종료되거나 취소된 모임은 참석 취소를 할 수 없습니다."
+    );
+
+    // Attach settlement items to Session 1: participant 101 unpaid, 102 paid
+    const withSettlement = {
+      ...initial,
+      settlements: [
+        ...initial.settlements,
+        {
+          id: 99,
+          sessionId: 1,
+          clubId: 1,
+          totalAmount: 24000,
+          breakdown: [{ label: "코트비", amount: 24000 }],
+          roundingUnit: 100,
+          bankInfo: "카카오뱅크 1234",
+          status: "open" as const,
+        },
+      ],
+      settlementItems: [
+        ...initial.settlementItems,
+        {
+          id: 991,
+          settlementId: 99,
+          participantId: 101,
+          displayName: "랠리킹",
+          weight: 1,
+          amount: 12000,
+          isPaid: false,
+        },
+        {
+          id: 992,
+          settlementId: 99,
+          participantId: 102,
+          displayName: "서브장인",
+          weight: 1,
+          amount: 12000,
+          isPaid: true,
+        },
+      ],
+    };
+
+    // Canceling unpaid participant 101 removes 991 and marks settlement 99 as settled (only paid 992 remains)
+    const afterUnpaidCancel = cancelParticipationInSnapshot(withSettlement, 1, 101);
+    expect(
+      afterUnpaidCancel.snapshot.settlementItems.find((i) => i.id === 991)
+    ).toBeUndefined();
+    expect(
+      afterUnpaidCancel.snapshot.settlementItems.find((i) => i.id === 992)
+    ).toBeDefined();
+    expect(
+      afterUnpaidCancel.snapshot.settlements.find((s) => s.id === 99)?.status
+    ).toBe("settled");
+
+    // Canceling paid participant 102 keeps paid item 992 for refund tracking
+    const afterPaidCancel = cancelParticipationInSnapshot(
+      afterUnpaidCancel.snapshot,
+      1,
+      102
+    );
+    expect(
+      afterPaidCancel.snapshot.settlementItems.find((i) => i.id === 992)
+    ).toBeDefined();
   });
 
   it("sorts active/upcoming ascending then ended ascending, picks nearest upcoming session, and filters by period", () => {

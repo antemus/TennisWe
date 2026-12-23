@@ -1,13 +1,18 @@
 "use client";
 
 import {
+  AlertTriangle,
   Calculator,
+  Check,
   CheckCircle2,
   ClipboardPaste,
   Clock,
   Lock,
+  Pencil,
   Sparkles,
+  Trash2,
   Wallet,
+  X,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -15,6 +20,7 @@ import { useDemo } from "@/components/providers/demo-provider";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
 import { CopyButton } from "@/components/ui/copy-button";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { formatSettlementNotice } from "@/lib/kakao-template";
 import {
   canViewRealName,
@@ -25,6 +31,7 @@ import {
   resolveParticipantRealName,
 } from "@/lib/privacy";
 import {
+  canManageSessionSettlement,
   matchBankDepositsFromText,
   type SettlementSplitMode,
 } from "@/lib/settlement";
@@ -54,13 +61,24 @@ export function SessionSettlementPanel({
 }: SessionSettlementPanelProps) {
   const { user } = useAuth();
   const {
+    activeMemberId,
     getClubMode,
+    getMyMember,
     upsertSettlement,
     toggleSettlementItemPaid,
+    deleteSettlementItem,
+    updateSettlementItemAmount,
     requestSettlementPayment,
     applyDepositMatches,
   } = useDemo();
   const mode = getClubMode(slug);
+  const myMember = getMyMember(slug);
+  const canManageSettlement = canManageSessionSettlement(role, session, {
+    mode,
+    userId: user?.id,
+    myMemberId: myMember?.id,
+    activeMemberId,
+  });
 
   const [showCalculator, setShowCalculator] = useState(false);
   const [courtFee, setCourtFee] = useState(64000);
@@ -76,12 +94,15 @@ export function SessionSettlementPanel({
   const [showDepositMatcher, setShowDepositMatcher] = useState(false);
   const [depositText, setDepositText] = useState("");
   const [settlementFeedback, setSettlementFeedback] = useState<string | null>(null);
+  const [editingItemId, setEditingItemId] = useState<number | null>(null);
+  const [editItemAmount, setEditItemAmount] = useState<number>(0);
 
   useEffect(() => {
     setShowCalculator(false);
     setShowDepositMatcher(false);
     setDepositText("");
     setSettlementFeedback(null);
+    setEditingItemId(null);
   }, [session.id]);
 
   const {
@@ -104,6 +125,10 @@ export function SessionSettlementPanel({
     (p) => p.sessionId === session.id && p.status === "confirmed"
   );
 
+  const participantById = new Map(participants.map((p) => [p.id, p]));
+  const canceledItems = items.filter(
+    (item) => participantById.get(item.participantId)?.status === "canceled"
+  );
   const memberById = new Map(members.map((m) => [m.id, m]));
   const guestRequestById = new Map(guestRequests.map((g) => [g.id, g]));
   const depositorNameByParticipantId: Record<number, string> = {};
@@ -266,6 +291,48 @@ export function SessionSettlementPanel({
     }
   }
 
+  async function handleSaveItemAmount(settlementId: number, itemId: number) {
+    setSettlementFeedback(null);
+    try {
+      await updateSettlementItemAmount(
+        slug,
+        settlementId,
+        itemId,
+        Math.max(0, Math.floor(editItemAmount || 0))
+      );
+      setEditingItemId(null);
+      setSettlementFeedback("✅ 정산 금액이 수정되었습니다.");
+    } catch (err) {
+      setSettlementFeedback(
+        getErrorMessage(err, "정산 금액 수정 중 오류가 발생했습니다.")
+      );
+    }
+  }
+
+  async function handleDeleteItem(
+    settlementId: number,
+    itemId: number,
+    displayName: string,
+    isPaid: boolean
+  ) {
+    if (typeof window !== "undefined") {
+      const msg = isPaid
+        ? `⚠️ ${displayName} 님은 입금완료 상태입니다.\n환불 확인 후 정산 항목에서 삭제하시겠습니까?`
+        : `${displayName} 님의 정산 항목을 삭제하시겠습니까?`;
+      if (!window.confirm(msg)) return;
+    }
+    setSettlementFeedback(null);
+    try {
+      await deleteSettlementItem(slug, settlementId, itemId);
+      if (editingItemId === itemId) setEditingItemId(null);
+      setSettlementFeedback(`✅ ${displayName} 님의 정산 항목을 삭제했습니다.`);
+    } catch (err) {
+      setSettlementFeedback(
+        getErrorMessage(err, "정산 항목 삭제 중 오류가 발생했습니다.")
+      );
+    }
+  }
+
   async function handleApplyDepositMatches() {
     if (!activeSettlement || depositMatches.length === 0) return;
     const validIds = depositMatches.map((m) => m.itemId);
@@ -321,7 +388,7 @@ export function SessionSettlementPanel({
             </p>
           </div>
         </div>
-        {role === "admin" && (
+        {canManageSettlement && (
           <button
             type="button"
             onClick={openCalculatorForSession}
@@ -346,7 +413,7 @@ export function SessionSettlementPanel({
       )}
 
       {/* 1/N Calculator Drawer */}
-      {role === "admin" && showCalculator && (
+      {canManageSettlement && showCalculator && (
         <form
           onSubmit={handleSaveSettlement}
           className="space-y-3 rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm"
@@ -512,7 +579,7 @@ export function SessionSettlementPanel({
               />
             )}
 
-            {role === "admin" && unpaidItems.length > 0 && (
+            {canManageSettlement && unpaidItems.length > 0 && (
               <button
                 type="button"
                 onClick={() => setShowDepositMatcher((prev) => !prev)}
@@ -529,7 +596,7 @@ export function SessionSettlementPanel({
           </div>
 
           {/* Deposit Text Auto-Matcher Drawer */}
-          {role === "admin" && showDepositMatcher && unpaidItems.length > 0 && (
+          {canManageSettlement && showDepositMatcher && unpaidItems.length > 0 && (
             <div className="mt-3 space-y-2.5 rounded-xl border border-teal-200 bg-teal-50/50 p-3 text-xs">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-teal-950">
@@ -607,13 +674,25 @@ export function SessionSettlementPanel({
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-bold text-slate-700">참가자별 입금 현황</h4>
               <span className="text-[11px] text-slate-400">
-                {role === "admin"
-                  ? "상태 버튼을 눌러 입금 확인"
+                {canManageSettlement
+                  ? "입금 확인 · 금액 수정 · 삭제 가능"
                   : role === "member" || role === "guest"
                     ? "이체 후 입금했어요 클릭"
                     : "읽기 전용"}
               </span>
             </div>
+            {canceledItems.length > 0 && (
+              <div className="mt-2 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                <span>
+                  참석 취소된 참가자 <strong>{canceledItems.length}명</strong>의 정산 내역이
+                  남아 있습니다.
+                  {canManageSettlement
+                    ? " 항목별 삭제 버튼으로 정리하거나 '정산 수정'을 눌러 확정 인원 기준으로 재계산하세요."
+                    : " 운영진 또는 모임 등록자가 환불/정리 예정입니다."}
+                </span>
+              </div>
+            )}
             {items.length === 0 ? (
               <div className="mt-2 space-y-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-3 text-center text-xs text-slate-600">
                 <p>
@@ -621,7 +700,7 @@ export function SessionSettlementPanel({
                     ? `확정 참가자 ${confirmedForSession.length}명 기준으로 1/N 배분할 수 있습니다.`
                     : "확정 참가자가 등록되면 1/N 금액을 배분할 수 있습니다."}
                 </p>
-                {role === "admin" && confirmedForSession.length > 0 && (
+                {canManageSettlement && confirmedForSession.length > 0 && (
                   <button
                     type="button"
                     onClick={() => void handleRecalculateFromSettlement()}
@@ -635,29 +714,47 @@ export function SessionSettlementPanel({
             ) : (
             <ul className="mt-2 divide-y divide-slate-100">
               {items.map((item) => {
+                const isParticipantCanceled =
+                  participantById.get(item.participantId)?.status === "canceled";
+                const isEditingThisItem = editingItemId === item.id;
+                const displayLabel = formatMemberDisplayName(
+                  item.displayName,
+                  depositorNameByParticipantId[item.participantId],
+                  showRealNames
+                );
                 const canRequestPayment =
                   !item.isPaid &&
+                  !isParticipantCanceled &&
                   (role === "member" ||
                     (role === "guest" && myGuestParticipantIds.has(item.participantId)));
                 return (
                 <li
                   key={item.id}
-                  className="flex items-center justify-between py-2.5 text-xs"
+                  className={cn(
+                    "flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs",
+                    isParticipantCanceled && "opacity-85"
+                  )}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
                     {item.isPaid ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                     ) : (
-                      <Clock className="h-4 w-4 text-amber-500" />
+                      <Clock className="h-4 w-4 shrink-0 text-amber-500" />
                     )}
-                    <div>
-                      <span className="font-semibold text-slate-900">
-                        {formatMemberDisplayName(
-                          item.displayName,
-                          depositorNameByParticipantId[item.participantId],
-                          showRealNames
+                    <div className="min-w-0">
+                      <span
+                        className={cn(
+                          "font-semibold text-slate-900",
+                          isParticipantCanceled && "line-through decoration-rose-400"
                         )}
+                      >
+                        {displayLabel}
                       </span>
+                      {isParticipantCanceled && (
+                        <span className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                          참석취소
+                        </span>
+                      )}
                       {item.weight !== 1 && (
                         <span className="ml-1 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-600">
                           {item.weight}배
@@ -671,63 +768,126 @@ export function SessionSettlementPanel({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-800">
-                      {formatKRW(item.amount)}
-                    </span>
-                    {role === "admin" ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleTogglePaid(activeSettlement.id, item.id)
-                        }
-                        className={cn(
-                          "rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
-                          item.isPaid
-                            ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
-                            : "bg-amber-50 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100"
-                        )}
-                      >
-                        {item.isPaid ? "입금완료" : "미입금"}
-                      </button>
-                    ) : canRequestPayment ? (
-                      <button
-                        type="button"
-                        disabled={Boolean(item.paymentRequested)}
-                        onClick={() =>
-                          void requestSettlementPayment(
-                            slug,
-                            activeSettlement.id,
-                            item.id
-                          ).catch((err) =>
-                            setSettlementFeedback(
-                              getErrorMessage(
-                                err,
-                                "확인 요청 중 오류가 발생했습니다."
-                              )
-                            )
-                          )
-                        }
-                        className={cn(
-                          "rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
-                          item.paymentRequested
-                            ? "bg-sky-50 text-sky-700"
-                            : "bg-teal-700 text-white hover:bg-teal-800"
-                        )}
-                      >
-                        {item.paymentRequested ? "확인요청됨" : "입금했어요"}
-                      </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {isEditingThisItem && canManageSettlement ? (
+                      <div className="flex items-center gap-1">
+                        <NumericInput
+                          aria-label={`${displayLabel} 정산 금액`}
+                          min={0}
+                          emptyWhenZero={false}
+                          value={editItemAmount}
+                          onValueChange={setEditItemAmount}
+                          className="w-24 rounded-lg border border-teal-400 bg-white px-2 py-1 text-right text-xs font-bold outline-none"
+                        />
+                        <button
+                          type="button"
+                          aria-label="금액 저장"
+                          onClick={() =>
+                            void handleSaveItemAmount(activeSettlement.id, item.id)
+                          }
+                          className="rounded-md bg-teal-700 p-1 text-white hover:bg-teal-800"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="금액 수정 취소"
+                          onClick={() => setEditingItemId(null)}
+                          className="rounded-md border border-slate-200 bg-white p-1 text-slate-500 hover:bg-slate-100"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     ) : (
-                      <span
-                        className={cn(
-                          "rounded-md px-2 py-0.5 text-[10px] font-bold",
-                          item.isPaid
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-amber-50 text-amber-700"
+                      <>
+                        <span className="font-bold text-slate-800">
+                          {formatKRW(item.amount)}
+                        </span>
+                        {canManageSettlement ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleTogglePaid(activeSettlement.id, item.id)
+                              }
+                              className={cn(
+                                "rounded-lg px-2 py-1 text-[11px] font-bold transition",
+                                item.isPaid
+                                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                                  : "bg-amber-50 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100"
+                              )}
+                            >
+                              {item.isPaid ? "입금완료" : "미입금"}
+                            </button>
+                            <button
+                              type="button"
+                              title="정산 금액 수정"
+                              aria-label={`${displayLabel} 정산 금액 수정`}
+                              onClick={() => {
+                                setEditItemAmount(item.amount);
+                                setEditingItemId(item.id);
+                              }}
+                              className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-teal-700"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="정산 항목 삭제"
+                              aria-label={`${displayLabel} 정산 항목 삭제`}
+                              onClick={() =>
+                                void handleDeleteItem(
+                                  activeSettlement.id,
+                                  item.id,
+                                  displayLabel,
+                                  item.isPaid
+                                )
+                              }
+                              className="rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        ) : canRequestPayment ? (
+                          <button
+                            type="button"
+                            disabled={Boolean(item.paymentRequested)}
+                            onClick={() =>
+                              void requestSettlementPayment(
+                                slug,
+                                activeSettlement.id,
+                                item.id
+                              ).catch((err) =>
+                                setSettlementFeedback(
+                                  getErrorMessage(
+                                    err,
+                                    "확인 요청 중 오류가 발생했습니다."
+                                  )
+                                )
+                              )
+                            }
+                            className={cn(
+                              "rounded-lg px-2.5 py-1 text-[11px] font-bold transition",
+                              item.paymentRequested
+                                ? "bg-sky-50 text-sky-700"
+                                : "bg-teal-700 text-white hover:bg-teal-800"
+                            )}
+                          >
+                            {item.paymentRequested ? "확인요청됨" : "입금했어요"}
+                          </button>
+                        ) : (
+                          <span
+                            className={cn(
+                              "rounded-md px-2 py-0.5 text-[10px] font-bold",
+                              item.isPaid
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-amber-50 text-amber-700"
+                            )}
+                          >
+                            {item.isPaid ? "입금완료" : "미입금"}
+                          </span>
                         )}
-                      >
-                        {item.isPaid ? "입금완료" : "미입금"}
-                      </span>
+                      </>
                     )}
                   </div>
                 </li>
@@ -740,9 +900,9 @@ export function SessionSettlementPanel({
       ) : (
         <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center text-xs text-slate-500">
           {session.feeType === "free"
-            ? "비용 없음(무료)으로 설정된 모임입니다. 추가 비용이 생겼다면 운영진이 1/N 정산을 등록할 수 있습니다."
+            ? "비용 없음(무료)으로 설정된 모임입니다. 추가 비용이 생겼다면 운영진 또는 모임 등록자가 1/N 정산을 등록할 수 있습니다."
             : "아직 등록된 정산 내역이 없습니다."}
-          {role === "admin" &&
+          {canManageSettlement &&
             " 상단 '1/N 정산 만들기' 버튼을 눌러 바로 계산해 보세요."}
         </section>
       )}

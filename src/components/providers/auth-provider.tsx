@@ -265,6 +265,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [isLiveAuth, loading, userId]);
 
+  useEffect(() => {
+    if (loading || !isLiveAuth || !userId || typeof window === "undefined") {
+      return;
+    }
+    if (window.location.pathname.startsWith("/admin") || navigator.webdriver) {
+      return;
+    }
+    const supabase = createBrowserSupabaseClient();
+    if (!supabase) return;
+
+    const storageKey = `tenniswe:last-seen:${userId}`;
+    const TOUCH_INTERVAL_MS = 30 * 60 * 1000;
+
+    const touchIfNeeded = () => {
+      if (document.visibilityState !== "visible") return;
+      if (window.location.pathname.startsWith("/admin")) return;
+      try {
+        const lastRaw = window.localStorage.getItem(storageKey);
+        const lastMs = lastRaw ? Number(lastRaw) : 0;
+        if (Number.isFinite(lastMs) && Date.now() - lastMs < TOUCH_INTERVAL_MS) {
+          return;
+        }
+        window.localStorage.setItem(storageKey, String(Date.now()));
+      } catch {
+        // Ignore storage failures
+      }
+      void supabase.rpc("touch_my_last_seen").then(
+        () => {},
+        () => {}
+      );
+    };
+
+    const timerId = window.setTimeout(touchIfNeeded, 2000);
+    document.addEventListener("visibilitychange", touchIfNeeded);
+    return () => {
+      window.clearTimeout(timerId);
+      document.removeEventListener("visibilitychange", touchIfNeeded);
+    };
+  }, [isLiveAuth, loading, userId]);
+
   const { displayName, avatarUrl } = useMemo(() => resolveUserMeta(user), [user]);
 
   useEffect(() => {

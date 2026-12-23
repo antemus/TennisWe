@@ -208,80 +208,95 @@ const demoMembers: ClubMember[] = [
   },
 ];
 
-const demoSessions: TennisSession[] = [
-  {
-    id: 1,
-    clubId: 1,
-    type: "flash",
-    title: "금요 야간 번개 · 잠원한강",
-    startsAt: "2026-12-18T19:30:00+09:00",
-    endsAt: "2026-12-18T22:00:00+09:00",
-    location: "잠원한강공원 테니스장",
-    locationAddress: "서울 서초구 잠원로 145-57",
-    locationLat: 37.5198,
-    locationLng: 127.0112,
-    courtInfo: "1·2번 코트 (하드)",
-    courtCount: 2,
-    capacity: 8,
-    maleLimit: 4,
-    femaleLimit: 4,
-    minNtrp: 2.5,
-    maxNtrp: 4.0,
-    memberFee: 12000,
-    guestFee: 16000,
-    notice: "KDK 4게임 노애드 로테이션 진행합니다. 시작 10분 전 도착 부탁드려요!",
-    status: "open",
-    createdBy: "demo-admin",
-  },
-  {
-    id: 2,
-    clubId: 1,
-    type: "regular",
-    title: "일요 정기모임 · 올림픽공원",
-    startsAt: "2026-12-20T09:00:00+09:00",
-    endsAt: "2026-12-20T12:00:00+09:00",
-    location: "올림픽공원 테니스장",
-    locationAddress: "서울 송파구 올림픽로 424",
-    locationLat: 37.5159,
-    locationLng: 127.1235,
-    courtInfo: "3·4·5번 코트 (하드)",
-    courtCount: 3,
-    capacity: 12,
-    maleLimit: null,
-    femaleLimit: null,
-    minNtrp: 2.0,
-    maxNtrp: 4.5,
-    memberFee: 15000,
-    guestFee: 20000,
-    notice: "혼복·남복·여복 한울 로테이션으로 진행합니다. 새 볼 3캔 준비 완료.",
-    status: "open",
-    createdBy: "demo-admin",
-  },
-  {
-    id: 3,
-    clubId: 1,
-    type: "flash",
-    title: "수요 퇴근 랠리 · 양재시민의숲",
-    startsAt: "2026-12-09T20:00:00+09:00",
-    endsAt: "2026-12-09T22:00:00+09:00",
-    location: "양재시민의숲 테니스장",
-    locationAddress: "서울 서초구 매헌로 99",
-    locationLat: 37.4706,
-    locationLng: 127.0361,
-    courtInfo: "2·3번 코트",
-    courtCount: 2,
-    capacity: 8,
-    maleLimit: null,
-    femaleLimit: null,
-    minNtrp: 2.5,
-    maxNtrp: 4.0,
-    memberFee: 11000,
-    guestFee: 15000,
-    notice: "6게임 1세트 노애드 진행 후 정산 완료했습니다.",
-    status: "completed",
-    createdBy: "demo-admin",
-  },
-];
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function buildKstOffsetIso(
+  daysOffset: number,
+  timeHHMM: string,
+  nowMs = Date.now()
+): string {
+  const shifted = new Date(nowMs + KST_OFFSET_MS + daysOffset * DAY_MS);
+  const datePart = shifted.toISOString().slice(0, 10);
+  return `${datePart}T${timeHHMM}:00+09:00`;
+}
+
+function buildDynamicDemoSessions(nowMs = Date.now()): TennisSession[] {
+  return [
+    {
+      id: 1,
+      clubId: 1,
+      type: "flash",
+      title: "야간 번개 · 잠원한강",
+      startsAt: buildKstOffsetIso(1, "19:30", nowMs),
+      endsAt: buildKstOffsetIso(1, "22:00", nowMs),
+      location: "잠원한강공원 테니스장",
+      locationAddress: "서울 서초구 잠원로 145-57",
+      locationLat: 37.5198,
+      locationLng: 127.0112,
+      courtInfo: "1·2번 코트 (하드)",
+      courtCount: 2,
+      capacity: 8,
+      maleLimit: 4,
+      femaleLimit: 4,
+      minNtrp: 2.5,
+      maxNtrp: 4.0,
+      memberFee: 12000,
+      guestFee: 16000,
+      notice: "KDK 4게임 노애드 로테이션 진행합니다. 시작 10분 전 도착 부탁드려요!",
+      status: "open",
+      createdBy: "demo-admin",
+    },
+    {
+      id: 2,
+      clubId: 1,
+      type: "regular",
+      title: "주말 정기모임 · 올림픽공원",
+      startsAt: buildKstOffsetIso(3, "09:00", nowMs),
+      endsAt: buildKstOffsetIso(3, "12:00", nowMs),
+      location: "올림픽공원 테니스장",
+      locationAddress: "서울 송파구 올림픽로 424",
+      locationLat: 37.5159,
+      locationLng: 127.1235,
+      courtInfo: "3·4·5번 코트 (하드)",
+      courtCount: 3,
+      capacity: 12,
+      maleLimit: null,
+      femaleLimit: null,
+      minNtrp: 2.0,
+      maxNtrp: 4.5,
+      memberFee: 15000,
+      guestFee: 20000,
+      notice: "혼복·남복·여복 한울 로테이션으로 진행합니다. 새 볼 3캔 준비 완료.",
+      status: "open",
+      createdBy: "demo-admin",
+    },
+    {
+      id: 3,
+      clubId: 1,
+      type: "flash",
+      title: "퇴근 랠리 · 양재시민의숲",
+      startsAt: buildKstOffsetIso(-4, "20:00", nowMs),
+      endsAt: buildKstOffsetIso(-4, "22:00", nowMs),
+      location: "양재시민의숲 테니스장",
+      locationAddress: "서울 서초구 매헌로 99",
+      locationLat: 37.4706,
+      locationLng: 127.0361,
+      courtInfo: "2·3번 코트",
+      courtCount: 2,
+      capacity: 8,
+      maleLimit: null,
+      femaleLimit: null,
+      minNtrp: 2.5,
+      maxNtrp: 4.0,
+      memberFee: 11000,
+      guestFee: 15000,
+      notice: "6게임 1세트 노애드 진행 후 정산 완료했습니다.",
+      status: "completed",
+      createdBy: "demo-admin",
+    },
+  ];
+}
 
 const demoParticipants: SessionParticipant[] = [
   // Session 1: 8 confirmed + 2 waitlisted
@@ -605,7 +620,7 @@ export function getDemoClubSnapshot(slug: string): ClubSnapshot | null {
   return {
     club: demoClub,
     members: demoMembers,
-    sessions: demoSessions,
+    sessions: buildDynamicDemoSessions(),
     participants: demoParticipants,
     guestRequests: demoGuestRequests,
     matches: demoMatches,
@@ -678,7 +693,46 @@ export function migrateLegacyDemoSnapshot(snapshot: ClubSnapshot): {
   const missingCommunity =
     snapshot.notices === undefined || snapshot.sessionComments === undefined;
 
-  if (!changed && !clubChanged && !missingCommunity) {
+  const nowMs = Date.now();
+  const s1 = snapshot.sessions.find((s) => s.id === 1);
+  const s2 = snapshot.sessions.find((s) => s.id === 2);
+  const demoDatesExpired = Boolean(
+    s1 &&
+      s2 &&
+      Date.parse(s1.endsAt) <= nowMs &&
+      Date.parse(s2.endsAt) <= nowMs
+  );
+  const freshSessions = demoDatesExpired ? buildDynamicDemoSessions(nowMs) : null;
+  const nextSessions = freshSessions
+    ? snapshot.sessions.map((s) => {
+        if (s.id === 1 || s.id === 2) {
+          const fresh = freshSessions.find((f) => f.id === s.id);
+          return fresh
+            ? {
+                ...s,
+                title: fresh.title,
+                startsAt: fresh.startsAt,
+                endsAt: fresh.endsAt,
+                status: s.status === "canceled" ? s.status : ("open" as const),
+              }
+            : s;
+        }
+        if (s.id === 3) {
+          const fresh = freshSessions.find((f) => f.id === 3);
+          return fresh
+            ? {
+                ...s,
+                startsAt: fresh.startsAt,
+                endsAt: fresh.endsAt,
+                status: "completed" as const,
+              }
+            : s;
+        }
+        return s;
+      })
+    : snapshot.sessions;
+
+  if (!changed && !clubChanged && !missingCommunity && !demoDatesExpired) {
     return { snapshot, changed: false };
   }
 
@@ -690,6 +744,7 @@ export function migrateLegacyDemoSnapshot(snapshot: ClubSnapshot): {
       snapshot: {
         ...snapshot,
         club: migratedClub,
+        sessions: nextSessions,
         notices: nextNotices,
         sessionComments: nextComments,
       },
@@ -752,6 +807,7 @@ export function migrateLegacyDemoSnapshot(snapshot: ClubSnapshot): {
       ...snapshot,
       club: migratedClub,
       members,
+      sessions: nextSessions,
       participants,
       matches,
       settlementItems,

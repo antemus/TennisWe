@@ -284,9 +284,9 @@ export interface AdminUserFilterOption {
 
 export const ADMIN_USER_FILTER_OPTIONS: AdminUserFilterOption[] = [
   { key: "all", label: "전체 가입자", shortLabel: "전체" },
-  { key: "login_today", label: "오늘 로그인", shortLabel: "오늘 로그인" },
-  { key: "login_7d", label: "최근 7일 로그인", shortLabel: "7일 로그인" },
-  { key: "login_30d", label: "최근 30일 로그인", shortLabel: "30일 로그인" },
+  { key: "login_today", label: "오늘 접속", shortLabel: "오늘 접속" },
+  { key: "login_7d", label: "최근 7일 접속", shortLabel: "7일 접속" },
+  { key: "login_30d", label: "최근 30일 접속", shortLabel: "30일 접속" },
   { key: "new_today", label: "오늘 신규 가입", shortLabel: "오늘 가입" },
   { key: "new_7d", label: "최근 7일 신규 가입", shortLabel: "7일 가입" },
   { key: "new_30d", label: "최근 30일 신규 가입", shortLabel: "30일 가입" },

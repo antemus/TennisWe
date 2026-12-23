@@ -7,6 +7,7 @@ import {
   ArrowRight,
   CalendarDays,
   ChevronRight,
+  KeyRound,
   MapPin,
   Medal,
   User,
@@ -15,6 +16,7 @@ import {
 import { ClubNoticesSection } from "@/components/club/club-notices-section";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
+import { CopyButton } from "@/components/ui/copy-button";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { computeMemberRankings } from "@/lib/demo-data";
 import { formatSessionNotice } from "@/lib/kakao-template";
@@ -422,6 +424,20 @@ export default function ClubHomePage() {
               </Link>
             )}
           </div>
+        </section>
+      )}
+
+      {/* Club Invite Code (Members & Admins) */}
+      {canViewPrivateClub && club.inviteCode && (
+        <section className="flex items-center justify-between gap-2 rounded-2xl border border-teal-200/80 bg-white px-3.5 py-2.5 shadow-sm">
+          <div className="flex min-w-0 items-center gap-2 text-xs">
+            <KeyRound className="h-4 w-4 shrink-0 text-teal-700" />
+            <span className="shrink-0 font-semibold text-slate-600">초대코드</span>
+            <span className="truncate font-mono text-sm font-extrabold tracking-wider text-teal-900">
+              {club.inviteCode}
+            </span>
+          </div>
+          <CopyButton text={club.inviteCode} label="복사" />
         </section>
       )}
 

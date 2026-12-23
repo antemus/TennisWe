@@ -326,8 +326,12 @@ export default function SessionDetailPage() {
   const canManageSession =
     role === "admin" ||
     (role === "member" &&
-      session.type === "flash" &&
-      (mode === "demo" || (Boolean(user?.id) && session.createdBy === user?.id)));
+      (mode === "demo"
+        ? session.createdBy === `demo-member-${activeMemberId}` ||
+          session.createdByMemberId === activeMemberId
+        : Boolean(user?.id) && session.createdBy === user?.id));
+  const isSessionCancelLocked =
+    session.status === "completed" || session.status === "canceled";
   const preNoticePolicy = getSessionPreNoticePolicy(session, club);
   const sessionBeforePreDeadline = isBeforePreNoticeDeadline(session, club);
   const myConfirmedGuestParticipant =
@@ -737,6 +741,13 @@ export default function SessionDetailPage() {
     wasConfirmed?: boolean
   ) {
     if (!session) return;
+    if (isSessionCancelLocked) {
+      setFeedback({
+        type: "error",
+        text: "종료되거나 취소된 모임은 참석 취소를 할 수 없습니다.",
+      });
+      return;
+    }
     const target = sessionParticipants.find((p) => p.id === participantId);
     const isConfirmed = wasConfirmed ?? target?.status === "confirmed";
     const isPostCancel =
@@ -748,24 +759,70 @@ export default function SessionDetailPage() {
           showRealNames
         )
       : "해당 회원";
+    const targetSettlementItem = sessionSettlement
+      ? snapshot?.settlementItems.find(
+          (item) =>
+            item.settlementId === sessionSettlement.id &&
+            item.participantId === participantId
+        ) ?? null
+      : null;
+
+    if (isSelf && targetSettlementItem?.isPaid) {
+      setFeedback({
+        type: "error",
+        text: "이미 입금 완료된 정산 내역이 있어 직접 취소할 수 없습니다. 운영진 또는 모임 등록자에게 문의해 주세요.",
+      });
+      return;
+    }
 
     if (typeof window !== "undefined") {
       if (isSelf) {
+        const warnings: string[] = [];
+        if (targetSettlementItem && !targetSettlementItem.isPaid) {
+          warnings.push(
+            `미입금 정산 내역(${formatKRW(targetSettlementItem.amount)})이 있으며, 취소 시 정산 목록에서 자동으로 삭제됩니다.`
+          );
+        }
+        if (isPostCancel) {
+          warnings.push(
+            "사전 마감 시간이 지나 참석 취소 시 '사후 취소'로 기록됩니다."
+          );
+        }
         if (
-          isPostCancel &&
-          !window.confirm(
-            "사전 마감 시간이 지나 참석 취소 시 '사후 취소'로 기록됩니다. 정말 취소하시겠습니까?"
-          )
+          warnings.length > 0 &&
+          !window.confirm(`${warnings.join("\n")}\n정말 취소하시겠습니까?`)
         ) {
           return;
         }
       } else {
-        const message =
-          isConfirmed && isPostCancel
-            ? `사전 마감 시간이 지나 ${targetLabel} 님을 불참(참석 취소) 처리하면 '사후 취소'로 기록됩니다.\n정말 취소하시겠습니까?`
-            : isConfirmed
+        const lines: string[] = [];
+        if (targetSettlementItem?.isPaid) {
+          lines.push(
+            `⚠️ ${targetLabel} 님은 이미 정산 입금완료(${formatKRW(targetSettlementItem.amount)}) 상태입니다.`
+          );
+          lines.push(
+            "취소 후 아래 정산 내역에서 환불/삭제 처리를 직접 진행해 주세요."
+          );
+        } else if (targetSettlementItem && !targetSettlementItem.isPaid) {
+          lines.push(
+            `${targetLabel} 님에게 미입금 정산 내역(${formatKRW(targetSettlementItem.amount)})이 있으며, 취소 시 정산 목록에서 자동으로 삭제됩니다.`
+          );
+        }
+        if (isConfirmed && isPostCancel) {
+          lines.push(
+            `사전 마감 시간이 지나 ${targetLabel} 님을 불참(참석 취소) 처리하면 '사후 취소'로 기록됩니다.`
+          );
+        } else if (lines.length === 0) {
+          lines.push(
+            isConfirmed
               ? `${targetLabel} 님을 불참(참석 취소) 처리하시겠습니까?`
-              : `${targetLabel} 님의 대기 신청을 취소하시겠습니까?`;
+              : `${targetLabel} 님의 대기 신청을 취소하시겠습니까?`
+          );
+        }
+        const message =
+          lines.length === 1 && lines[0].endsWith("?")
+            ? lines[0]
+            : `${lines.join("\n")}\n정말 취소하시겠습니까?`;
         if (!window.confirm(message)) {
           return;
         }
@@ -1548,19 +1605,25 @@ export default function SessionDetailPage() {
             </div>
 
             {myParticipation ? (
-              <button
-                type="button"
-                onClick={() =>
-                  void handleCancelParticipant(
-                    myParticipation.id,
-                    true,
-                    myParticipation.status === "confirmed"
-                  )
-                }
-                className="shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
-              >
-                {myParticipation.status === "confirmed" ? "참석 취소" : "대기 취소"}
-              </button>
+              isSessionCancelLocked ? (
+                <span className="shrink-0 rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-500">
+                  {session.status === "canceled" ? "취소됨" : "종료됨"}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCancelParticipant(
+                      myParticipation.id,
+                      true,
+                      myParticipation.status === "confirmed"
+                    )
+                  }
+                  className="shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+                >
+                  {myParticipation.status === "confirmed" ? "참석 취소" : "대기 취소"}
+                </button>
+              )
             ) : (
               <button
                 type="button"
@@ -1900,7 +1963,7 @@ export default function SessionDetailPage() {
                     G
                   </span>
                 )}
-                {role === "admin" && (
+                {canManageSession && !isSessionCancelLocked && (
                   <button
                     type="button"
                     title={`${p.displayName} 취소`}
@@ -1968,7 +2031,7 @@ export default function SessionDetailPage() {
                       ? `${formatGenderLabel(p.gender)} · NTRP ${formatNtrp(p.ntrp)}`
                       : "비공개"}
                   </span>
-                  {role === "admin" && (
+                  {canManageSession && !isSessionCancelLocked && (
                     <button
                       type="button"
                       onClick={() => void handleCancelParticipant(p.id, false, false)}

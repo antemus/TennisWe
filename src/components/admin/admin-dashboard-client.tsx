@@ -506,7 +506,7 @@ export function AdminDashboardClient({
           <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
             <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
               <Users className="h-4 w-4 text-teal-700" />
-              가입 · 로그인 활성 현황
+              가입 · 접속 활성 현황
             </h2>
             <button
               type="button"
@@ -525,7 +525,7 @@ export function AdminDashboardClient({
           <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
               <p className="text-[11px] font-bold text-slate-700">
-                최근 로그인 사용자 (KST 기준)
+                최근 접속 사용자 (KST 기준)
               </p>
               <div className="mt-2 grid grid-cols-3 gap-2 text-center">
                 <button
@@ -631,7 +631,7 @@ export function AdminDashboardClient({
           </div>
           <p className="mt-2 text-[10px] text-slate-500">
             숫자를 누르면 아래 가입 회원 리스트에서 해당 명단을 바로 확인할 수 있습니다. ·
-            순 방문자(UV) / 페이지뷰(PV)는 상단 Vercel Analytics에서 확인하세요.
+            최근 접속일시는 30분 간격으로 경량 갱신됩니다. · 순 방문자(UV)/페이지뷰(PV)는 상단 Vercel Analytics에서 확인하세요.
           </p>
         </section>
 
@@ -1030,7 +1030,7 @@ export function AdminDashboardClient({
                       <th className="px-2 py-2 font-semibold">소속 클럽</th>
                       <th className="px-2 py-2 text-right font-semibold">가입일</th>
                       <th className="py-2 pl-2 text-right font-semibold">
-                        최근 로그인
+                        최근 접속
                       </th>
                     </tr>
                   </thead>

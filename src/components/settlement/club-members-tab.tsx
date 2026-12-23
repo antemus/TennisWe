@@ -1,12 +1,15 @@
 "use client";
 
-import { AlertTriangle, Pencil, Settings, Trash2, UserCheck } from "lucide-react";
+import { AlertTriangle, KeyRound, Pencil, Settings, Trash2, UserCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
+import { CopyButton } from "@/components/ui/copy-button";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { siteConfig } from "@/config/site";
+import { buildClubInviteShareUrl } from "@/lib/community";
 import {
   DEFAULT_PRE_NOTICE_AM_HOURS,
   DEFAULT_PRE_NOTICE_PM_HOURS,
@@ -303,6 +306,54 @@ export function ClubMembersTab({
         <div className="rounded-2xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-950">
           {memberFeedback}
         </div>
+      )}
+
+      {/* Club Invite Code & Share Link */}
+      {club.inviteCode && (
+        <section className="space-y-2.5 rounded-2xl border border-teal-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+              <KeyRound className="h-4 w-4 text-teal-700" />
+              클럽 초대코드 · 초대링크
+            </h2>
+            {!club.isPublic && (
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                비공개 클럽
+              </span>
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-100 bg-teal-50/70 px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold text-teal-800">초대코드</p>
+              <p className="truncate font-mono text-base font-extrabold tracking-wider text-teal-950">
+                {club.inviteCode}
+              </p>
+            </div>
+            <CopyButton text={club.inviteCode} label="코드 복사" />
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold text-slate-500">초대링크</p>
+              <p className="truncate text-[11px] font-medium text-slate-700">
+                {buildClubInviteShareUrl(
+                  siteConfig.siteUrl,
+                  slug,
+                  club.inviteCode,
+                  !club.isPublic
+                )}
+              </p>
+            </div>
+            <CopyButton
+              text={buildClubInviteShareUrl(
+                siteConfig.siteUrl,
+                slug,
+                club.inviteCode,
+                !club.isPublic
+              )}
+              label="링크 복사"
+            />
+          </div>
+        </section>
       )}
 
       {/* Club Info & Join Approval Settings (Admin Only) */}

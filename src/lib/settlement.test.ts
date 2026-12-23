@@ -8,9 +8,11 @@ import {
   applyDuesDepositMatchesInSnapshot,
   bulkUpdatePeriodDuesAmountInSnapshot,
   calculateSettlementShares,
+  canManageSessionSettlement,
   computeClubLedgerSummary,
   createMembershipDuesPeriodInSnapshot,
   deleteClubLedgerEntryInSnapshot,
+  deleteSettlementItemInSnapshot,
   filterDuesByLedgerRange,
   filterLedgerEntriesByPeriod,
   getMemberUnpaidDuesSummary,
@@ -26,6 +28,7 @@ import {
   toggleMembershipDueInSnapshot,
   toggleSettlementItemPaidInSnapshot,
   updateMembershipDueInSnapshot,
+  updateSettlementItemAmountInSnapshot,
   upsertSettlementInSnapshot,
 } from "@/lib/settlement";
 
@@ -620,5 +623,80 @@ describe("settlement engine", () => {
     expect(updatedSession.feeType).toBe("split_n");
     expect(updatedSession.memberFee).toBe(0);
     expect(updatedSession.guestFee).toBe(0);
+  });
+
+  it("allows session creators (any type) to manage settlements and supports item edit/delete", () => {
+    expect(
+      canManageSessionSettlement(
+        "admin",
+        { createdBy: "other-user", createdByMemberId: 99 },
+        { mode: "live", userId: "me", myMemberId: 1 }
+      )
+    ).toBe(true);
+    expect(
+      canManageSessionSettlement(
+        "member",
+        { createdBy: "me", createdByMemberId: 2 },
+        { mode: "live", userId: "me", myMemberId: 2 }
+      )
+    ).toBe(true);
+    expect(
+      canManageSessionSettlement(
+        "member",
+        { createdBy: "other", createdByMemberId: 9 },
+        { mode: "live", userId: "me", myMemberId: 2 }
+      )
+    ).toBe(false);
+    expect(
+      canManageSessionSettlement(
+        "member",
+        { createdBy: "demo-member-2", createdByMemberId: 2 },
+        { mode: "demo", activeMemberId: 2 }
+      )
+    ).toBe(true);
+    expect(
+      canManageSessionSettlement(
+        "guest",
+        { createdBy: "me", createdByMemberId: 2 },
+        { mode: "live", userId: "me", myMemberId: 2 }
+      )
+    ).toBe(false);
+
+    const initial = loadFixture();
+    const { snapshot: withSettlement, settlement, items } = upsertSettlementInSnapshot(
+      initial,
+      {
+        sessionId: 1,
+        breakdown: [{ label: "코트 대관비", amount: 80000 }],
+        mode: "equal",
+        roundingUnit: 100,
+        roundingMode: "ceil",
+        bankInfo: "카카오뱅크 3333-01",
+      }
+    );
+
+    const edited = updateSettlementItemAmountInSnapshot(
+      withSettlement,
+      settlement.id,
+      items[0].id,
+      15000
+    );
+    expect(
+      edited.settlementItems.find((i) => i.id === items[0].id)?.amount
+    ).toBe(15000);
+    expect(() =>
+      updateSettlementItemAmountInSnapshot(edited, settlement.id, items[0].id, -100)
+    ).toThrow("0원 이상");
+
+    // Mark all items except items[0] as paid, then delete items[0] -> status becomes settled
+    let marked = edited;
+    for (const it of items.slice(1)) {
+      marked = toggleSettlementItemPaidInSnapshot(marked, settlement.id, it.id);
+    }
+    expect(marked.settlements.find((s) => s.id === settlement.id)?.status).toBe("open");
+
+    const deleted = deleteSettlementItemInSnapshot(marked, settlement.id, items[0].id);
+    expect(deleted.settlementItems.find((i) => i.id === items[0].id)).toBeUndefined();
+    expect(deleted.settlements.find((s) => s.id === settlement.id)?.status).toBe("settled");
   });
 });

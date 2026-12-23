@@ -69,12 +69,14 @@ import {
   bulkUpdatePeriodDuesAmountInSnapshot,
   createMembershipDuesPeriodInSnapshot,
   deleteClubLedgerEntryInSnapshot,
+  deleteSettlementItemInSnapshot,
   removeMembershipDueInSnapshot,
   requestMembershipDuePaymentInSnapshot,
   requestSettlementPaymentInSnapshot,
   toggleMembershipDueInSnapshot,
   toggleSettlementItemPaidInSnapshot,
   updateMembershipDueInSnapshot,
+  updateSettlementItemAmountInSnapshot,
   upsertSettlementInSnapshot,
   type CreateLedgerEntryInput,
   type UpsertSettlementInput,
@@ -99,6 +101,7 @@ import {
   deleteClubNoticeDb,
   deleteMatchDb,
   deleteSessionCommentDb,
+  deleteSettlementItemDb,
   fetchClubGateInfoLive,
   fetchClubSnapshotLive,
   fetchClubsLive,
@@ -128,6 +131,7 @@ import {
   updateParticipantAttendanceDb,
   updateSessionDb,
   updateSessionStatusDb,
+  updateSettlementItemAmountDb,
   upsertSettlementDb,
 } from "@/lib/supabase/club-repository";
 import { resolveEffectiveCareerMonths, slugifyClubName } from "@/lib/utils";
@@ -350,6 +354,17 @@ interface DemoContextValue {
     slug: string,
     settlementId: number,
     itemId: number
+  ) => Promise<void>;
+  deleteSettlementItem: (
+    slug: string,
+    settlementId: number,
+    itemId: number
+  ) => Promise<void>;
+  updateSettlementItemAmount: (
+    slug: string,
+    settlementId: number,
+    itemId: number,
+    amount: number
   ) => Promise<void>;
   requestSettlementPayment: (
     slug: string,
@@ -2019,7 +2034,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
       if (getClubMode(slug) === "live") {
         await upsertSettlementDb(result.settlement, result.items);
-        await refreshClub(slug);
+        await refreshClub(slug, { silent: true });
         return {
           totalAmount: result.settlement.totalAmount,
           itemCount: result.items.length,
@@ -2050,6 +2065,55 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             Boolean(updatedItem?.isPaid),
             updatedSettlement?.status === "settled"
           )
+        );
+        return;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, runOptimisticLiveMutation, snapshots, persistSnapshots]
+  );
+
+  const deleteSettlementItem = useCallback(
+    async (slug: string, settlementId: number, itemId: number) => {
+      const current = requireSnapshot(slug);
+      const updated = deleteSettlementItemInSnapshot(current, settlementId, itemId);
+
+      if (getClubMode(slug) === "live") {
+        const updatedSettlement = updated.settlements.find((s) => s.id === settlementId);
+        await runOptimisticLiveMutation(slug, updated, () =>
+          deleteSettlementItemDb(
+            settlementId,
+            itemId,
+            updatedSettlement?.status === "settled"
+          )
+        );
+        return;
+      }
+
+      persistSnapshots({ ...snapshots, [slug]: updated });
+    },
+    [requireSnapshot, getClubMode, runOptimisticLiveMutation, snapshots, persistSnapshots]
+  );
+
+  const updateSettlementItemAmount = useCallback(
+    async (
+      slug: string,
+      settlementId: number,
+      itemId: number,
+      amount: number
+    ) => {
+      const current = requireSnapshot(slug);
+      const updated = updateSettlementItemAmountInSnapshot(
+        current,
+        settlementId,
+        itemId,
+        amount
+      );
+
+      if (getClubMode(slug) === "live") {
+        await runOptimisticLiveMutation(slug, updated, () =>
+          updateSettlementItemAmountDb(itemId, amount)
         );
         return;
       }
@@ -2558,6 +2622,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       setParticipantAttendanceNotice,
       upsertSettlement,
       toggleSettlementItemPaid,
+      deleteSettlementItem,
+      updateSettlementItemAmount,
       requestSettlementPayment,
       applyDepositMatches,
       toggleMembershipDue,
@@ -2621,6 +2687,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       setParticipantAttendanceNotice,
       upsertSettlement,
       toggleSettlementItemPaid,
+      deleteSettlementItem,
+      updateSettlementItemAmount,
       requestSettlementPayment,
       applyDepositMatches,
       toggleMembershipDue,

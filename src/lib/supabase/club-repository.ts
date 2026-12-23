@@ -1905,6 +1905,22 @@ export async function upsertSettlementDb(
       .from("settlement_items")
       .upsert(rows, { onConflict: "settlement_id,participant_id" });
     if (iErr) throw new Error(iErr.message);
+
+    const keepParticipantIds = items
+      .map((item) => item.participantId)
+      .filter((id) => Number.isInteger(id) && id > 0);
+    if (keepParticipantIds.length > 0) {
+      await supabase
+        .from("settlement_items")
+        .delete()
+        .eq("settlement_id", saved.id)
+        .not("participant_id", "in", `(${keepParticipantIds.join(",")})`);
+    }
+  } else {
+    await supabase
+      .from("settlement_items")
+      .delete()
+      .eq("settlement_id", saved.id);
   }
 
   const resolvedGuestFee =
@@ -1964,6 +1980,40 @@ export async function toggleSettlementItemPaidDb(
       updated_at: new Date().toISOString(),
     })
     .eq("id", settlementId);
+}
+
+export async function deleteSettlementItemDb(
+  settlementId: number,
+  itemId: number,
+  allPaidAfter: boolean
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error } = await supabase
+    .from("settlement_items")
+    .delete()
+    .eq("id", itemId)
+    .eq("settlement_id", settlementId);
+  if (error) throw new Error(error.message);
+
+  await supabase
+    .from("settlements")
+    .update({
+      status: allPaidAfter ? "settled" : "open",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", settlementId);
+}
+
+export async function updateSettlementItemAmountDb(
+  itemId: number,
+  amount: number
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error } = await supabase
+    .from("settlement_items")
+    .update({ amount: Math.max(0, Math.floor(amount)) })
+    .eq("id", itemId);
+  if (error) throw new Error(error.message);
 }
 
 export async function requestSettlementPaymentDb(itemId: number): Promise<void> {

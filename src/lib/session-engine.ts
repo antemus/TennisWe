@@ -526,6 +526,9 @@ export function cancelParticipationInSnapshot(
   }
 
   const session = snapshot.sessions.find((s) => s.id === sessionId);
+  if (session && (session.status === "completed" || session.status === "canceled")) {
+    throw new Error("종료되거나 취소된 모임은 참석 취소를 할 수 없습니다.");
+  }
   const wasConfirmed = target.status === "confirmed";
   const cancelStatus: AttendanceNoticeKind =
     wasConfirmed && session && session.status !== "canceled"
@@ -587,11 +590,50 @@ export function cancelParticipationInSnapshot(
       )
     : snapshot.sessions;
 
+  const targetSettlement = snapshot.settlements.find(
+    (st) => st.sessionId === sessionId
+  );
+  let nextSettlementItems = snapshot.settlementItems;
+  let nextSettlements = snapshot.settlements;
+
+  if (targetSettlement) {
+    const unpaidItemExists = snapshot.settlementItems.some(
+      (item) =>
+        item.settlementId === targetSettlement.id &&
+        item.participantId === target.id &&
+        !item.isPaid
+    );
+    if (unpaidItemExists) {
+      nextSettlementItems = snapshot.settlementItems.filter(
+        (item) =>
+          !(
+            item.settlementId === targetSettlement.id &&
+            item.participantId === target.id &&
+            !item.isPaid
+          )
+      );
+      const remaining = nextSettlementItems.filter(
+        (item) => item.settlementId === targetSettlement.id
+      );
+      const nextSettlementStatus =
+        remaining.length > 0 && remaining.every((item) => item.isPaid)
+          ? "settled"
+          : "open";
+      nextSettlements = snapshot.settlements.map((st) =>
+        st.id === targetSettlement.id
+          ? { ...st, status: nextSettlementStatus }
+          : st
+      );
+    }
+  }
+
   return {
     snapshot: {
       ...snapshot,
       sessions: nextSessions,
       participants: nextParticipants,
+      settlements: nextSettlements,
+      settlementItems: nextSettlementItems,
     },
     canceled,
     promoted,

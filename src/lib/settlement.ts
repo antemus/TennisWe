@@ -3,6 +3,7 @@ import type {
   ClubLedgerEntry,
   ClubMember,
   ClubSnapshot,
+  DemoRole,
   LedgerEntryType,
   MembershipDue,
   SessionParticipant,
@@ -1469,4 +1470,72 @@ export function filterDuesByLedgerRange(
     if (toMonth && due.periodKey > toMonth) return false;
     return true;
   });
+}
+
+export function canManageSessionSettlement(
+  role: DemoRole,
+  session: Pick<TennisSession, "createdBy" | "createdByMemberId">,
+  options: {
+    mode: "live" | "demo";
+    userId?: string | null;
+    myMemberId?: number | null;
+    activeMemberId?: number | null;
+  }
+): boolean {
+  if (role === "admin") return true;
+  if (role !== "member") return false;
+  if (options.mode === "live") {
+    return (
+      (Boolean(options.userId) && session.createdBy === options.userId) ||
+      (options.myMemberId != null &&
+        session.createdByMemberId === options.myMemberId)
+    );
+  }
+  return (
+    (options.activeMemberId != null &&
+      session.createdBy === `demo-member-${options.activeMemberId}`) ||
+    (options.activeMemberId != null &&
+      session.createdByMemberId === options.activeMemberId)
+  );
+}
+
+export function deleteSettlementItemInSnapshot(
+  snapshot: ClubSnapshot,
+  settlementId: number,
+  itemId: number
+): ClubSnapshot {
+  const nextItems = snapshot.settlementItems.filter(
+    (item) => !(item.settlementId === settlementId && item.id === itemId)
+  );
+  const remaining = nextItems.filter((item) => item.settlementId === settlementId);
+  const nextStatus = computeSettlementStatus(remaining);
+  const nextSettlements = snapshot.settlements.map((st) =>
+    st.id === settlementId ? { ...st, status: nextStatus } : st
+  );
+  return {
+    ...snapshot,
+    settlements: nextSettlements,
+    settlementItems: nextItems,
+  };
+}
+
+export function updateSettlementItemAmountInSnapshot(
+  snapshot: ClubSnapshot,
+  settlementId: number,
+  itemId: number,
+  amount: number
+): ClubSnapshot {
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new Error("금액은 0원 이상이어야 합니다.");
+  }
+  const normalized = Math.floor(amount);
+  const nextItems = snapshot.settlementItems.map((item) =>
+    item.settlementId === settlementId && item.id === itemId
+      ? { ...item, amount: normalized }
+      : item
+  );
+  return {
+    ...snapshot,
+    settlementItems: nextItems,
+  };
 }
