@@ -427,8 +427,8 @@ export default function ClubHomePage() {
         </section>
       )}
 
-      {/* Club Invite Code (Members & Admins) */}
-      {canViewPrivateClub && club.inviteCode && (
+      {/* Club Invite Code (Admin Only) */}
+      {role === "admin" && club.inviteCode && (
         <section className="flex items-center justify-between gap-2 rounded-2xl border border-teal-200/80 bg-white px-3.5 py-2.5 shadow-sm">
           <div className="flex min-w-0 items-center gap-2 text-xs">
             <KeyRound className="h-4 w-4 shrink-0 text-teal-700" />

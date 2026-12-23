@@ -162,6 +162,12 @@ export function SessionSettlementPanel({
   const showRealNames = canViewRealName(role, club);
 
   function openCalculatorForSession() {
+    if (!showCalculator && activeSettlement && paidCount > 0) {
+      setSettlementFeedback(
+        `⚠️ 이미 입금 완료된 내역(${paidCount}명)이 있어 정산을 수정할 수 없습니다. 아래 목록에서 해당 항목을 '미입금'으로 변경하거나 삭제한 뒤 진행해 주세요.`
+      );
+      return;
+    }
     const defaultBank = formatClubBankInfo(club);
     if (activeSettlement) {
       const findAmt = (kw: string) =>
@@ -255,6 +261,14 @@ export function SessionSettlementPanel({
 
       if (breakdown.length === 0) {
         throw new Error("최소 1개 이상의 비용 항목을 입력해 주세요.");
+      }
+
+      if (activeSettlement && paidCount > 0) {
+        setShowCalculator(false);
+        setSettlementFeedback(
+          `⚠️ 이미 입금 완료된 내역(${paidCount}명)이 있어 정산을 수정할 수 없습니다. 아래 목록에서 해당 항목을 '미입금'으로 변경하거나 삭제한 뒤 진행해 주세요.`
+        );
+        return;
       }
 
       const res = await upsertSettlement(slug, {
@@ -407,7 +421,14 @@ export function SessionSettlementPanel({
       </div>
 
       {settlementFeedback && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-950">
+        <div
+          className={cn(
+            "rounded-2xl border p-3 text-xs font-semibold",
+            settlementFeedback.startsWith("⚠️")
+              ? "border-amber-300 bg-amber-50 text-amber-950"
+              : "border-emerald-200 bg-emerald-50 text-emerald-950"
+          )}
+        >
           {settlementFeedback}
         </div>
       )}

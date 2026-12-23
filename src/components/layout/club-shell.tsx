@@ -142,6 +142,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
     mode === "live"
       ? Boolean(!snapshot && gateInfo && !gateInfo.isPublic && gateInfo.myStatus !== "active")
       : Boolean(snapshot && !snapshot.club.isPublic && (role === "anonymous" || role === "guest"));
+  const isClubAdmin = (snapshot ? getEffectiveRole(slug) : role) === "admin";
 
   // When a private club exposes a specific session for guest recruitment, allow viewing/applying via direct session URL
   const [publicGuestSession, setPublicGuestSession] =
@@ -408,7 +409,7 @@ export function ClubShell({ slug, children }: ClubShellProps) {
                 />
               </>
             )}
-            {!isPrivateBlocked && !isClubMissing && (
+            {isClubAdmin && !isPrivateBlocked && !isClubMissing && (
               <button
                 type="button"
                 onClick={handleShareLink}
