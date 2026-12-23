@@ -269,9 +269,6 @@ export default function SessionDetailPage() {
   const waitlisted = sessionParticipants
     .filter((p) => p.status === "waitlisted")
     .sort((a, b) => (a.waitlistOrder ?? 999) - (b.waitlistOrder ?? 999));
-  const postCanceledParticipants = sessionParticipants.filter(
-    (p) => p.status === "canceled" && p.cancelStatus === "post"
-  );
 
   const myParticipation = selectedMember
     ? sessionParticipants.find(
@@ -2053,45 +2050,6 @@ export default function SessionDetailPage() {
                   )}
                 </div>
               </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* Post-deadline Cancellations */}
-      {canViewThisSession && postCanceledParticipants.length > 0 && (
-        <section className="rounded-2xl border border-rose-200/80 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">
-              사후 취소 ({postCanceledParticipants.length}명)
-            </h3>
-            <span className="text-[11px] font-medium text-rose-700">
-              사전 마감 이후 참석 취소
-            </span>
-          </div>
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {postCanceledParticipants.map((p) => {
-              const realName = resolveParticipantRealName(
-                p,
-                memberById,
-                guestRequestById
-              );
-              const label = formatMemberDisplayName(
-                p.displayName,
-                realName,
-                showRealNames
-              );
-              return (
-                <span
-                  key={p.id}
-                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-900"
-                >
-                  <span>{label}</span>
-                  <span className="rounded bg-rose-100 px-1 py-0.2 text-[10px] font-bold text-rose-700">
-                    사후 취소
-                  </span>
-                </span>
               );
             })}
           </div>
