@@ -596,7 +596,7 @@ export function cancelParticipationInSnapshot(
   let nextSettlementItems = snapshot.settlementItems;
   let nextSettlements = snapshot.settlements;
 
-  if (targetSettlement && cancelStatus !== "post") {
+  if (targetSettlement) {
     const unpaidItemExists = snapshot.settlementItems.some(
       (item) =>
         item.settlementId === targetSettlement.id &&

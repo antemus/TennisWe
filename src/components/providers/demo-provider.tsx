@@ -72,6 +72,7 @@ import {
   deleteClubLedgerEntryInSnapshot,
   deleteSettlementItemInSnapshot,
   getBlockingPaidSettlementItems,
+  isPostCanceledParticipant,
   removeMembershipDueInSnapshot,
   requestMembershipDuePaymentInSnapshot,
   requestSettlementPaymentInSnapshot,
@@ -1455,11 +1456,16 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             (s) => s.sessionId === sessionId
           );
           const weights: Record<number, number> = {};
+          const includedPostCanceledIds: number[] = [];
           if (existingSettlement) {
+            const pMap = new Map(updatedLocal.participants.map((p) => [p.id, p]));
             updatedLocal.settlementItems
               .filter((i) => i.settlementId === existingSettlement.id)
               .forEach((i) => {
                 weights[i.participantId] = i.weight;
+                if (isPostCanceledParticipant(pMap.get(i.participantId))) {
+                  includedPostCanceledIds.push(i.participantId);
+                }
               });
           }
           const { settlement, items } = upsertSettlementInSnapshot(updatedLocal, {
@@ -1473,6 +1479,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             bankInfo: cfg.bankInfo ?? "",
             participantWeights: weights,
             guestFixedFee: normalizedInput.guestFee ?? 0,
+            includedPostCanceledIds,
           });
           await upsertSettlementDb(settlement, items);
         }
@@ -1489,11 +1496,16 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           (s) => s.sessionId === sessionId
         );
         const weights: Record<number, number> = {};
+        const includedPostCanceledIds: number[] = [];
         if (existingSettlement) {
+          const pMap = new Map(nextSnapshot.participants.map((p) => [p.id, p]));
           nextSnapshot.settlementItems
             .filter((i) => i.settlementId === existingSettlement.id)
             .forEach((i) => {
               weights[i.participantId] = i.weight;
+              if (isPostCanceledParticipant(pMap.get(i.participantId))) {
+                includedPostCanceledIds.push(i.participantId);
+              }
             });
         }
         nextSnapshot = upsertSettlementInSnapshot(nextSnapshot, {
@@ -1507,6 +1519,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           bankInfo: cfg.bankInfo ?? "",
           participantWeights: weights,
           guestFixedFee: normalizedInput.guestFee ?? 0,
+          includedPostCanceledIds,
         }).snapshot;
       }
       persistSnapshots({ ...snapshots, [slug]: nextSnapshot });

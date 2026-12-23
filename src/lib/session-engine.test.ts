@@ -481,7 +481,7 @@ describe("session-engine", () => {
       afterPaidCancel.snapshot.settlementItems.find((i) => i.id === 992)
     ).toBeDefined();
 
-    // Post-canceling unpaid participant 103 keeps unpaid item 993 in settlement
+    // Post-canceling unpaid participant 103 removes unpaid item 993 (default 0원/미포함)
     const afterPostUnpaidCancel = cancelParticipationInSnapshot(
       afterPaidCancel.snapshot,
       1,
@@ -491,10 +491,10 @@ describe("session-engine", () => {
     expect(afterPostUnpaidCancel.canceled.cancelStatus).toBe("post");
     expect(
       afterPostUnpaidCancel.snapshot.settlementItems.find((i) => i.id === 993)
-    ).toBeDefined();
+    ).toBeUndefined();
     expect(
       afterPostUnpaidCancel.snapshot.settlements.find((s) => s.id === 99)?.status
-    ).toBe("open");
+    ).toBe("settled");
   });
 
   it("sorts active/upcoming ascending then ended ascending, picks nearest upcoming session, and filters by period", () => {

@@ -25,6 +25,7 @@ export interface UpsertSettlementInput {
   bankInfo: string;
   participantWeights?: Record<number, number>;
   guestFixedFee?: number;
+  includedPostCanceledIds?: number[];
 }
 
 export interface DepositMatchResult {
@@ -269,12 +270,20 @@ export function isPostCanceledParticipant(
 
 export function getSettlementTargetParticipants(
   participants: SessionParticipant[],
-  sessionId: number
+  sessionId: number,
+  includedPostCanceledIds?: readonly number[]
 ): SessionParticipant[] {
+  const includedSet =
+    includedPostCanceledIds && includedPostCanceledIds.length > 0
+      ? new Set(includedPostCanceledIds)
+      : null;
   return participants.filter(
     (p) =>
       p.sessionId === sessionId &&
-      (p.status === "confirmed" || isPostCanceledParticipant(p))
+      (p.status === "confirmed" ||
+        (Boolean(includedSet) &&
+          includedSet!.has(p.id) &&
+          isPostCanceledParticipant(p)))
   );
 }
 
@@ -301,7 +310,8 @@ export function upsertSettlementInSnapshot(
 
   const targets = getSettlementTargetParticipants(
     snapshot.participants,
-    input.sessionId
+    input.sessionId,
+    input.includedPostCanceledIds
   );
 
   const cleanBreakdown = input.breakdown

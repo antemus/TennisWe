@@ -759,14 +759,38 @@ describe("settlement engine", () => {
       )
     ).toBe(false);
 
-    // 6 remaining confirmed + 1 post-canceled = 7 targets (pre-canceled and waitlisted excluded)
-    const targets = getSettlementTargetParticipants(modified.participants, 3);
+    // Default excludes post-canceled, pre-canceled, and waitlisted (6 remaining confirmed only)
+    const defaultTargets = getSettlementTargetParticipants(modified.participants, 3);
+    expect(defaultTargets).toHaveLength(session3Confirmed.length - 2);
+    expect(defaultTargets.some((p) => p.id === postCanceledGuest.id)).toBe(false);
+    expect(defaultTargets.some((p) => p.id === preCanceledMember.id)).toBe(false);
+    expect(defaultTargets.some((p) => p.id === waitlistedMember.id)).toBe(false);
+
+    // Explicit inclusion adds post-canceled participant only (6 confirmed + 1 post-canceled = 7)
+    const targets = getSettlementTargetParticipants(modified.participants, 3, [
+      postCanceledGuest.id,
+      preCanceledMember.id,
+    ]);
     expect(targets).toHaveLength(session3Confirmed.length - 1);
     expect(targets.some((p) => p.id === postCanceledGuest.id)).toBe(true);
     expect(targets.some((p) => p.id === preCanceledMember.id)).toBe(false);
     expect(targets.some((p) => p.id === waitlistedMember.id)).toBe(false);
 
-    // equal split includes post-canceled participant
+    // default equal split excludes post-canceled participant (0원 / 미포함)
+    const defaultEqualRes = upsertSettlementInSnapshot(modified, {
+      sessionId: 3,
+      breakdown: [{ label: "코트비", amount: 70000 }],
+      mode: "equal",
+      roundingUnit: 100,
+      roundingMode: "ceil",
+      bankInfo: "카카오뱅크 3333-01",
+    });
+    expect(defaultEqualRes.items).toHaveLength(defaultTargets.length);
+    expect(
+      defaultEqualRes.items.some((i) => i.participantId === postCanceledGuest.id)
+    ).toBe(false);
+
+    // equal split with includedPostCanceledIds includes post-canceled participant
     const equalRes = upsertSettlementInSnapshot(modified, {
       sessionId: 3,
       breakdown: [{ label: "코트비", amount: 70000 }],
@@ -774,6 +798,7 @@ describe("settlement engine", () => {
       roundingUnit: 100,
       roundingMode: "ceil",
       bankInfo: "카카오뱅크 3333-01",
+      includedPostCanceledIds: [postCanceledGuest.id],
     });
     expect(equalRes.items).toHaveLength(targets.length);
     expect(
@@ -783,7 +808,7 @@ describe("settlement engine", () => {
       equalRes.items.some((i) => i.participantId === preCanceledMember.id)
     ).toBe(false);
 
-    // guest_fixed split also includes post-canceled guest at guestFixedFee
+    // guest_fixed split with includedPostCanceledIds includes post-canceled guest at guestFixedFee
     const guestFixedRes = upsertSettlementInSnapshot(modified, {
       sessionId: 3,
       breakdown: [{ label: "코트비", amount: 75000 }],
@@ -792,6 +817,7 @@ describe("settlement engine", () => {
       roundingMode: "ceil",
       bankInfo: "카카오뱅크 3333-01",
       guestFixedFee: 15000,
+      includedPostCanceledIds: [postCanceledGuest.id],
     });
     expect(
       guestFixedRes.items.find((i) => i.participantId === postCanceledGuest.id)
