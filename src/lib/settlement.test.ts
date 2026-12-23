@@ -4,6 +4,7 @@ import {
   addClubLedgerEntriesBulkInSnapshot,
   addClubLedgerEntryInSnapshot,
   addMemberToDuesPeriodInSnapshot,
+  addSettlementItemInSnapshot,
   applyDepositMatchesInSnapshot,
   applyDuesDepositMatchesInSnapshot,
   bulkUpdatePeriodDuesAmountInSnapshot,
@@ -15,8 +16,12 @@ import {
   deleteSettlementItemInSnapshot,
   filterDuesByLedgerRange,
   filterLedgerEntriesByPeriod,
+  getBlockingPaidSettlementItems,
   getMemberUnpaidDuesSummary,
   getSessionSettlementStatusBadge,
+  getSettlementAmountSummary,
+  getSettlementTargetParticipants,
+  isPostCanceledParticipant,
   matchBankDepositsFromText,
   matchDuesDepositsFromText,
   parseLedgerEntriesFromText,
@@ -25,6 +30,7 @@ import {
   requestSettlementPaymentInSnapshot,
   resolveLedgerPeriodRange,
   summarizeAllUnpaidDues,
+  suggestSettlementAmountForParticipant,
   toggleMembershipDueInSnapshot,
   toggleSettlementItemPaidInSnapshot,
   updateMembershipDueInSnapshot,
@@ -698,5 +704,248 @@ describe("settlement engine", () => {
     const deleted = deleteSettlementItemInSnapshot(marked, settlement.id, items[0].id);
     expect(deleted.settlementItems.find((i) => i.id === items[0].id)).toBeUndefined();
     expect(deleted.settlements.find((s) => s.id === settlement.id)?.status).toBe("settled");
+  });
+
+  it("includes post-canceled participants in settlement calculations and excludes them from blocking paid checks", () => {
+    const initial = loadFixture();
+    // Mark session 3's guest (if any) or pick participants cleanly
+    const session3Confirmed = initial.participants.filter(
+      (p) => p.sessionId === 3 && p.status === "confirmed"
+    );
+    const postCanceledGuest = session3Confirmed.find((p) => p.isGuest) ?? session3Confirmed[0];
+    const preCanceledMember = session3Confirmed.find(
+      (p) => p.id !== postCanceledGuest.id && !p.isGuest
+    )!;
+    const waitlistedMember = {
+      ...preCanceledMember,
+      id: 9999,
+      displayName: "대기자",
+      status: "waitlisted" as const,
+      waitlistOrder: 1,
+      cancelStatus: "none" as const,
+    };
+
+    const existingSession3SettlementIds = new Set(
+      initial.settlements.filter((s) => s.sessionId === 3).map((s) => s.id)
+    );
+    const modified = {
+      ...initial,
+      settlements: initial.settlements.filter((s) => s.sessionId !== 3),
+      settlementItems: initial.settlementItems.filter(
+        (i) => !existingSession3SettlementIds.has(i.settlementId)
+      ),
+      participants: [
+        ...initial.participants.map((p) => {
+          if (p.id === postCanceledGuest.id) {
+            return { ...p, status: "canceled" as const, cancelStatus: "post" as const };
+          }
+          if (p.id === preCanceledMember.id) {
+            return { ...p, status: "canceled" as const, cancelStatus: "pre" as const };
+          }
+          return p;
+        }),
+        waitlistedMember,
+      ],
+    };
+
+    expect(
+      isPostCanceledParticipant(
+        modified.participants.find((p) => p.id === postCanceledGuest.id)
+      )
+    ).toBe(true);
+    expect(
+      isPostCanceledParticipant(
+        modified.participants.find((p) => p.id === preCanceledMember.id)
+      )
+    ).toBe(false);
+
+    // 6 remaining confirmed + 1 post-canceled = 7 targets (pre-canceled and waitlisted excluded)
+    const targets = getSettlementTargetParticipants(modified.participants, 3);
+    expect(targets).toHaveLength(session3Confirmed.length - 1);
+    expect(targets.some((p) => p.id === postCanceledGuest.id)).toBe(true);
+    expect(targets.some((p) => p.id === preCanceledMember.id)).toBe(false);
+    expect(targets.some((p) => p.id === waitlistedMember.id)).toBe(false);
+
+    // equal split includes post-canceled participant
+    const equalRes = upsertSettlementInSnapshot(modified, {
+      sessionId: 3,
+      breakdown: [{ label: "코트비", amount: 70000 }],
+      mode: "equal",
+      roundingUnit: 100,
+      roundingMode: "ceil",
+      bankInfo: "카카오뱅크 3333-01",
+    });
+    expect(equalRes.items).toHaveLength(targets.length);
+    expect(
+      equalRes.items.some((i) => i.participantId === postCanceledGuest.id)
+    ).toBe(true);
+    expect(
+      equalRes.items.some((i) => i.participantId === preCanceledMember.id)
+    ).toBe(false);
+
+    // guest_fixed split also includes post-canceled guest at guestFixedFee
+    const guestFixedRes = upsertSettlementInSnapshot(modified, {
+      sessionId: 3,
+      breakdown: [{ label: "코트비", amount: 75000 }],
+      mode: "guest_fixed",
+      roundingUnit: 100,
+      roundingMode: "ceil",
+      bankInfo: "카카오뱅크 3333-01",
+      guestFixedFee: 15000,
+    });
+    expect(
+      guestFixedRes.items.find((i) => i.participantId === postCanceledGuest.id)
+        ?.amount
+    ).toBe(postCanceledGuest.isGuest ? 15000 : 10000);
+
+    // Mark only the post-canceled participant as paid -> blocking list must be empty
+    const postPaidItem = guestFixedRes.items.find(
+      (i) => i.participantId === postCanceledGuest.id
+    )!;
+    const withPostPaid = toggleSettlementItemPaidInSnapshot(
+      guestFixedRes.snapshot,
+      guestFixedRes.settlement.id,
+      postPaidItem.id
+    );
+    expect(
+      getBlockingPaidSettlementItems(
+        withPostPaid.settlementItems,
+        withPostPaid.participants,
+        guestFixedRes.settlement.id
+      )
+    ).toHaveLength(0);
+
+    // Now mark a non-post-canceled (confirmed) participant as paid -> blocking list has 1 item
+    const activeItem = guestFixedRes.items.find(
+      (i) => i.participantId !== postCanceledGuest.id
+    )!;
+    const withActivePaid = toggleSettlementItemPaidInSnapshot(
+      withPostPaid,
+      guestFixedRes.settlement.id,
+      activeItem.id
+    );
+    const blocking = getBlockingPaidSettlementItems(
+      withActivePaid.settlementItems,
+      withActivePaid.participants,
+      guestFixedRes.settlement.id
+    );
+    expect(blocking).toHaveLength(1);
+    expect(blocking[0].participantId).toBe(activeItem.participantId);
+  });
+
+  it("summarizes total vs allocated mismatch, suggests amounts, and adds missing post-canceled participants", () => {
+    // Mismatch summary: matched, shortfall, surplus
+    const exact = getSettlementAmountSummary(
+      { totalAmount: 80000 },
+      [{ amount: 40000 }, { amount: 40000 }]
+    );
+    expect(exact).toMatchObject({
+      totalAmount: 80000,
+      allocatedAmount: 80000,
+      diffAmount: 0,
+      hasMismatch: false,
+      isShortfall: false,
+      isSurplus: false,
+    });
+
+    const shortfall = getSettlementAmountSummary(
+      { totalAmount: 80000 },
+      [{ amount: 30000 }, { amount: 30000 }]
+    );
+    expect(shortfall).toMatchObject({
+      allocatedAmount: 60000,
+      diffAmount: -20000,
+      hasMismatch: true,
+      isShortfall: true,
+      isSurplus: false,
+    });
+
+    const surplus = getSettlementAmountSummary(
+      { totalAmount: 80000 },
+      [{ amount: 41000 }, { amount: 41000 }]
+    );
+    expect(surplus).toMatchObject({
+      allocatedAmount: 82000,
+      diffAmount: 2000,
+      hasMismatch: true,
+      isShortfall: false,
+      isSurplus: true,
+    });
+
+    // Suggested amounts for equal & guest_fixed
+    const initial = loadFixture();
+    const session3Confirmed = initial.participants.filter(
+      (p) => p.sessionId === 3 && p.status === "confirmed"
+    );
+    const guestP = session3Confirmed.find((p) => p.isGuest)!;
+    const memberP = session3Confirmed.find((p) => !p.isGuest)!;
+
+    expect(
+      suggestSettlementAmountForParticipant(
+        { totalAmount: 92000, mode: "guest_fixed", guestFixedFee: 15000, roundingUnit: 100 },
+        { guestFee: 15000 },
+        [{ participantId: memberP.id, weight: 1, amount: 11000 }],
+        session3Confirmed,
+        guestP
+      )
+    ).toBe(15000);
+    expect(
+      suggestSettlementAmountForParticipant(
+        { totalAmount: 92000, mode: "equal", guestFixedFee: 0, roundingUnit: 100 },
+        { guestFee: 0 },
+        [
+          { participantId: guestP.id, weight: 0.5, amount: 6000 },
+          { participantId: memberP.id, weight: 1, amount: 12000 },
+        ],
+        session3Confirmed,
+        guestP
+      )
+    ).toBe(12000);
+
+    // Add missing post-canceled participant to a settled settlement -> status transitions to open
+    const existingSettlement = initial.settlements.find((s) => s.sessionId === 3)!;
+    const existingItems = initial.settlementItems.filter(
+      (i) => i.settlementId === existingSettlement.id
+    );
+    const missingItem = existingItems[0];
+    const baseSnap = {
+      ...initial,
+      participants: initial.participants.map((p) =>
+        p.id === missingItem.participantId
+          ? { ...p, status: "canceled" as const, cancelStatus: "post" as const }
+          : p
+      ),
+      settlements: initial.settlements.map((s) =>
+        s.id === existingSettlement.id ? { ...s, status: "settled" as const } : s
+      ),
+      settlementItems: initial.settlementItems
+        .filter((i) => i.id !== missingItem.id)
+        .map((i) =>
+          i.settlementId === existingSettlement.id ? { ...i, isPaid: true } : i
+        ),
+    };
+
+    const added = addSettlementItemInSnapshot(
+      baseSnap,
+      existingSettlement.id,
+      missingItem.participantId,
+      11500
+    );
+    expect(added.item.participantId).toBe(missingItem.participantId);
+    expect(added.item.amount).toBe(11500);
+    expect(added.item.isPaid).toBe(false);
+    expect(
+      added.snapshot.settlements.find((s) => s.id === existingSettlement.id)?.status
+    ).toBe("open");
+
+    // Duplicate addition is blocked
+    expect(() =>
+      addSettlementItemInSnapshot(
+        added.snapshot,
+        existingSettlement.id,
+        missingItem.participantId,
+        11500
+      )
+    ).toThrow("이미 정산 목록에 포함된 참가자입니다.");
   });
 });

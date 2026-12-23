@@ -43,6 +43,7 @@ import {
 } from "@/lib/session-engine";
 import {
   getSessionSettlementStatusBadge,
+  getSettlementAmountSummary,
   type SettlementSplitMode,
 } from "@/lib/settlement";
 import {
@@ -984,6 +985,17 @@ export default function ClubSessionsPage() {
               sessionSettlement,
               sessionSettleItems
             );
+            const settlementAmountSummary =
+              sessionSettlement && sessionSettleItems.length > 0
+                ? getSettlementAmountSummary(sessionSettlement, sessionSettleItems)
+                : null;
+            const showSettlementDiffBadge = Boolean(
+              settlementAmountSummary &&
+                (settlementAmountSummary.isShortfall ||
+                  settlementAmountSummary.diffAmount >=
+                    (sessionSettlement?.roundingUnit || 100) *
+                      sessionSettleItems.length)
+            );
             const totalCost =
               sessionSettlement?.totalAmount ??
               sumSettlementConfigTotal(session.settlementConfig);
@@ -1048,15 +1060,30 @@ export default function ClubSessionsPage() {
                       </span>
                     )}
                     {canViewSessionPrivateData(role, session.id, allowedSessionIds) && (
-                      <Link
-                        href={`/c/${slug}/sessions/${session.id}#settlement`}
-                        className={cn(
-                          "whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold transition hover:opacity-85",
-                          settlementStatusBadge.cls
+                      <>
+                        <Link
+                          href={`/c/${slug}/sessions/${session.id}#settlement`}
+                          className={cn(
+                            "whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold transition hover:opacity-85",
+                            settlementStatusBadge.cls
+                          )}
+                        >
+                          {settlementStatusBadge.text}
+                        </Link>
+                        {showSettlementDiffBadge && settlementAmountSummary && (
+                          <Link
+                            href={`/c/${slug}/sessions/${session.id}#settlement`}
+                            className={cn(
+                              "whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold ring-1 transition hover:opacity-85",
+                              settlementAmountSummary.isShortfall
+                                ? "bg-rose-50 text-rose-700 ring-rose-200"
+                                : "bg-amber-50 text-amber-800 ring-amber-200"
+                            )}
+                          >
+                            {settlementAmountSummary.isShortfall ? "정산 부족" : "정산 차액"}
+                          </Link>
                         )}
-                      >
-                        {settlementStatusBadge.text}
-                      </Link>
+                      </>
                     )}
                   </div>
                   <span className="shrink-0 whitespace-nowrap pt-0.5 text-xs font-semibold text-slate-500">

@@ -11,10 +11,11 @@ import {
   Pencil,
   Sparkles,
   Trash2,
+  UserPlus,
   Wallet,
   X,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
@@ -32,7 +33,12 @@ import {
 } from "@/lib/privacy";
 import {
   canManageSessionSettlement,
+  getBlockingPaidSettlementItems,
+  getSettlementAmountSummary,
+  getSettlementTargetParticipants,
+  isPostCanceledParticipant,
   matchBankDepositsFromText,
+  suggestSettlementAmountForParticipant,
   type SettlementSplitMode,
 } from "@/lib/settlement";
 import {
@@ -68,6 +74,7 @@ export function SessionSettlementPanel({
     toggleSettlementItemPaid,
     deleteSettlementItem,
     updateSettlementItemAmount,
+    addSettlementItem,
     requestSettlementPayment,
     applyDepositMatches,
   } = useDemo();
@@ -94,8 +101,10 @@ export function SessionSettlementPanel({
   const [showDepositMatcher, setShowDepositMatcher] = useState(false);
   const [depositText, setDepositText] = useState("");
   const [settlementFeedback, setSettlementFeedback] = useState<string | null>(null);
+  const panelTopRef = useRef<HTMLDivElement>(null);
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
   const [editItemAmount, setEditItemAmount] = useState<number>(0);
+  const [addAmounts, setAddAmounts] = useState<Record<number, number>>({});
 
   useEffect(() => {
     setShowCalculator(false);
@@ -103,6 +112,7 @@ export function SessionSettlementPanel({
     setDepositText("");
     setSettlementFeedback(null);
     setEditingItemId(null);
+    setAddAmounts({});
   }, [session.id]);
 
   const {
@@ -121,14 +131,29 @@ export function SessionSettlementPanel({
     ? settlementItems.filter((item) => item.settlementId === activeSettlement.id)
     : [];
 
-  const confirmedForSession = participants.filter(
-    (p) => p.sessionId === session.id && p.status === "confirmed"
+  const settlementTargetsForSession = getSettlementTargetParticipants(
+    participants,
+    session.id
   );
+  const postCanceledTargetCount = settlementTargetsForSession.filter((p) =>
+    isPostCanceledParticipant(p)
+  ).length;
+  const targetCountLabel =
+    postCanceledTargetCount > 0
+      ? `${settlementTargetsForSession.length}명 (사후취소 ${postCanceledTargetCount}명 포함)`
+      : `${settlementTargetsForSession.length}명`;
 
   const participantById = new Map(participants.map((p) => [p.id, p]));
-  const canceledItems = items.filter(
-    (item) => participantById.get(item.participantId)?.status === "canceled"
+  const postCanceledItems = items.filter((item) =>
+    isPostCanceledParticipant(participantById.get(item.participantId))
   );
+  const otherCanceledItems = items.filter((item) => {
+    const participant = participantById.get(item.participantId);
+    return (
+      participant?.status === "canceled" &&
+      !isPostCanceledParticipant(participant)
+    );
+  });
   const memberById = new Map(members.map((m) => [m.id, m]));
   const guestRequestById = new Map(guestRequests.map((g) => [g.id, g]));
   const depositorNameByParticipantId: Record<number, string> = {};
@@ -144,6 +169,22 @@ export function SessionSettlementPanel({
   }
 
   const paidCount = items.filter((i) => i.isPaid).length;
+  const amountSummary = activeSettlement
+    ? getSettlementAmountSummary(activeSettlement, items)
+    : null;
+  const includedParticipantIds = new Set(items.map((item) => item.participantId));
+  const missingPostCanceledParticipants = activeSettlement
+    ? participants.filter(
+        (p) =>
+          p.sessionId === session.id &&
+          isPostCanceledParticipant(p) &&
+          !includedParticipantIds.has(p.id)
+      )
+    : [];
+  const blockingPaidCount = activeSettlement
+    ? getBlockingPaidSettlementItems(items, participants, activeSettlement.id)
+        .length
+    : 0;
   const unpaidItems = items.filter((i) => !i.isPaid);
   const depositMatches =
     unpaidItems.length > 0 && depositText.trim()
@@ -161,11 +202,14 @@ export function SessionSettlementPanel({
   );
   const showRealNames = canViewRealName(role, club);
 
-  function openCalculatorForSession() {
-    if (!showCalculator && activeSettlement && paidCount > 0) {
+  function openCalculatorForSession(options?: { scrollToTop?: boolean }) {
+    if (!showCalculator && activeSettlement && blockingPaidCount > 0) {
       setSettlementFeedback(
-        `⚠️ 이미 입금 완료된 내역(${paidCount}명)이 있어 정산을 수정할 수 없습니다. 아래 목록에서 해당 항목을 '미입금'으로 변경하거나 삭제한 뒤 진행해 주세요.`
+        `⚠️ 사후 취소 외 입금 완료된 내역(${blockingPaidCount}명)이 있어 정산을 수정할 수 없습니다. 아래 목록에서 해당 항목을 '미입금'으로 변경하거나 삭제한 뒤 진행해 주세요.`
       );
+      if (options?.scrollToTop) {
+        panelTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
       return;
     }
     const defaultBank = formatClubBankInfo(club);
@@ -211,6 +255,11 @@ export function SessionSettlementPanel({
       setWeights({});
     }
     setShowCalculator((prev) => !prev);
+    if (options?.scrollToTop) {
+      requestAnimationFrame(() => {
+        panelTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
   }
 
   async function handleRecalculateFromSettlement() {
@@ -263,10 +312,10 @@ export function SessionSettlementPanel({
         throw new Error("최소 1개 이상의 비용 항목을 입력해 주세요.");
       }
 
-      if (activeSettlement && paidCount > 0) {
+      if (activeSettlement && blockingPaidCount > 0) {
         setShowCalculator(false);
         setSettlementFeedback(
-          `⚠️ 이미 입금 완료된 내역(${paidCount}명)이 있어 정산을 수정할 수 없습니다. 아래 목록에서 해당 항목을 '미입금'으로 변경하거나 삭제한 뒤 진행해 주세요.`
+          `⚠️ 사후 취소 외 입금 완료된 내역(${blockingPaidCount}명)이 있어 정산을 수정할 수 없습니다. 아래 목록에서 해당 항목을 '미입금'으로 변경하거나 삭제한 뒤 진행해 주세요.`
         );
         return;
       }
@@ -347,6 +396,31 @@ export function SessionSettlementPanel({
     }
   }
 
+  async function handleAddPostCanceledItem(
+    settlementId: number,
+    participantId: number,
+    displayName: string,
+    amount: number
+  ) {
+    setSettlementFeedback(null);
+    try {
+      const normalized = Math.max(0, Math.floor(amount || 0));
+      await addSettlementItem(slug, settlementId, participantId, normalized);
+      setAddAmounts((prev) => {
+        const next = { ...prev };
+        delete next[participantId];
+        return next;
+      });
+      setSettlementFeedback(
+        `✅ ${displayName} 님을 정산 목록(${formatKRW(normalized)})에 추가했습니다.`
+      );
+    } catch (err) {
+      setSettlementFeedback(
+        getErrorMessage(err, "정산 항목 추가 중 오류가 발생했습니다.")
+      );
+    }
+  }
+
   async function handleApplyDepositMatches() {
     if (!activeSettlement || depositMatches.length === 0) return;
     const validIds = depositMatches.map((m) => m.itemId);
@@ -382,7 +456,7 @@ export function SessionSettlementPanel({
   }
 
   return (
-    <div className="space-y-3">
+    <div ref={panelTopRef} className="space-y-3">
       {/* Header Control Bar */}
       <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-300/80 bg-white px-4 py-3 shadow-sm">
         <div className="min-w-0 flex-1 flex items-center gap-2">
@@ -395,17 +469,17 @@ export function SessionSettlementPanel({
               {activeSettlement
                 ? items.length > 0
                   ? `총 ${formatKRW(activeSettlement.totalAmount)} · 입금 ${paidCount}/${items.length}명`
-                  : `예상 총액 ${formatKRW(activeSettlement.totalAmount)} · 배분 대기 (${confirmedForSession.length}명 확정)`
+                  : `예상 총액 ${formatKRW(activeSettlement.totalAmount)} · 배분 대기 (${targetCountLabel})`
                 : session.feeType === "free"
                   ? "비용 없음(무료) 모임"
-                  : `확정 참가자 ${confirmedForSession.length}명 기준`}
+                  : `정산 대상 ${targetCountLabel} 기준`}
             </p>
           </div>
         </div>
         {canManageSettlement && (
           <button
             type="button"
-            onClick={openCalculatorForSession}
+            onClick={() => openCalculatorForSession()}
             className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-800"
           >
             <Calculator className="h-3.5 w-3.5" />
@@ -464,14 +538,15 @@ export function SessionSettlementPanel({
             bankPlaceholder="예: 카카오뱅크 3333-01-1234567 조영진"
           />
 
-          {confirmedForSession.length > 0 && (
+          {settlementTargetsForSession.length > 0 && (
             <div>
               <p className="text-[11px] font-semibold text-slate-600">
-                참가자 가중치 ({confirmedForSession.length}명)
+                참가자 가중치 ({targetCountLabel})
               </p>
               <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                {confirmedForSession.map((p) => {
+                {settlementTargetsForSession.map((p) => {
                   const w = weights[p.id] ?? 1;
+                  const isPostCancelTarget = isPostCanceledParticipant(p);
                   return (
                     <button
                       key={p.id}
@@ -483,20 +558,27 @@ export function SessionSettlementPanel({
                         }))
                       }
                       className={cn(
-                        "flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition",
+                        "flex items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition",
                         w === 0.5
                           ? "border-amber-300 bg-amber-50 text-amber-900"
                           : "border-slate-200 bg-slate-50 text-slate-700"
                       )}
                     >
-                      <span className="truncate">
-                        {formatMemberDisplayName(
-                          p.displayName,
-                          depositorNameByParticipantId[p.id],
-                          showRealNames
+                      <span className="flex min-w-0 items-center gap-1">
+                        <span className="truncate">
+                          {formatMemberDisplayName(
+                            p.displayName,
+                            depositorNameByParticipantId[p.id],
+                            showRealNames
+                          )}
+                        </span>
+                        {isPostCancelTarget && (
+                          <span className="shrink-0 rounded bg-rose-100 px-1 py-0.5 text-[9px] font-bold text-rose-700">
+                            사후 취소
+                          </span>
                         )}
                       </span>
-                      <span>{w === 0.5 ? "0.5배" : "1.0배"}</span>
+                      <span className="shrink-0">{w === 0.5 ? "0.5배" : "1.0배"}</span>
                     </button>
                   );
                 })}
@@ -524,12 +606,33 @@ export function SessionSettlementPanel({
 
       {/* Active Settlement Card */}
       {activeSettlement ? (
-        <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
+        <section
+          className={cn(
+            "rounded-2xl border bg-white p-4 shadow-sm",
+            amountSummary?.isShortfall
+              ? "border-rose-300/90"
+              : amountSummary?.isSurplus
+                ? "border-amber-300/90"
+                : "border-slate-300/80"
+          )}
+        >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
-              <span className="rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800">
-                1/N 모임 정산
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800">
+                  1/N 모임 정산
+                </span>
+                {amountSummary?.isShortfall && (
+                  <span className="rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700">
+                    금액 부족 {formatKRW(amountSummary.diffAmount)}
+                  </span>
+                )}
+                {amountSummary?.isSurplus && (
+                  <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                    금액 초과 +{formatKRW(amountSummary.diffAmount)}
+                  </span>
+                )}
+              </div>
               <h4 className="mt-1.5 text-base font-bold text-slate-900">
                 {session.title}
               </h4>
@@ -565,7 +668,87 @@ export function SessionSettlementPanel({
                 </span>
               </div>
             ))}
+            {amountSummary && (
+              <div className="mt-2 space-y-1 border-t border-slate-200/90 pt-2">
+                <div className="flex items-center justify-between gap-2 font-bold text-slate-900">
+                  <span>총 비용</span>
+                  <span className="shrink-0 whitespace-nowrap">
+                    {formatKRW(amountSummary.totalAmount)}
+                  </span>
+                </div>
+                {items.length > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-600">
+                      정산 인원 합계 ({items.length}명)
+                    </span>
+                    <span
+                      className={cn(
+                        "shrink-0 whitespace-nowrap font-bold",
+                        amountSummary.isShortfall
+                          ? "text-rose-700"
+                          : amountSummary.isSurplus
+                            ? "text-amber-700"
+                            : "text-emerald-700"
+                      )}
+                    >
+                      {formatKRW(amountSummary.allocatedAmount)}
+                      {amountSummary.hasMismatch
+                        ? ` (${amountSummary.diffAmount > 0 ? "+" : ""}${formatKRW(amountSummary.diffAmount)})`
+                        : " (일치)"}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
+
+          {amountSummary?.hasMismatch && (
+            <div
+              className={cn(
+                "mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px]",
+                amountSummary.isShortfall
+                  ? "border-rose-200 bg-rose-50 text-rose-900"
+                  : "border-amber-200 bg-amber-50 text-amber-900"
+              )}
+            >
+              <div className="flex min-w-0 flex-1 items-start gap-2">
+                <AlertTriangle
+                  className={cn(
+                    "mt-0.5 h-3.5 w-3.5 shrink-0",
+                    amountSummary.isShortfall ? "text-rose-600" : "text-amber-600"
+                  )}
+                />
+                <span>
+                  총 비용({formatKRW(amountSummary.totalAmount)})과 정산 인원 합계(
+                  {formatKRW(amountSummary.allocatedAmount)})가{" "}
+                  <strong>
+                    {amountSummary.isShortfall
+                      ? `${formatKRW(Math.abs(amountSummary.diffAmount))} 부족`
+                      : `${formatKRW(amountSummary.diffAmount)} 초과`}
+                  </strong>
+                  합니다.
+                  {amountSummary.isShortfall
+                    ? " 인원 변경이나 개별 금액 수정을 확인해 주세요."
+                    : " 올림 단위로 인한 차액인지, 개별 금액 수정이 필요한지 확인해 주세요."}
+                </span>
+              </div>
+              {canManageSettlement && !showCalculator && (
+                <button
+                  type="button"
+                  onClick={() => openCalculatorForSession({ scrollToTop: true })}
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold text-white transition",
+                    amountSummary.isShortfall
+                      ? "bg-rose-600 hover:bg-rose-700"
+                      : "bg-amber-600 hover:bg-amber-700"
+                  )}
+                >
+                  <Calculator className="h-3 w-3" />
+                  <span>정산 수정</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Bank Copy & Unpaid Notice Copy */}
           <div className="mt-3 rounded-xl border border-teal-100 bg-teal-50/70 p-3">
@@ -702,14 +885,26 @@ export function SessionSettlementPanel({
                     : "읽기 전용"}
               </span>
             </div>
-            {canceledItems.length > 0 && (
+            {postCanceledItems.length > 0 && (
               <div className="mt-2 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
                 <span>
-                  참석 취소된 참가자 <strong>{canceledItems.length}명</strong>의 정산 내역이
-                  남아 있습니다.
+                  사후 취소 참가자 <strong>{postCanceledItems.length}명</strong>이 정산
+                  내역에 포함되어 있습니다.
                   {canManageSettlement
-                    ? " 항목별 삭제 버튼으로 정리하거나 '정산 수정'을 눌러 확정 인원 기준으로 재계산하세요."
+                    ? " 정원이 충족되어 정산에서 제외하려면 항목별 삭제 버튼으로 정리해 주세요."
+                    : " 정원 미충족 시 정산 대상에 포함될 수 있습니다."}
+                </span>
+              </div>
+            )}
+            {otherCanceledItems.length > 0 && (
+              <div className="mt-2 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                <span>
+                  참석 취소된 참가자 <strong>{otherCanceledItems.length}명</strong>의
+                  입금 내역이 남아 있습니다.
+                  {canManageSettlement
+                    ? " 환불 확인 후 항목별 삭제 버튼으로 정리해 주세요."
                     : " 운영진 또는 모임 등록자가 환불/정리 예정입니다."}
                 </span>
               </div>
@@ -717,26 +912,28 @@ export function SessionSettlementPanel({
             {items.length === 0 ? (
               <div className="mt-2 space-y-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-3 text-center text-xs text-slate-600">
                 <p>
-                  {confirmedForSession.length > 0
-                    ? `확정 참가자 ${confirmedForSession.length}명 기준으로 1/N 배분할 수 있습니다.`
+                  {settlementTargetsForSession.length > 0
+                    ? `정산 대상 ${targetCountLabel} 기준으로 1/N 배분할 수 있습니다.`
                     : "확정 참가자가 등록되면 1/N 금액을 배분할 수 있습니다."}
                 </p>
-                {canManageSettlement && confirmedForSession.length > 0 && (
+                {canManageSettlement && settlementTargetsForSession.length > 0 && (
                   <button
                     type="button"
                     onClick={() => void handleRecalculateFromSettlement()}
                     className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-teal-800"
                   >
                     <Calculator className="h-3.5 w-3.5" />
-                    확정 인원({confirmedForSession.length}명)으로 1/N 배분 계산
+                    정산 인원({targetCountLabel})으로 1/N 배분 계산
                   </button>
                 )}
               </div>
             ) : (
             <ul className="mt-2 divide-y divide-slate-100">
               {items.map((item) => {
-                const isParticipantCanceled =
-                  participantById.get(item.participantId)?.status === "canceled";
+                const participant = participantById.get(item.participantId);
+                const isParticipantCanceled = participant?.status === "canceled";
+                const isPostCanceled = isPostCanceledParticipant(participant);
+                const isOtherCanceled = isParticipantCanceled && !isPostCanceled;
                 const isEditingThisItem = editingItemId === item.id;
                 const displayLabel = formatMemberDisplayName(
                   item.displayName,
@@ -745,7 +942,7 @@ export function SessionSettlementPanel({
                 );
                 const canRequestPayment =
                   !item.isPaid &&
-                  !isParticipantCanceled &&
+                  (!isParticipantCanceled || isPostCanceled) &&
                   (role === "member" ||
                     (role === "guest" && myGuestParticipantIds.has(item.participantId)));
                 return (
@@ -753,7 +950,7 @@ export function SessionSettlementPanel({
                   key={item.id}
                   className={cn(
                     "flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs",
-                    isParticipantCanceled && "opacity-85"
+                    isOtherCanceled && "opacity-85"
                   )}
                 >
                   <div className="flex min-w-0 items-center gap-2">
@@ -766,16 +963,20 @@ export function SessionSettlementPanel({
                       <span
                         className={cn(
                           "font-semibold text-slate-900",
-                          isParticipantCanceled && "line-through decoration-rose-400"
+                          isOtherCanceled && "line-through decoration-rose-400"
                         )}
                       >
                         {displayLabel}
                       </span>
-                      {isParticipantCanceled && (
+                      {isPostCanceled ? (
+                        <span className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                          사후 취소
+                        </span>
+                      ) : isOtherCanceled ? (
                         <span className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
                           참석취소
                         </span>
-                      )}
+                      ) : null}
                       {item.weight !== 1 && (
                         <span className="ml-1 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-600">
                           {item.weight}배
@@ -916,6 +1117,80 @@ export function SessionSettlementPanel({
               })}
             </ul>
             )}
+
+            {canManageSettlement &&
+              missingPostCanceledParticipants.length > 0 && (
+                <div className="mt-3 rounded-xl border border-dashed border-rose-200 bg-rose-50/50 p-3">
+                  <p className="text-[11px] font-bold text-rose-900">
+                    정산 미포함 사후 취소자 ({missingPostCanceledParticipants.length}명)
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-rose-800/90">
+                    정원 미충족 등으로 사후 취소자를 정산에 포함해야 할 경우 금액을 입력해 추가할 수 있습니다.
+                  </p>
+                  <ul className="mt-2 space-y-1.5">
+                    {missingPostCanceledParticipants.map((p) => {
+                      const label = formatMemberDisplayName(
+                        p.displayName,
+                        depositorNameByParticipantId[p.id],
+                        showRealNames
+                      );
+                      const suggested = suggestSettlementAmountForParticipant(
+                        activeSettlement,
+                        session,
+                        items,
+                        participants,
+                        p
+                      );
+                      const draftAmount = addAmounts[p.id] ?? suggested;
+                      return (
+                        <li
+                          key={p.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-100 bg-white px-2.5 py-2 text-xs"
+                        >
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="truncate font-semibold text-slate-900">
+                              {label}
+                            </span>
+                            <span className="shrink-0 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                              사후 취소
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <NumericInput
+                              aria-label={`${label} 추가 정산 금액`}
+                              min={0}
+                              emptyWhenZero={false}
+                              value={draftAmount}
+                              onValueChange={(val) =>
+                                setAddAmounts((prev) => ({
+                                  ...prev,
+                                  [p.id]: val,
+                                }))
+                              }
+                              className="w-24 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-right text-xs font-bold outline-none focus:border-teal-600 focus:bg-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleAddPostCanceledItem(
+                                  activeSettlement.id,
+                                  p.id,
+                                  label,
+                                  draftAmount
+                                )
+                              }
+                              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-teal-800"
+                            >
+                              <UserPlus className="h-3 w-3" />
+                              <span>정산 추가</span>
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
           </div>
         </section>
       ) : (

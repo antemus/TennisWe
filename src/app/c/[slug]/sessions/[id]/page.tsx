@@ -63,6 +63,7 @@ import {
   resolveSessionCreatorDisplay,
 } from "@/lib/privacy";
 import {
+  getBlockingPaidSettlementItems,
   getMemberUnpaidDuesSummary,
   type SettlementSplitMode,
 } from "@/lib/settlement";
@@ -296,6 +297,13 @@ export default function SessionDetailPage() {
   const sessionSettlement = snapshot.settlements.find(
     (st) => st.sessionId === session.id
   );
+  const hasBlockingPaidSettlementItems = sessionSettlement
+    ? getBlockingPaidSettlementItems(
+        snapshot.settlementItems,
+        participants,
+        sessionSettlement.id
+      ).length > 0
+    : false;
   const totalCost =
     sessionSettlement?.totalAmount ??
     sumSettlementConfigTotal(session.settlementConfig);
@@ -777,20 +785,17 @@ export default function SessionDetailPage() {
 
     if (typeof window !== "undefined") {
       if (isSelf) {
-        const warnings: string[] = [];
-        if (targetSettlementItem && !targetSettlementItem.isPaid) {
-          warnings.push(
-            `미입금 정산 내역(${formatKRW(targetSettlementItem.amount)})이 있으며, 취소 시 정산 목록에서 자동으로 삭제됩니다.`
-          );
-        }
         if (isPostCancel) {
-          warnings.push(
-            "사전 마감 시간이 지나 참석 취소 시 '사후 취소'로 기록됩니다."
-          );
-        }
-        if (
-          warnings.length > 0 &&
-          !window.confirm(`${warnings.join("\n")}\n정말 취소하시겠습니까?`)
+          const warnings = [
+            "사전 마감 시간이 지나 참석 취소 시 '사후 취소'로 기록됩니다.",
+            "정원 미충족 시 정산 대상에 포함되어 정산을 해야 할 수 있습니다.",
+          ];
+          if (!window.confirm(`${warnings.join("\n")}\n정말 취소하시겠습니까?`)) {
+            return;
+          }
+        } else if (
+          targetSettlementItem &&
+          !window.confirm("참석을 취소하시겠습니까?")
         ) {
           return;
         }
@@ -803,14 +808,13 @@ export default function SessionDetailPage() {
           lines.push(
             "취소 후 아래 정산 내역에서 환불/삭제 처리를 직접 진행해 주세요."
           );
-        } else if (targetSettlementItem && !targetSettlementItem.isPaid) {
-          lines.push(
-            `${targetLabel} 님에게 미입금 정산 내역(${formatKRW(targetSettlementItem.amount)})이 있으며, 취소 시 정산 목록에서 자동으로 삭제됩니다.`
-          );
         }
         if (isConfirmed && isPostCancel) {
           lines.push(
             `사전 마감 시간이 지나 ${targetLabel} 님을 불참(참석 취소) 처리하면 '사후 취소'로 기록됩니다.`
+          );
+          lines.push(
+            "정원 미충족 시 정산 대상에 포함되어 정산을 해야 할 수 있습니다."
           );
         } else if (lines.length === 0) {
           lines.push(
@@ -1397,7 +1401,13 @@ export default function SessionDetailPage() {
                 </div>
               )}
               {editFeeType === "split_n" && (
-                <SettlementFeeFields
+                <div className="space-y-2">
+                  {hasBlockingPaidSettlementItems && (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-950">
+                      사후 취소 외 입금 완료된 정산 내역이 있어 모임 정보만 저장되며 기존 정산 내역은 유지됩니다.
+                    </div>
+                  )}
+                  <SettlementFeeFields
                   title="1/N 코트비 정산 설정"
                   subtitle="정산 패널과 동일하게 입력됩니다."
                   values={{
@@ -1421,6 +1431,7 @@ export default function SessionDetailPage() {
                     setEditBankInfo(next.bankInfo);
                   }}
                 />
+                </div>
               )}
             </div>
             <div className="space-y-1.5 rounded-xl border border-amber-200 bg-amber-50/60 p-2.5">

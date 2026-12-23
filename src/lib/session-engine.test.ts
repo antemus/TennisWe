@@ -398,7 +398,12 @@ describe("session-engine", () => {
       "종료되거나 취소된 모임은 참석 취소를 할 수 없습니다."
     );
 
-    // Attach settlement items to Session 1: participant 101 unpaid, 102 paid
+    // Attach settlement items to Session 1: participant 101 unpaid (pre-cancel), 102 paid (pre-cancel), 103 unpaid (post-cancel)
+    const session1 = initial.sessions.find((s) => s.id === 1)!;
+    const session1StartsMs = Date.parse(session1.startsAt);
+    const beforePreDeadline = session1StartsMs - 24 * 60 * 60 * 1000;
+    const afterPreDeadline = session1StartsMs - 30 * 60 * 1000;
+
     const withSettlement = {
       ...initial,
       settlements: [
@@ -407,8 +412,8 @@ describe("session-engine", () => {
           id: 99,
           sessionId: 1,
           clubId: 1,
-          totalAmount: 24000,
-          breakdown: [{ label: "코트비", amount: 24000 }],
+          totalAmount: 36000,
+          breakdown: [{ label: "코트비", amount: 36000 }],
           roundingUnit: 100,
           bankInfo: "카카오뱅크 1234",
           status: "open" as const,
@@ -434,30 +439,62 @@ describe("session-engine", () => {
           amount: 12000,
           isPaid: true,
         },
+        {
+          id: 993,
+          settlementId: 99,
+          participantId: 103,
+          displayName: "발리요정",
+          weight: 1,
+          amount: 12000,
+          isPaid: false,
+        },
       ],
     };
 
-    // Canceling unpaid participant 101 removes 991 and marks settlement 99 as settled (only paid 992 remains)
-    const afterUnpaidCancel = cancelParticipationInSnapshot(withSettlement, 1, 101);
+    // Pre-canceling unpaid participant 101 removes 991
+    const afterPreUnpaidCancel = cancelParticipationInSnapshot(
+      withSettlement,
+      1,
+      101,
+      beforePreDeadline
+    );
+    expect(afterPreUnpaidCancel.canceled.cancelStatus).toBe("pre");
     expect(
-      afterUnpaidCancel.snapshot.settlementItems.find((i) => i.id === 991)
+      afterPreUnpaidCancel.snapshot.settlementItems.find((i) => i.id === 991)
     ).toBeUndefined();
     expect(
-      afterUnpaidCancel.snapshot.settlementItems.find((i) => i.id === 992)
+      afterPreUnpaidCancel.snapshot.settlementItems.find((i) => i.id === 992)
     ).toBeDefined();
     expect(
-      afterUnpaidCancel.snapshot.settlements.find((s) => s.id === 99)?.status
-    ).toBe("settled");
+      afterPreUnpaidCancel.snapshot.settlements.find((s) => s.id === 99)?.status
+    ).toBe("open");
 
-    // Canceling paid participant 102 keeps paid item 992 for refund tracking
+    // Pre-canceling paid participant 102 keeps paid item 992 for refund tracking
     const afterPaidCancel = cancelParticipationInSnapshot(
-      afterUnpaidCancel.snapshot,
+      afterPreUnpaidCancel.snapshot,
       1,
-      102
+      102,
+      beforePreDeadline
     );
+    expect(afterPaidCancel.canceled.cancelStatus).toBe("pre");
     expect(
       afterPaidCancel.snapshot.settlementItems.find((i) => i.id === 992)
     ).toBeDefined();
+
+    // Post-canceling unpaid participant 103 keeps unpaid item 993 in settlement
+    const afterPostUnpaidCancel = cancelParticipationInSnapshot(
+      afterPaidCancel.snapshot,
+      1,
+      103,
+      afterPreDeadline
+    );
+    expect(afterPostUnpaidCancel.canceled.cancelStatus).toBe("post");
+    expect(
+      afterPostUnpaidCancel.snapshot.settlementItems.find((i) => i.id === 993)
+    ).toBeDefined();
+    expect(
+      afterPostUnpaidCancel.snapshot.settlements.find((s) => s.id === 99)?.status
+    ).toBe("open");
   });
 
   it("sorts active/upcoming ascending then ended ascending, picks nearest upcoming session, and filters by period", () => {

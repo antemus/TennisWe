@@ -47,6 +47,7 @@ import type {
   Match,
   MatchEloImpact,
   SessionFeeType,
+  SessionParticipant,
   SessionStatus,
   SessionType,
   SetParticipantAttendanceNoticeInput,
@@ -2014,6 +2015,35 @@ export async function updateSettlementItemAmountDb(
     .update({ amount: Math.max(0, Math.floor(amount)) })
     .eq("id", itemId);
   if (error) throw new Error(error.message);
+}
+
+export async function addSettlementItemDb(
+  settlementId: number,
+  participant: Pick<SessionParticipant, "id" | "displayName">,
+  amount: number
+): Promise<void> {
+  const supabase = getClientOrThrow();
+  const { error } = await supabase.from("settlement_items").upsert(
+    {
+      settlement_id: settlementId,
+      participant_id: participant.id,
+      display_name: participant.displayName,
+      weight: 1,
+      amount: Math.max(0, Math.floor(amount || 0)),
+      is_paid: false,
+      paid_at: null,
+    },
+    { onConflict: "settlement_id,participant_id" }
+  );
+  if (error) throw new Error(error.message);
+
+  await supabase
+    .from("settlements")
+    .update({
+      status: "open",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", settlementId);
 }
 
 export async function requestSettlementPaymentDb(itemId: number): Promise<void> {

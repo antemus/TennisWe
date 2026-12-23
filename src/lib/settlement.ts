@@ -257,6 +257,41 @@ export function getSessionSettlementStatusBadge(
   };
 }
 
+export function isPostCanceledParticipant(
+  participant?: Pick<SessionParticipant, "status" | "cancelStatus"> | null
+): boolean {
+  return Boolean(
+    participant &&
+      participant.status === "canceled" &&
+      participant.cancelStatus === "post"
+  );
+}
+
+export function getSettlementTargetParticipants(
+  participants: SessionParticipant[],
+  sessionId: number
+): SessionParticipant[] {
+  return participants.filter(
+    (p) =>
+      p.sessionId === sessionId &&
+      (p.status === "confirmed" || isPostCanceledParticipant(p))
+  );
+}
+
+export function getBlockingPaidSettlementItems(
+  settlementItems: SettlementItem[],
+  participants: SessionParticipant[],
+  settlementId: number
+): SettlementItem[] {
+  const participantById = new Map(participants.map((p) => [p.id, p]));
+  return settlementItems.filter(
+    (item) =>
+      item.settlementId === settlementId &&
+      item.isPaid &&
+      !isPostCanceledParticipant(participantById.get(item.participantId))
+  );
+}
+
 export function upsertSettlementInSnapshot(
   snapshot: ClubSnapshot,
   input: UpsertSettlementInput
@@ -264,8 +299,9 @@ export function upsertSettlementInSnapshot(
   const session = snapshot.sessions.find((s) => s.id === input.sessionId);
   if (!session) throw new Error("모임을 찾을 수 없습니다.");
 
-  const confirmed = snapshot.participants.filter(
-    (p) => p.sessionId === input.sessionId && p.status === "confirmed"
+  const targets = getSettlementTargetParticipants(
+    snapshot.participants,
+    input.sessionId
   );
 
   const cleanBreakdown = input.breakdown
@@ -282,8 +318,8 @@ export function upsertSettlementInSnapshot(
       : 0;
 
   const shares =
-    confirmed.length > 0
-      ? calculateSettlementShares(confirmed, totalAmount, {
+    targets.length > 0
+      ? calculateSettlementShares(targets, totalAmount, {
           mode: input.mode,
           roundingUnit: input.roundingUnit,
           roundingMode: input.roundingMode,
@@ -1537,5 +1573,110 @@ export function updateSettlementItemAmountInSnapshot(
   return {
     ...snapshot,
     settlementItems: nextItems,
+  };
+}
+
+export interface SettlementAmountSummary {
+  totalAmount: number;
+  allocatedAmount: number;
+  diffAmount: number;
+  hasMismatch: boolean;
+  isShortfall: boolean;
+  isSurplus: boolean;
+}
+
+export function getSettlementAmountSummary(
+  settlement: Pick<Settlement, "totalAmount">,
+  items: Pick<SettlementItem, "amount">[]
+): SettlementAmountSummary {
+  const totalAmount = settlement.totalAmount;
+  const allocatedAmount = items.reduce((sum, item) => sum + item.amount, 0);
+  const diffAmount = allocatedAmount - totalAmount;
+  const hasMismatch = items.length > 0 && diffAmount !== 0;
+  return {
+    totalAmount,
+    allocatedAmount,
+    diffAmount,
+    hasMismatch,
+    isShortfall: hasMismatch && diffAmount < 0,
+    isSurplus: hasMismatch && diffAmount > 0,
+  };
+}
+
+export function suggestSettlementAmountForParticipant(
+  settlement: Pick<Settlement, "totalAmount" | "mode" | "guestFixedFee" | "roundingUnit">,
+  session: Pick<TennisSession, "guestFee">,
+  items: Pick<SettlementItem, "amount" | "weight" | "participantId">[],
+  participants: Pick<SessionParticipant, "id" | "isGuest">[],
+  target: Pick<SessionParticipant, "id" | "isGuest">
+): number {
+  if (settlement.mode === "guest_fixed" && target.isGuest) {
+    return Math.max(0, Math.floor(settlement.guestFixedFee ?? session.guestFee ?? 0));
+  }
+  const participantById = new Map(participants.map((p) => [p.id, p]));
+  const referenceRegular = items.find((item) => {
+    const p = participantById.get(item.participantId);
+    return item.weight === 1 && !p?.isGuest;
+  });
+  if (referenceRegular) {
+    return referenceRegular.amount;
+  }
+  if (items.length > 0) {
+    return items[0].amount;
+  }
+  return roundKRW(
+    settlement.totalAmount / Math.max(1, items.length + 1),
+    settlement.roundingUnit || 100,
+    "ceil"
+  );
+}
+
+export function addSettlementItemInSnapshot(
+  snapshot: ClubSnapshot,
+  settlementId: number,
+  participantId: number,
+  amount: number
+): { snapshot: ClubSnapshot; item: SettlementItem } {
+  const settlement = snapshot.settlements.find((st) => st.id === settlementId);
+  if (!settlement) {
+    throw new Error("정산 정보를 찾을 수 없습니다.");
+  }
+  const participant = snapshot.participants.find(
+    (p) => p.id === participantId && p.sessionId === settlement.sessionId
+  );
+  if (!participant) {
+    throw new Error("해당 모임의 참가자를 찾을 수 없습니다.");
+  }
+  const duplicate = snapshot.settlementItems.some(
+    (item) =>
+      item.settlementId === settlementId && item.participantId === participantId
+  );
+  if (duplicate) {
+    throw new Error("이미 정산 목록에 포함된 참가자입니다.");
+  }
+  const normalizedAmount = Math.max(0, Math.floor(amount || 0));
+  const newItem: SettlementItem = {
+    id: nextId(snapshot.settlementItems),
+    settlementId,
+    participantId,
+    displayName: participant.displayName,
+    weight: 1,
+    amount: normalizedAmount,
+    isPaid: false,
+    paymentRequested: false,
+  };
+  const nextItems = [...snapshot.settlementItems, newItem];
+  const thisItems = nextItems.filter((item) => item.settlementId === settlementId);
+  const nextStatus = computeSettlementStatus(thisItems);
+  const nextSettlements = snapshot.settlements.map((st) =>
+    st.id === settlementId ? { ...st, status: nextStatus } : st
+  );
+  return {
+    snapshot: {
+      ...snapshot,
+      settlements: nextSettlements,
+      settlementItems: nextItems,
+    },
+    item: newItem,
   };
 }

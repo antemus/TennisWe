@@ -64,12 +64,14 @@ import {
   addClubLedgerEntriesBulkInSnapshot,
   addClubLedgerEntryInSnapshot,
   addMemberToDuesPeriodInSnapshot,
+  addSettlementItemInSnapshot,
   applyDepositMatchesInSnapshot,
   applyDuesDepositMatchesInSnapshot,
   bulkUpdatePeriodDuesAmountInSnapshot,
   createMembershipDuesPeriodInSnapshot,
   deleteClubLedgerEntryInSnapshot,
   deleteSettlementItemInSnapshot,
+  getBlockingPaidSettlementItems,
   removeMembershipDueInSnapshot,
   requestMembershipDuePaymentInSnapshot,
   requestSettlementPaymentInSnapshot,
@@ -87,6 +89,7 @@ import {
   addMatchDb,
   addMemberToDuesPeriodDb,
   addSessionCommentDb,
+  addSettlementItemDb,
   adminCancelParticipantDb,
   applyDepositMatchesDb,
   applyDuesDepositMatchesDb,
@@ -364,6 +367,12 @@ interface DemoContextValue {
     slug: string,
     settlementId: number,
     itemId: number,
+    amount: number
+  ) => Promise<void>;
+  addSettlementItem: (
+    slug: string,
+    settlementId: number,
+    participantId: number,
     amount: number
   ) => Promise<void>;
   requestSettlementPayment: (
@@ -1408,14 +1417,25 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             },
           ].filter((b) => b.amount > 0)
         : [];
+      const existingSessionSettlement = current.settlements.find(
+        (s) => s.sessionId === sessionId
+      );
+      const hasBlockingPaidItems = existingSessionSettlement
+        ? getBlockingPaidSettlementItems(
+            current.settlementItems,
+            current.participants,
+            existingSessionSettlement.id
+          ).length > 0
+        : false;
       const shouldSyncSettlement =
+        !hasBlockingPaidItems &&
         input.feeType === "split_n" &&
         Boolean(cfg) &&
         (presetBreakdown.length > 0 ||
           Boolean(cfg?.bankInfo?.trim()) ||
           cfg?.splitMode === "guest_fixed" ||
           (input.guestFee ?? 0) > 0 ||
-          current.settlements.some((s) => s.sessionId === sessionId));
+          Boolean(existingSessionSettlement));
 
       const normalizedInput: UpdateSessionInput = {
         ...input,
@@ -2123,6 +2143,36 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [requireSnapshot, getClubMode, runOptimisticLiveMutation, snapshots, persistSnapshots]
   );
 
+  const addSettlementItem = useCallback(
+    async (
+      slug: string,
+      settlementId: number,
+      participantId: number,
+      amount: number
+    ) => {
+      const current = requireSnapshot(slug);
+      const result = addSettlementItemInSnapshot(
+        current,
+        settlementId,
+        participantId,
+        amount
+      );
+      if (getClubMode(slug) === "live") {
+        const participant = current.participants.find(
+          (p) => p.id === participantId
+        );
+        if (!participant) {
+          throw new Error("해당 모임의 참가자를 찾을 수 없습니다.");
+        }
+        await addSettlementItemDb(settlementId, participant, result.item.amount);
+        await refreshClub(slug, { silent: true });
+        return;
+      }
+      persistSnapshots({ ...snapshots, [slug]: result.snapshot });
+    },
+    [requireSnapshot, getClubMode, refreshClub, snapshots, persistSnapshots]
+  );
+
   const requestSettlementPayment = useCallback(
     async (slug: string, settlementId: number, itemId: number) => {
       const current = requireSnapshot(slug);
@@ -2624,6 +2674,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       toggleSettlementItemPaid,
       deleteSettlementItem,
       updateSettlementItemAmount,
+      addSettlementItem,
       requestSettlementPayment,
       applyDepositMatches,
       toggleMembershipDue,
@@ -2689,6 +2740,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       toggleSettlementItemPaid,
       deleteSettlementItem,
       updateSettlementItemAmount,
+      addSettlementItem,
       requestSettlementPayment,
       applyDepositMatches,
       toggleMembershipDue,
