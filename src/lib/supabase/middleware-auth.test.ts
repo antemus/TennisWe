@@ -35,6 +35,13 @@ describe("shouldRefreshSupabaseSessionInMiddleware", () => {
         nowSec
       )
     ).toBe(true);
+    expect(
+      shouldRefreshSupabaseSessionInMiddleware(
+        "/api/courts/share-og",
+        [],
+        nowSec
+      )
+    ).toBe(false);
   });
 
   it("skips refresh when no Supabase auth cookies exist", () => {
