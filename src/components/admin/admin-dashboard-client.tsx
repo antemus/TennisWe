@@ -42,6 +42,7 @@ import {
 } from "@/lib/admin-monitoring";
 import {
   COURT_SHARE_EXPIRY_OPTIONS,
+  buildCourtShareUrl,
   getCourtShareLinkStatus,
   type CourtShareLinkRow,
 } from "@/lib/courts/share-links";
@@ -157,6 +158,9 @@ export function AdminDashboardClient({
     expiresAt: string;
   } | null>(null);
   const [copiedShareUrl, setCopiedShareUrl] = useState<boolean>(false);
+  const [copiedShareLinkId, setCopiedShareLinkId] = useState<number | null>(
+    null
+  );
   const [revokingShareIds, setRevokingShareIds] = useState<
     Record<number, boolean>
   >({});
@@ -434,6 +438,22 @@ export function AdminDashboardClient({
     }
   }
 
+  async function handleCopyExistingShareLink(link: CourtShareLinkRow) {
+    if (!link.shareToken) return;
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const url = buildCourtShareUrl(origin, link.shareToken);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedShareLinkId(link.id);
+      window.setTimeout(() => {
+        setCopiedShareLinkId((prev) => (prev === link.id ? null : prev));
+      }, 2000);
+    } catch {
+      setShareLinksError("클립보드 복사에 실패했습니다. 다시 시도해 주세요.");
+    }
+  }
+
   async function handleRevokeShareLink(linkId: number) {
     setShareLinksError(null);
     setRevokingShareIds((prev) => ({ ...prev, [linkId]: true }));
@@ -684,7 +704,7 @@ export function AdminDashboardClient({
                     className="mt-2 w-full rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-800 outline-none"
                   />
                   <p className="mt-1.5 text-[10px] text-emerald-800">
-                    보안상 원본 링크는 생성 직후에만 표시됩니다. 지금 복사해서 공유해 주세요.
+                    사용 중인 링크는 아래 목록에서도 언제든 다시 복사할 수 있습니다.
                   </p>
                 </div>
               )}
@@ -763,18 +783,41 @@ export function AdminDashboardClient({
                             </td>
                             <td className="py-2 pl-2 text-right whitespace-nowrap">
                               {status === "active" ? (
-                                <button
-                                  type="button"
-                                  disabled={Boolean(revokingShareIds[link.id])}
-                                  onClick={() =>
-                                    void handleRevokeShareLink(link.id)
-                                  }
-                                  className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
-                                >
-                                  {revokingShareIds[link.id]
-                                    ? "처리 중..."
-                                    : "즉시 폐기"}
-                                </button>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {link.shareToken && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleCopyExistingShareLink(link)
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800 transition hover:bg-teal-100"
+                                    >
+                                      {copiedShareLinkId === link.id ? (
+                                        <>
+                                          <Check className="h-3 w-3" />
+                                          복사됨
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Copy className="h-3 w-3" />
+                                          복사
+                                        </>
+                                      )}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(revokingShareIds[link.id])}
+                                    onClick={() =>
+                                      void handleRevokeShareLink(link.id)
+                                    }
+                                    className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                                  >
+                                    {revokingShareIds[link.id]
+                                      ? "처리 중..."
+                                      : "즉시 폐기"}
+                                  </button>
+                                </div>
                               ) : (
                                 <span className="text-[10px] text-slate-400">
                                   -

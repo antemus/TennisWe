@@ -53,12 +53,29 @@ export async function POST(request: NextRequest) {
   const tokenHash = hashCourtShareToken(rawToken);
   const tokenPrefix = rawToken.slice(0, 6);
 
-  const { data, error } = await supabase.rpc("create_court_share_link", {
+  let { data, error } = await supabase.rpc("create_court_share_link", {
     p_token_hash: tokenHash,
     p_token_prefix: tokenPrefix,
     p_label: label,
     p_expires_in_hours: expiresInHours,
+    p_share_token: rawToken,
   });
+
+  if (
+    error &&
+    (error.code === "PGRST202" ||
+      error.message.includes("p_share_token") ||
+      error.message.includes("Could not find the function"))
+  ) {
+    const retry = await supabase.rpc("create_court_share_link", {
+      p_token_hash: tokenHash,
+      p_token_prefix: tokenPrefix,
+      p_label: label,
+      p_expires_in_hours: expiresInHours,
+    });
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error || !data) {
     const message = error?.message ?? "임시 공유 링크를 생성하지 못했습니다.";
@@ -73,7 +90,10 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json(
     {
-      link: mapRawCourtShareLink(data),
+      link: {
+        ...mapRawCourtShareLink(data),
+        shareToken: rawToken,
+      },
       token: rawToken,
       sharePath: `/courts/share/${rawToken}`,
     },

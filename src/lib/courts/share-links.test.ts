@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildCourtShareUrl,
   clampShareExpiryHours,
   getCourtShareLinkStatus,
   isValidCourtShareTokenFormat,
@@ -59,11 +60,16 @@ describe("courts/share-links", () => {
     ).toBe("revoked");
   });
 
-  it("maps raw RPC rows safely", () => {
+  it("maps raw RPC rows safely and builds share URLs", () => {
+    expect(
+      buildCourtShareUrl("https://tenniswe.irunda.co.kr/", "AbCdEf12345678901234")
+    ).toBe("https://tenniswe.irunda.co.kr/courts/share/AbCdEf12345678901234");
+
     const mapped = mapRawCourtShareLink({
       id: 7,
       label: "주말 번개방",
       token_prefix: "AbCdEf",
+      share_token: "AbCdEf12345678901234",
       expires_at: "2026-12-26T12:00:00Z",
       revoked_at: null,
       use_count: 3,
@@ -74,11 +80,24 @@ describe("courts/share-links", () => {
       id: 7,
       label: "주말 번개방",
       tokenPrefix: "AbCdEf",
+      shareToken: "AbCdEf12345678901234",
       expiresAt: "2026-12-26T12:00:00Z",
       revokedAt: null,
       useCount: 3,
       lastUsedAt: "2026-12-25T13:00:00Z",
       createdAt: "2026-12-25T11:00:00Z",
     });
+
+    const withoutToken = mapRawCourtShareLink({
+      id: 8,
+      label: "이전 링크",
+      token_prefix: "XyZ123",
+      expires_at: "2026-12-26T12:00:00Z",
+      revoked_at: null,
+      use_count: 1,
+      last_used_at: null,
+      created_at: "2026-12-25T11:00:00Z",
+    });
+    expect(withoutToken.shareToken).toBeNull();
   });
 });

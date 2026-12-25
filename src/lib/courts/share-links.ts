@@ -12,11 +12,16 @@ export interface CourtShareLinkRow {
   id: number;
   label: string;
   tokenPrefix: string;
+  shareToken: string | null;
   expiresAt: string;
   revokedAt: string | null;
   useCount: number;
   lastUsedAt: string | null;
   createdAt: string;
+}
+
+export function buildCourtShareUrl(origin: string, token: string): string {
+  return `${origin.replace(/\/+$/, "")}/courts/share/${token}`;
 }
 
 export type CourtShareLinkStatus = "active" | "expired" | "revoked";
@@ -56,6 +61,10 @@ export function mapRawCourtShareLink(raw: unknown): CourtShareLinkRow {
     id: Number.isFinite(id) ? id : 0,
     label: typeof r.label === "string" ? r.label : "",
     tokenPrefix: typeof r.token_prefix === "string" ? r.token_prefix : "",
+    shareToken:
+      typeof r.share_token === "string" && r.share_token
+        ? r.share_token
+        : null,
     expiresAt: typeof r.expires_at === "string" ? r.expires_at : "",
     revokedAt:
       typeof r.revoked_at === "string" && r.revoked_at ? r.revoked_at : null,
