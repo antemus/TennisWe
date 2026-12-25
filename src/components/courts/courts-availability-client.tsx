@@ -7,7 +7,9 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  LayoutGrid,
   RefreshCw,
+  Table2,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1225,6 +1227,10 @@ function FacilityDetailView({
   onlyIndoor: boolean;
   periodFilter: PeriodFilter;
 }) {
+  const [mobileViewMode, setMobileViewMode] = useState<"table" | "card">(
+    "table"
+  );
+
   if (!data) {
     return (
       <div className="flex flex-col items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-12 text-center text-xs text-slate-500 shadow-xs">
@@ -1286,6 +1292,29 @@ function FacilityDetailView({
       ? " · 연속 3시간 블록 기준 (빈자리 클릭 시 해당 코트 예약 화면 이동)"
       : " · 빈자리 클릭 시 해당 코트 예약 화면 이동";
 
+  const munsuSingleHourNotes =
+    facility.engine === "uic-fmcs"
+      ? visibleCourts
+          .filter((c) => !sessions.some((s) => Boolean(c.sessions?.[s.num])))
+          .map((c) => {
+            const availHours = (c.hourlySlots ?? [])
+              .filter((h) => h.available)
+              .map((h) => h.title);
+            return availHours.length > 0
+              ? { courtId: c.courtId, courtName: c.name, availHours }
+              : null;
+          })
+          .filter(
+            (
+              item
+            ): item is {
+              courtId: string;
+              courtName: string;
+              availHours: string[];
+            } => item !== null
+          )
+      : [];
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
@@ -1323,76 +1352,183 @@ function FacilityDetailView({
         </div>
       ) : (
         <>
-          {/* Desktop Matrix Table */}
-          <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs md:block">
-            <table className="w-full border-collapse text-center text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-600">
-                  <th className="sticky left-0 z-10 border-r border-slate-200 bg-slate-50 px-3 py-2.5 text-left whitespace-nowrap">
-                    코트
-                  </th>
-                  {sessions.map((s) => (
-                    <th
-                      key={s.num}
-                      title={s.label}
-                      className="px-2 py-2.5 whitespace-nowrap"
-                    >
-                      {s.shortLabel}
+          {/* Mobile View Toggle */}
+          <div className="flex items-center justify-between gap-2 px-0.5 md:hidden">
+            <span className="text-[11px] font-medium text-slate-500">
+              {mobileViewMode === "table"
+                ? "좌우 스크롤 · '가능' 클릭 시 예약 이동"
+                : "코트별 카드 보기"}
+            </span>
+            <div
+              role="group"
+              aria-label="모바일 보기 방식"
+              className="flex shrink-0 rounded-lg bg-slate-200/80 p-0.5 text-[11px] font-bold"
+            >
+              <button
+                type="button"
+                aria-pressed={mobileViewMode === "table"}
+                onClick={() => setMobileViewMode("table")}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition",
+                  mobileViewMode === "table"
+                    ? "bg-white text-teal-800 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                )}
+              >
+                <Table2 className="h-3 w-3" />
+                <span>표</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={mobileViewMode === "card"}
+                onClick={() => setMobileViewMode("card")}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition",
+                  mobileViewMode === "card"
+                    ? "bg-white text-teal-800 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                )}
+              >
+                <LayoutGrid className="h-3 w-3" />
+                <span>카드</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Matrix Table (Desktop always, Mobile default) */}
+          <div
+            className={cn(
+              mobileViewMode === "table" ? "block" : "hidden md:block"
+            )}
+          >
+            <div className="max-h-[72dvh] overflow-auto rounded-2xl border border-slate-200 bg-white shadow-xs md:max-h-none">
+              <table className="w-full border-collapse text-center text-xs">
+                <thead>
+                  <tr className="bg-slate-50 text-[10px] font-bold text-slate-600 sm:text-[11px]">
+                    <th className="sticky top-0 left-0 z-30 border-r border-b border-slate-200 bg-slate-50 px-2 py-2 text-left text-[11px] font-bold whitespace-nowrap text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] sm:px-3 sm:py-2.5">
+                      코트
                     </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {visibleCourts.map((c) => (
-                  <tr key={c.courtId} className="hover:bg-slate-50/70">
-                    <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-3 py-2 text-left whitespace-nowrap">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 font-bold text-slate-900">
-                          {c.shortName}
-                          {c.indoor && facility.hasIndoorFilter && (
-                            <span className="rounded bg-sky-100 px-1 py-0.2 text-[10px] font-bold text-sky-800">
-                              실내
-                            </span>
-                          )}
-                        </span>
-                        <a
-                          href={c.bookingUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[10px] font-bold text-teal-700 hover:underline"
-                        >
-                          예약 ↗
-                        </a>
-                      </div>
-                    </td>
                     {sessions.map((s) => {
-                      const avail = Boolean(c.sessions?.[s.num]);
+                      const shouldStack =
+                        s.shortLabel.includes("~") && s.shortLabel.length > 6;
+                      const [startPart, endPart] = shouldStack
+                        ? s.shortLabel.split("~")
+                        : [s.shortLabel, ""];
                       return (
-                        <td key={s.num} className="px-1.5 py-2">
-                          {avail ? (
+                        <th
+                          key={s.num}
+                          title={s.label}
+                          className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50 px-1 py-2 text-[10px] font-bold whitespace-nowrap text-slate-600 sm:px-2 sm:py-2.5 sm:text-[11px]"
+                        >
+                          {shouldStack ? (
+                            <>
+                              <span className="block leading-tight sm:inline">
+                                {startPart}
+                              </span>
+                              <span className="block text-[9px] leading-tight font-semibold text-slate-500 sm:inline sm:text-[11px] sm:font-bold sm:text-slate-600">
+                                ~{endPart}
+                              </span>
+                            </>
+                          ) : (
+                            s.shortLabel
+                          )}
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {visibleCourts.map((c) => {
+                    const mobileCourtLabel = facility.hasIndoorFilter
+                      ? c.shortName.replace(/\((실내|실외)\)$/, "")
+                      : c.shortName;
+                    return (
+                      <tr key={c.courtId} className="hover:bg-slate-50/70">
+                        <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-2 py-1.5 text-left whitespace-nowrap shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] sm:px-3 sm:py-2">
+                          <a
+                            href={c.bookingUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`${c.name} 공식 예약 페이지로 이동`}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-900 hover:text-teal-700 hover:underline sm:hidden"
+                          >
+                            <span>{mobileCourtLabel}</span>
+                            {c.indoor && facility.hasIndoorFilter && (
+                              <span className="rounded bg-sky-100 px-1 py-0.2 text-[9px] font-bold text-sky-800">
+                                실내
+                              </span>
+                            )}
+                          </a>
+                          <div className="hidden items-center justify-between gap-2 sm:flex">
+                            <span className="inline-flex items-center gap-1 font-bold text-slate-900">
+                              {c.shortName}
+                              {c.indoor && facility.hasIndoorFilter && (
+                                <span className="rounded bg-sky-100 px-1 py-0.2 text-[10px] font-bold text-sky-800">
+                                  실내
+                                </span>
+                              )}
+                            </span>
                             <a
                               href={c.bookingUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              title={`${c.name} ${s.label} 예약하러 가기`}
-                              className="inline-block rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:bg-emerald-100"
+                              className="text-[10px] font-bold text-teal-700 hover:underline"
                             >
-                              가능
+                              예약 ↗
                             </a>
-                          ) : (
-                            <span className="text-slate-300">—</span>
-                          )}
+                          </div>
                         </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                        {sessions.map((s) => {
+                          const avail = Boolean(c.sessions?.[s.num]);
+                          return (
+                            <td key={s.num} className="px-1 py-1.5 sm:px-1.5 sm:py-2">
+                              {avail ? (
+                                <a
+                                  href={c.bookingUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={`${c.name} ${s.label} 예약하러 가기`}
+                                  className="inline-flex min-h-[28px] min-w-[36px] items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:bg-emerald-100 active:bg-emerald-200 sm:min-w-[44px] sm:rounded-lg sm:px-2.5"
+                                >
+                                  가능
+                                </a>
+                              ) : (
+                                <span className="text-[11px] text-slate-300">—</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {munsuSingleHourNotes.length > 0 && (
+              <details className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900">
+                <summary className="cursor-pointer font-bold">
+                  잔여 1시간 슬롯(3시간 연속 미충족) {munsuSingleHourNotes.length}
+                  개 코트 보기
+                </summary>
+                <ul className="mt-1.5 space-y-1 border-t border-amber-200/70 pt-1.5">
+                  {munsuSingleHourNotes.map((note) => (
+                    <li key={note.courtId}>
+                      <span className="font-bold">{note.courtName}:</span>{" "}
+                      {note.availHours.join(", ")}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
 
           {/* Mobile Court Cards */}
-          <div className="space-y-2.5 md:hidden">
+          <div
+            className={cn(
+              mobileViewMode === "card" ? "space-y-2.5 md:hidden" : "hidden"
+            )}
+          >
             {visibleCourts.map((c) => {
               const matched = sessions.filter((s) =>
                 Boolean(c.sessions?.[s.num])
