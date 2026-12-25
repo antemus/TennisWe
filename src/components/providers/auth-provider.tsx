@@ -1,15 +1,23 @@
 "use client";
 
 import type { User } from "@supabase/supabase-js";
+import { usePathname } from "next/navigation";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
+import {
+  LAST_SEEN_TOUCH_INTERVAL_MS,
+  readLastSeenTouchMs,
+  shouldTouchLastSeen,
+  writeLastSeenTouchMs,
+} from "@/lib/last-seen";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isMissingSchemaError } from "@/lib/supabase/client-helper";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -149,9 +157,12 @@ function isSameAuthUser(prev: User | null, next: User | null): boolean {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const isLiveAuth = isSupabaseConfigured();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(isLiveAuth);
+  const [authVerified, setAuthVerified] = useState<boolean>(!isLiveAuth);
+  const touchInFlightRef = useRef<boolean>(false);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState<boolean>(false);
   const [userProfile, setUserProfile] = useState<UserProfile>(EMPTY_PROFILE);
   const [profileLoaded, setProfileLoaded] = useState<boolean>(!isLiveAuth);
@@ -169,6 +180,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isLiveAuth) {
       setLoading(false);
+      setAuthVerified(true);
       setProfileLoaded(true);
       return;
     }
@@ -176,6 +188,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const supabase = createBrowserSupabaseClient();
     if (!supabase) {
       setLoading(false);
+      setAuthVerified(true);
       setProfileLoaded(true);
       return;
     }
@@ -203,6 +216,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser((prev) => (isSameAuthUser(prev, nextUser) ? prev : nextUser));
       } finally {
         if (active) {
+          setAuthVerified(true);
           setLoading(false);
         }
       }
@@ -214,6 +228,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!active || event === "INITIAL_SESSION") return;
       const nextUser = session?.user ?? null;
       setUser((prev) => (isSameAuthUser(prev, nextUser) ? prev : nextUser));
+      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
+        setAuthVerified(true);
+      } else if (event === "SIGNED_OUT") {
+        setAuthVerified(false);
+      }
     });
 
     return () => {
@@ -228,6 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await supabase.auth.signOut();
     }
     setUser(null);
+    setAuthVerified(false);
     setIsPlatformAdmin(false);
     setUserProfile(EMPTY_PROFILE);
   }, []);
@@ -266,44 +286,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [isLiveAuth, loading, userId]);
 
   useEffect(() => {
-    if (loading || !isLiveAuth || !userId || typeof window === "undefined") {
+    if (
+      loading ||
+      !authVerified ||
+      !isLiveAuth ||
+      !userId ||
+      typeof window === "undefined"
+    ) {
       return;
     }
-    if (window.location.pathname.startsWith("/admin") || navigator.webdriver) {
+    if (navigator.webdriver) {
       return;
     }
     const supabase = createBrowserSupabaseClient();
     if (!supabase) return;
 
-    const storageKey = `tenniswe:last-seen:${userId}`;
-    const TOUCH_INTERVAL_MS = 30 * 60 * 1000;
-
-    const touchIfNeeded = () => {
+    const touchIfNeeded = async () => {
       if (document.visibilityState !== "visible") return;
-      if (window.location.pathname.startsWith("/admin")) return;
-      try {
-        const lastRaw = window.localStorage.getItem(storageKey);
-        const lastMs = lastRaw ? Number(lastRaw) : 0;
-        if (Number.isFinite(lastMs) && Date.now() - lastMs < TOUCH_INTERVAL_MS) {
-          return;
-        }
-        window.localStorage.setItem(storageKey, String(Date.now()));
-      } catch {
-        // Ignore storage failures
+      if (touchInFlightRef.current) return;
+      const lastMs = readLastSeenTouchMs(window.localStorage, userId);
+      if (!shouldTouchLastSeen(lastMs)) {
+        return;
       }
-      void supabase.rpc("touch_my_last_seen").then(
-        () => {},
-        () => {}
-      );
+      touchInFlightRef.current = true;
+      try {
+        const { error } = await supabase.rpc("touch_my_last_seen");
+        if (!error) {
+          writeLastSeenTouchMs(window.localStorage, userId);
+        }
+      } catch {
+        // Keep localStorage unset on failure so subsequent visits retry
+      } finally {
+        touchInFlightRef.current = false;
+      }
     };
 
-    const timerId = window.setTimeout(touchIfNeeded, 2000);
-    document.addEventListener("visibilitychange", touchIfNeeded);
-    return () => {
-      window.clearTimeout(timerId);
-      document.removeEventListener("visibilitychange", touchIfNeeded);
+    const handleVisibilityOrFocus = () => {
+      void touchIfNeeded();
     };
-  }, [isLiveAuth, loading, userId]);
+
+    void touchIfNeeded();
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    const intervalId = window.setInterval(
+      handleVisibilityOrFocus,
+      LAST_SEEN_TOUCH_INTERVAL_MS
+    );
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [authVerified, isLiveAuth, loading, pathname, userId]);
 
   const { displayName, avatarUrl } = useMemo(() => resolveUserMeta(user), [user]);
 

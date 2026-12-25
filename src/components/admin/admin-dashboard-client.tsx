@@ -631,7 +631,7 @@ export function AdminDashboardClient({
           </div>
           <p className="mt-2 text-[10px] text-slate-500">
             숫자를 누르면 아래 가입 회원 리스트에서 해당 명단을 바로 확인할 수 있습니다. ·
-            최근 접속일시는 30분 간격으로 경량 갱신됩니다. · 순 방문자(UV)/페이지뷰(PV)는 상단 Vercel Analytics에서 확인하세요.
+            최근 접속일시는 10분 간격으로 경량 갱신됩니다. · 순 방문자(UV)/페이지뷰(PV)는 상단 Vercel Analytics에서 확인하세요.
           </p>
         </section>
 
