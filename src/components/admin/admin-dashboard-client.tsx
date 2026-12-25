@@ -6,8 +6,11 @@ import {
   BarChart3,
   CalendarDays,
   CalendarSearch,
+  Check,
   ChevronLeft,
+  Copy,
   ExternalLink,
+  Link2,
   Lock,
   Monitor,
   Radio,
@@ -37,8 +40,16 @@ import {
   type PlatformAdminDashboard,
 } from "@/lib/admin-monitoring";
 import {
+  COURT_SHARE_EXPIRY_OPTIONS,
+  getCourtShareLinkStatus,
+  type CourtShareLinkRow,
+} from "@/lib/courts/share-links";
+import {
+  createCourtShareLinkClient,
+  fetchCourtShareLinksClient,
   fetchPlatformAdminDashboardClient,
   fetchPlatformAdminUsersClient,
+  revokeCourtShareLinkClient,
   setCourtAvailabilityAccessClient,
 } from "@/lib/supabase/admin-repository";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
@@ -133,6 +144,20 @@ export function AdminDashboardClient({
     Record<string, boolean>
   >({});
   const [courtToggleError, setCourtToggleError] = useState<string | null>(null);
+  const [shareLinks, setShareLinks] = useState<CourtShareLinkRow[]>([]);
+  const [shareLinksLoading, setShareLinksLoading] = useState<boolean>(true);
+  const [shareLinksError, setShareLinksError] = useState<string | null>(null);
+  const [shareLabelInput, setShareLabelInput] = useState<string>("");
+  const [shareExpiryHours, setShareExpiryHours] = useState<number>(24);
+  const [creatingShareLink, setCreatingShareLink] = useState<boolean>(false);
+  const [createdShareUrl, setCreatedShareUrl] = useState<{
+    url: string;
+    expiresAt: string;
+  } | null>(null);
+  const [copiedShareUrl, setCopiedShareUrl] = useState<boolean>(false);
+  const [revokingShareIds, setRevokingShareIds] = useState<
+    Record<number, boolean>
+  >({});
   const usersSectionRef = useRef<HTMLElement | null>(null);
   const usersRequestSeqRef = useRef(0);
   const skipNextSearchEffectRef = useRef(true);
@@ -252,6 +277,25 @@ export function AdminDashboardClient({
     return () => window.clearTimeout(timerId);
   }, [appliedUserQuery, loadUsers, userFilter, userQueryInput]);
 
+  const loadShareLinks = useCallback(async () => {
+    setShareLinksLoading(true);
+    setShareLinksError(null);
+    try {
+      const items = await fetchCourtShareLinksClient(50);
+      setShareLinks(items);
+    } catch (err) {
+      setShareLinksError(
+        getErrorMessage(err, "임시 공유 링크 목록을 불러오지 못했습니다.")
+      );
+    } finally {
+      setShareLinksLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadShareLinks();
+  }, [loadShareLinks]);
+
   async function handleRefresh(nextDays = days) {
     setRefreshing(true);
     setErrorMsg(null);
@@ -259,12 +303,15 @@ export function AdminDashboardClient({
       const updated = await fetchPlatformAdminDashboardClient(nextDays);
       setData(updated);
       setDays(nextDays >= 30 ? 30 : 14);
-      await loadUsers({
-        filter: userFilter,
-        query: appliedUserQuery,
-        offset: 0,
-        append: false,
-      });
+      await Promise.all([
+        loadUsers({
+          filter: userFilter,
+          query: appliedUserQuery,
+          offset: 0,
+          append: false,
+        }),
+        loadShareLinks(),
+      ]);
     } catch (err) {
       setErrorMsg(getErrorMessage(err, "데이터를 새로고침하지 못했습니다."));
     } finally {
@@ -344,6 +391,67 @@ export function AdminDashboardClient({
       setUpdatingCourtUserIds((prev) => {
         const next = { ...prev };
         delete next[targetUserId];
+        return next;
+      });
+    }
+  }
+
+  async function handleCreateShareLink() {
+    setCreatingShareLink(true);
+    setShareLinksError(null);
+    setCopiedShareUrl(false);
+    try {
+      const created = await createCourtShareLinkClient({
+        label: shareLabelInput.trim(),
+        expiresInHours: shareExpiryHours,
+      });
+      const origin =
+        typeof window !== "undefined" ? window.location.origin : "";
+      setCreatedShareUrl({
+        url: `${origin}${created.sharePath}`,
+        expiresAt: created.link.expiresAt,
+      });
+      setShareLabelInput("");
+      setShareLinks((prev) => [created.link, ...prev]);
+    } catch (err) {
+      setShareLinksError(
+        getErrorMessage(err, "임시 공유 링크를 생성하지 못했습니다.")
+      );
+    } finally {
+      setCreatingShareLink(false);
+    }
+  }
+
+  async function handleCopyShareUrl(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedShareUrl(true);
+      window.setTimeout(() => setCopiedShareUrl(false), 2000);
+    } catch {
+      setShareLinksError("클립보드 복사에 실패했습니다. 링크를 직접 복사해 주세요.");
+    }
+  }
+
+  async function handleRevokeShareLink(linkId: number) {
+    setShareLinksError(null);
+    setRevokingShareIds((prev) => ({ ...prev, [linkId]: true }));
+    try {
+      const revoked = await revokeCourtShareLinkClient(linkId);
+      setShareLinks((prev) =>
+        prev.map((item) =>
+          item.id === revoked.id
+            ? { ...item, revokedAt: revoked.revokedAt }
+            : item
+        )
+      );
+    } catch (err) {
+      setShareLinksError(
+        getErrorMessage(err, "임시 공유 링크를 폐기하지 못했습니다.")
+      );
+    } finally {
+      setRevokingShareIds((prev) => {
+        const next = { ...prev };
+        delete next[linkId];
         return next;
       });
     }
@@ -982,6 +1090,179 @@ export function AdminDashboardClient({
                           >
                             {isActive ? "활성" : "휴면"}
                           </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* Temporary Court Share Links */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+              <Link2 className="h-4 w-4 text-teal-700" />
+              코트 빈자리 임시 공유 링크
+            </h2>
+            <span className="text-[11px] font-medium text-slate-500">
+              로그인 없이 만료 전까지 조회 허용 · 즉시 폐기 가능
+            </span>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input
+              aria-label="임시 공유 링크 메모"
+              type="text"
+              maxLength={80}
+              value={shareLabelInput}
+              onChange={(e) => setShareLabelInput(e.target.value)}
+              placeholder="예: 주말 번개방 공유 (선택)"
+              className="min-w-[180px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs outline-none focus:border-teal-600 focus:bg-white"
+            />
+            <select
+              aria-label="공유 링크 유효기간"
+              value={shareExpiryHours}
+              onChange={(e) => setShareExpiryHours(Number(e.target.value) || 24)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600"
+            >
+              {COURT_SHARE_EXPIRY_OPTIONS.map((opt) => (
+                <option key={opt.hours} value={opt.hours}>
+                  유효기간 {opt.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={creatingShareLink}
+              onClick={() => void handleCreateShareLink()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              {creatingShareLink ? "생성 중..." : "임시 링크 생성"}
+            </button>
+          </div>
+
+          {createdShareUrl && (
+            <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-bold text-emerald-900">
+                  새 임시 공유 링크가 생성되었습니다 · 만료{" "}
+                  {formatDateTimeKst(createdShareUrl.expiresAt)} KST
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyShareUrl(createdShareUrl.url)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-emerald-800"
+                >
+                  {copiedShareUrl ? (
+                    <>
+                      <Check className="h-3 w-3" />
+                      복사됨
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" />
+                      링크 복사
+                    </>
+                  )}
+                </button>
+              </div>
+              <input
+                type="text"
+                readOnly
+                aria-label="생성된 임시 공유 링크"
+                value={createdShareUrl.url}
+                onFocus={(e) => e.currentTarget.select()}
+                className="mt-2 w-full rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-800 outline-none"
+              />
+              <p className="mt-1.5 text-[10px] text-emerald-800">
+                보안상 원본 링크는 생성 직후에만 표시됩니다. 지금 복사해서 공유해 주세요.
+              </p>
+            </div>
+          )}
+
+          {shareLinksError && (
+            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+              {shareLinksError}
+            </div>
+          )}
+
+          {shareLinksLoading ? (
+            <p className="mt-3 rounded-xl bg-slate-50 p-3 text-center text-xs text-slate-500">
+              공유 링크 목록을 불러오는 중입니다...
+            </p>
+          ) : shareLinks.length === 0 ? (
+            <p className="mt-3 rounded-xl bg-slate-50 p-3 text-center text-xs text-slate-500">
+              발급된 임시 공유 링크가 없습니다.
+            </p>
+          ) : (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[600px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+                    <th className="py-2 pr-2 font-semibold">상태</th>
+                    <th className="px-2 py-2 font-semibold">메모</th>
+                    <th className="px-2 py-2 font-semibold">토큰</th>
+                    <th className="px-2 py-2 text-right font-semibold">만료시각</th>
+                    <th className="px-2 py-2 text-right font-semibold">조회</th>
+                    <th className="py-2 pl-2 text-right font-semibold">관리</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {shareLinks.map((link) => {
+                    const status = getCourtShareLinkStatus(link);
+                    return (
+                      <tr key={link.id} className="hover:bg-slate-50/80">
+                        <td className="py-2 pr-2 whitespace-nowrap">
+                          <span
+                            className={cn(
+                              "inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold",
+                              status === "active"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : status === "revoked"
+                                  ? "bg-rose-100 text-rose-700"
+                                  : "bg-slate-100 text-slate-600"
+                            )}
+                          >
+                            {status === "active"
+                              ? "사용중"
+                              : status === "revoked"
+                                ? "폐기됨"
+                                : "만료"}
+                          </span>
+                        </td>
+                        <td className="px-2 py-2 font-semibold text-slate-800">
+                          {link.label || (
+                            <span className="font-normal text-slate-400">
+                              메모 없음
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-2 py-2 font-mono text-[11px] text-slate-500">
+                          {link.tokenPrefix}…
+                        </td>
+                        <td className="px-2 py-2 text-right text-[11px] whitespace-nowrap text-slate-600">
+                          {formatDateTimeKst(link.expiresAt)}
+                        </td>
+                        <td className="px-2 py-2 text-right text-[11px] whitespace-nowrap text-slate-600">
+                          {link.useCount}회
+                        </td>
+                        <td className="py-2 pl-2 text-right whitespace-nowrap">
+                          {status === "active" ? (
+                            <button
+                              type="button"
+                              disabled={Boolean(revokingShareIds[link.id])}
+                              onClick={() => void handleRevokeShareLink(link.id)}
+                              className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                            >
+                              {revokingShareIds[link.id] ? "처리 중..." : "즉시 폐기"}
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-slate-400">-</span>
+                          )}
                         </td>
                       </tr>
                     );

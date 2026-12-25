@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 
 interface CourtsAvailabilityClientProps {
   initialMeta: CourtsMetaResponse;
+  shareAccess?: { expiresAt: string; label: string } | null;
 }
 
 type PeriodFilter = "all" | SessionPeriod;
@@ -76,6 +77,23 @@ function formatTimeKst(isoStr: string | null): string {
   }
 }
 
+function formatExpiryKst(isoStr: string): string {
+  try {
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return "";
+    return new Intl.DateTimeFormat("ko-KR", {
+      timeZone: "Asia/Seoul",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(d);
+  } catch {
+    return "";
+  }
+}
+
 function filterSessions(
   sessions: SessionConfig[],
   periodFilter: PeriodFilter
@@ -93,6 +111,7 @@ const PERIOD_OPTIONS: { value: PeriodFilter; label: string }[] = [
 
 export function CourtsAvailabilityClient({
   initialMeta,
+  shareAccess = null,
 }: CourtsAvailabilityClientProps) {
   const { facilities, kstToday, kstTomorrow } = initialMeta;
   const facilityById = useMemo(
@@ -241,6 +260,15 @@ export function CourtsAvailabilityClient({
           cache: "no-store",
         });
         const data = await res.json();
+        if (res.status === 401 || res.status === 403) {
+          if (reqDate !== selectedDateRef.current) return;
+          setAutoRefreshSec(0);
+          setNotice({
+            type: "error",
+            text: "임시 공유 링크가 만료되었거나 접근 권한이 취소되었습니다.",
+          });
+          return;
+        }
         if (!res.ok) {
           throw new Error(
             (data as { error?: string })?.error || `HTTP ${res.status}`
@@ -547,6 +575,13 @@ export function CourtsAvailabilityClient({
               <p className="text-xs text-slate-500">
                 울주실내 · 두왕·남산 · 야음 · 문수 실시간 현황
               </p>
+              {shareAccess && (
+                <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200">
+                  <span>임시 공유 링크</span>
+                  <span>·</span>
+                  <span>만료 {formatExpiryKst(shareAccess.expiresAt)}</span>
+                </p>
+              )}
             </div>
           </div>
 

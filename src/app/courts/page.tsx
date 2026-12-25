@@ -31,6 +31,11 @@ export default async function CourtsAvailabilityPage() {
         kstToday: getKstTodayStr(),
         kstTomorrow: getKstTomorrowStr(),
       }}
+      shareAccess={
+        access.accessType === "share_link"
+          ? { expiresAt: access.shareExpiresAt, label: access.shareLabel }
+          : null
+      }
     />
   );
 }

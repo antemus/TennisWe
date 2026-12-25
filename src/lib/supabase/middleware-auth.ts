@@ -108,6 +108,7 @@ export function shouldRefreshSupabaseSessionInMiddleware(
   if (
     pathname === "/admin" ||
     pathname.startsWith("/admin/") ||
+    pathname.startsWith("/api/admin/") ||
     pathname === "/courts" ||
     pathname.startsWith("/courts/") ||
     pathname.startsWith("/api/courts/")
