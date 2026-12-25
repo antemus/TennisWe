@@ -105,7 +105,13 @@ export function shouldRefreshSupabaseSessionInMiddleware(
   cookies: readonly { name: string; value: string }[],
   nowSec = Math.floor(Date.now() / 1000)
 ): boolean {
-  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+  if (
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/") ||
+    pathname === "/courts" ||
+    pathname.startsWith("/courts/") ||
+    pathname.startsWith("/api/courts/")
+  ) {
     return true;
   }
 

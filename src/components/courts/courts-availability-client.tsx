@@ -1,0 +1,1474 @@
+"use client";
+
+import Link from "next/link";
+import {
+  ArrowLeft,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  RefreshCw,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  AllFacilitiesAvailabilityResult,
+  CourtsMetaResponse,
+  DayStatus,
+  FacilityAvailabilityResult,
+  FacilityCalendarResult,
+  FacilityConfig,
+  SessionConfig,
+  SessionPeriod,
+} from "@/lib/courts/types";
+import { cn } from "@/lib/utils";
+
+interface CourtsAvailabilityClientProps {
+  initialMeta: CourtsMetaResponse;
+}
+
+type PeriodFilter = "all" | SessionPeriod;
+
+const DAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
+const AUTO_REFRESH_IDLE_LIMIT_MS = 15 * 60 * 1000;
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+function parseYmd(dateStr: string) {
+  const [y, m, d] = String(dateStr).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return { y, m, d, dow: dt.getUTCDay() };
+}
+
+function addDaysStr(dateStr: string, delta: number): string {
+  const { y, m, d } = parseYmd(dateStr);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+
+function diffDaysStr(startDateStr: string, endDateStr: string): number {
+  const s = parseYmd(startDateStr);
+  const e = parseYmd(endDateStr);
+  const sMs = Date.UTC(s.y, s.m - 1, s.d);
+  const eMs = Date.UTC(e.y, e.m - 1, e.d);
+  return Math.round((eMs - sMs) / (24 * 60 * 60 * 1000));
+}
+
+function formatDateKo(dateStr: string): string {
+  const { m, d, dow } = parseYmd(dateStr);
+  return `${m}월 ${d}일 (${DAY_NAMES[dow]})`;
+}
+
+function formatTimeKst(isoStr: string | null): string {
+  if (!isoStr) return "";
+  try {
+    const d = new Date(isoStr);
+    return new Intl.DateTimeFormat("ko-KR", {
+      timeZone: "Asia/Seoul",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }).format(d);
+  } catch {
+    return "";
+  }
+}
+
+function filterSessions(
+  sessions: SessionConfig[],
+  periodFilter: PeriodFilter
+): SessionConfig[] {
+  if (periodFilter === "all") return sessions;
+  return sessions.filter((s) => s.period === periodFilter);
+}
+
+const PERIOD_OPTIONS: { value: PeriodFilter; label: string }[] = [
+  { value: "all", label: "전체" },
+  { value: "morning", label: "오전" },
+  { value: "afternoon", label: "오후" },
+  { value: "evening", label: "야간" },
+];
+
+export function CourtsAvailabilityClient({
+  initialMeta,
+}: CourtsAvailabilityClientProps) {
+  const { facilities, kstToday, kstTomorrow } = initialMeta;
+  const facilityById = useMemo(
+    () =>
+      Object.fromEntries(facilities.map((f) => [f.id, f])) as Record<
+        string,
+        FacilityConfig
+      >,
+    [facilities]
+  );
+
+  const [quickDateEnd, setQuickDateEnd] = useState<string>(() =>
+    addDaysStr(kstToday, 9)
+  );
+  const [selectedDate, setSelectedDate] = useState<string>(kstTomorrow);
+  const [activeTab, setActiveTab] = useState<string>("all");
+  const [onlyAvailable, setOnlyAvailable] = useState<boolean>(false);
+  const [onlyIndoor, setOnlyIndoor] = useState<boolean>(false);
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>("all");
+  const [facilitiesData, setFacilitiesData] = useState<
+    Record<string, FacilityAvailabilityResult>
+  >({});
+  const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [notice, setNotice] = useState<{
+    type: "error" | "warn";
+    text: string;
+  } | null>(null);
+  const [autoRefreshSec, setAutoRefreshSec] = useState<number>(0);
+
+  // Calendar modal state
+  const [calOpen, setCalOpen] = useState<boolean>(false);
+  const [calFacilityId, setCalFacilityId] = useState<string>(
+    facilities[0]?.id ?? "ulju-indoor"
+  );
+  const [calYear, setCalYear] = useState<number>(() => parseYmd(kstTomorrow).y);
+  const [calMonth, setCalMonth] = useState<number>(
+    () => parseYmd(kstTomorrow).m
+  );
+  const [calData, setCalData] = useState<FacilityCalendarResult | null>(null);
+  const [calLoading, setCalLoading] = useState<boolean>(false);
+  const [calError, setCalError] = useState<string | null>(null);
+
+  const selectedDateRef = useRef<string>(selectedDate);
+  const lastActivityRef = useRef<number>(Date.now());
+  const loadingRef = useRef<boolean>(false);
+  const activeTabRef = useRef<string>(activeTab);
+
+  useEffect(() => {
+    selectedDateRef.current = selectedDate;
+  }, [selectedDate]);
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  useEffect(() => {
+    loadingRef.current = loading;
+  }, [loading]);
+
+  const markActivity = useCallback(() => {
+    lastActivityRef.current = Date.now();
+  }, []);
+
+  useEffect(() => {
+    const onActivity = () => markActivity();
+    document.addEventListener("pointerdown", onActivity, { passive: true });
+    document.addEventListener("keydown", onActivity, { passive: true });
+    return () => {
+      document.removeEventListener("pointerdown", onActivity);
+      document.removeEventListener("keydown", onActivity);
+    };
+  }, [markActivity]);
+
+  // Extend quick date chips based on Ulju calendar availability
+  useEffect(() => {
+    let cancelled = false;
+    async function extendQuickDates() {
+      const { y, m } = parseYmd(kstToday);
+      const lookAhead = parseYmd(addDaysStr(kstToday, 15));
+      const months = [{ y, m }];
+      if (lookAhead.y !== y || lookAhead.m !== m) {
+        months.push({ y: lookAhead.y, m: lookAhead.m });
+      }
+      try {
+        const results = await Promise.allSettled(
+          months.map(async (ym) => {
+            const qs = new URLSearchParams({
+              facilityId: "ulju-indoor",
+              year: String(ym.y),
+              month: String(ym.m),
+            });
+            const res = await fetch(`/api/courts/calendar?${qs.toString()}`, {
+              cache: "no-store",
+            });
+            if (!res.ok) return {};
+            const data = (await res.json()) as Partial<FacilityCalendarResult>;
+            return data.days ?? {};
+          })
+        );
+        if (cancelled) return;
+        let maxAvailDate: string | null = null;
+        for (const item of results) {
+          if (item.status !== "fulfilled") continue;
+          for (const [ds, status] of Object.entries(item.value)) {
+            if (status === "available" && ds >= kstToday) {
+              if (!maxAvailDate || ds > maxAvailDate) {
+                maxAvailDate = ds;
+              }
+            }
+          }
+        }
+        if (maxAvailDate) {
+          const minEnd = addDaysStr(kstToday, 7);
+          const capEnd = addDaysStr(kstToday, 21);
+          const nextEnd =
+            maxAvailDate > capEnd
+              ? capEnd
+              : maxAvailDate > minEnd
+                ? maxAvailDate
+                : minEnd;
+          setQuickDateEnd(nextEnd);
+        }
+      } catch {
+        // Keep default 10-day range on calendar fetch failure
+      }
+    }
+    void extendQuickDates();
+    return () => {
+      cancelled = true;
+    };
+  }, [kstToday]);
+
+  const fetchAvailability = useCallback(
+    async (targetTab: string, reqDate: string) => {
+      setLoading(true);
+      loadingRef.current = true;
+      setNotice(null);
+
+      try {
+        const qs = new URLSearchParams({
+          facilityId: targetTab,
+          date: reqDate,
+        });
+        const res = await fetch(`/api/courts/availability?${qs.toString()}`, {
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(
+            (data as { error?: string })?.error || `HTTP ${res.status}`
+          );
+        }
+        if (reqDate !== selectedDateRef.current) return;
+
+        if (targetTab === "all") {
+          const payload = data as AllFacilitiesAvailabilityResult;
+          setFacilitiesData((prev) => ({
+            ...prev,
+            ...(payload.facilities ?? {}),
+          }));
+          setLastFetchedAt(payload.fetchedAt);
+        } else {
+          const payload = data as FacilityAvailabilityResult;
+          setFacilitiesData((prev) => ({
+            ...prev,
+            [targetTab]: payload,
+          }));
+          setLastFetchedAt(payload.fetchedAt);
+        }
+      } catch (err) {
+        if (reqDate !== selectedDateRef.current) return;
+        const message =
+          err instanceof Error ? err.message : "현황 조회 중 오류가 발생했습니다.";
+        setNotice({
+          type: "error",
+          text: `현황 조회에 실패했습니다: ${message}`,
+        });
+      } finally {
+        if (reqDate === selectedDateRef.current) {
+          setLoading(false);
+          loadingRef.current = false;
+        }
+      }
+    },
+    []
+  );
+
+  // Initial load
+  useEffect(() => {
+    void fetchAvailability("all", kstTomorrow);
+  }, [fetchAvailability, kstTomorrow]);
+
+  // Auto-refresh interval with 15-minute idle guard
+  useEffect(() => {
+    if (autoRefreshSec <= 0) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden || loadingRef.current) return;
+      if (Date.now() - lastActivityRef.current >= AUTO_REFRESH_IDLE_LIMIT_MS) {
+        setAutoRefreshSec(0);
+        setNotice({
+          type: "warn",
+          text: "15분 이상 조작이 없어 서버 보호를 위해 자동갱신을 중지했습니다.",
+        });
+        return;
+      }
+      void fetchAvailability(activeTabRef.current, selectedDateRef.current);
+    }, autoRefreshSec * 1000);
+    return () => window.clearInterval(timer);
+  }, [autoRefreshSec, fetchAvailability]);
+
+  // Fetch calendar data when modal opens or facility/month changes
+  useEffect(() => {
+    if (!calOpen) return;
+    let cancelled = false;
+    async function loadCalendar() {
+      setCalLoading(true);
+      setCalError(null);
+      try {
+        const qs = new URLSearchParams({
+          facilityId: calFacilityId,
+          year: String(calYear),
+          month: String(calMonth),
+        });
+        const res = await fetch(`/api/courts/calendar?${qs.toString()}`, {
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(
+            (data as { error?: string })?.error || "달력 조회 실패"
+          );
+        }
+        if (!cancelled) {
+          setCalData(data as FacilityCalendarResult);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setCalError(
+            err instanceof Error ? err.message : "달력을 불러오지 못했습니다."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setCalLoading(false);
+        }
+      }
+    }
+    void loadCalendar();
+    return () => {
+      cancelled = true;
+    };
+  }, [calOpen, calFacilityId, calYear, calMonth]);
+
+  // Close calendar modal on Escape
+  useEffect(() => {
+    if (!calOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [calOpen]);
+
+  const hasAllLoaded =
+    facilities.length > 0 &&
+    facilities.every((f) => Boolean(facilitiesData[f.id]));
+
+  const quickDates = useMemo(() => {
+    const totalDays = Math.max(
+      8,
+      Math.min(22, diffDaysStr(kstToday, quickDateEnd) + 1)
+    );
+    const list: { date: string; m: number; d: number; dow: number; label: string }[] = [];
+    for (let i = 0; i < totalDays; i += 1) {
+      const ds = addDaysStr(kstToday, i);
+      const { m, d, dow } = parseYmd(ds);
+      const label = i === 0 ? "오늘" : i === 1 ? "내일" : DAY_NAMES[dow];
+      list.push({ date: ds, m, d, dow, label });
+    }
+    if (selectedDate && !list.some((item) => item.date === selectedDate)) {
+      const { m, d, dow } = parseYmd(selectedDate);
+      list.unshift({
+        date: selectedDate,
+        m,
+        d,
+        dow,
+        label: DAY_NAMES[dow],
+      });
+    }
+    return list;
+  }, [kstToday, quickDateEnd, selectedDate]);
+
+  function handleSelectDate(nextDate: string) {
+    markActivity();
+    if (nextDate === selectedDate) return;
+    selectedDateRef.current = nextDate;
+    setSelectedDate(nextDate);
+    setFacilitiesData({});
+    void fetchAvailability(activeTab, nextDate);
+  }
+
+  function handleSwitchTab(nextTab: string) {
+    markActivity();
+    setActiveTab(nextTab);
+    if (nextTab === "all") {
+      if (!hasAllLoaded) {
+        void fetchAvailability("all", selectedDate);
+      }
+    } else if (!facilitiesData[nextTab]) {
+      void fetchAvailability(nextTab, selectedDate);
+    }
+  }
+
+  function handleOpenCalendar() {
+    markActivity();
+    if (activeTab !== "all" && facilityById[activeTab]) {
+      setCalFacilityId(activeTab);
+    }
+    const { y, m } = parseYmd(selectedDate || kstToday);
+    setCalYear(y);
+    setCalMonth(m);
+    setCalOpen(true);
+  }
+
+  function handlePrevMonth() {
+    markActivity();
+    if (calMonth === 1) {
+      setCalMonth(12);
+      setCalYear((y) => y - 1);
+    } else {
+      setCalMonth((m) => m - 1);
+    }
+  }
+
+  function handleNextMonth() {
+    markActivity();
+    if (calMonth === 12) {
+      setCalMonth(1);
+      setCalYear((y) => y + 1);
+    } else {
+      setCalMonth((m) => m + 1);
+    }
+  }
+
+  // Tab badge counts
+  const badgeStats = useMemo(() => {
+    let totalSlots = 0;
+    let loadedCount = 0;
+    let anyError = false;
+    const byId: Record<string, { text: string; kind: "idle" | "avail" | "error" }> = {};
+    for (const fac of facilities) {
+      const data = facilitiesData[fac.id];
+      if (!data) {
+        byId[fac.id] = { text: "–", kind: "idle" };
+      } else if (data.error) {
+        byId[fac.id] = { text: "!", kind: "error" };
+        loadedCount += 1;
+        anyError = true;
+      } else {
+        const cnt = data.summary?.availableSlotCount ?? 0;
+        totalSlots += cnt;
+        loadedCount += 1;
+        byId[fac.id] = { text: String(cnt), kind: cnt > 0 ? "avail" : "idle" };
+      }
+    }
+    const allBadge: { text: string; kind: "idle" | "avail" | "error" } =
+      loadedCount === 0 || loadedCount < facilities.length
+        ? { text: "–", kind: "idle" }
+        : {
+            text: String(totalSlots),
+            kind: totalSlots > 0 ? "avail" : anyError ? "error" : "idle",
+          };
+    return { byId, allBadge };
+  }, [facilities, facilitiesData]);
+
+  const activeFacility = facilityById[activeTab] ?? null;
+  const updatedTime = formatTimeKst(lastFetchedAt);
+
+  // Overview totals
+  const overviewTotals = useMemo(() => {
+    let totalSlots = 0;
+    let totalAvailCourts = 0;
+    for (const fac of facilities) {
+      const data = facilitiesData[fac.id];
+      if (!data || data.error) continue;
+      const sessions = filterSessions(fac.sessions, periodFilter);
+      const courts =
+        fac.hasIndoorFilter && onlyIndoor
+          ? data.courts.filter((c) => c.indoor)
+          : data.courts;
+      for (const c of courts) {
+        const matchedCount = sessions.filter((s) =>
+          Boolean(c.sessions?.[s.num])
+        ).length;
+        if (matchedCount > 0) {
+          totalAvailCourts += 1;
+          totalSlots += matchedCount;
+        }
+      }
+    }
+    return { totalSlots, totalAvailCourts };
+  }, [facilities, facilitiesData, onlyIndoor, periodFilter]);
+
+  const calendarCells = useMemo(() => {
+    const firstDow = new Date(Date.UTC(calYear, calMonth - 1, 1)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(calYear, calMonth, 0)).getUTCDate();
+    const daysMap = calData?.days ?? {};
+    const cells: {
+      key: string;
+      day: number | null;
+      dateStr: string;
+      status: Exclude<DayStatus, "error">;
+    }[] = [];
+    for (let i = 0; i < firstDow; i += 1) {
+      cells.push({
+        key: `empty-${i}`,
+        day: null,
+        dateStr: "",
+        status: "closed",
+      });
+    }
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      const dateStr = `${calYear}-${pad2(calMonth)}-${pad2(d)}`;
+      cells.push({
+        key: dateStr,
+        day: d,
+        dateStr,
+        status: daysMap[dateStr] ?? "closed",
+      });
+    }
+    return cells;
+  }, [calData, calMonth, calYear]);
+
+  return (
+    <div className="min-h-dvh bg-slate-100 pb-10">
+      {/* Header */}
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+          <div className="space-y-1">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 transition hover:text-teal-700"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              TennisWe 홈
+            </Link>
+            <div>
+              <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
+                울산 테니스 빈자리
+              </h1>
+              <p className="text-xs text-slate-500">
+                울주실내 · 두왕·남산 · 야음 · 문수 실시간 현황
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-medium text-slate-500">
+              {updatedTime ? `갱신 ${updatedTime}` : "조회 대기 중"}
+            </span>
+            <select
+              aria-label="자동 갱신 주기"
+              value={autoRefreshSec}
+              onChange={(e) => {
+                markActivity();
+                setAutoRefreshSec(Number(e.target.value) || 0);
+              }}
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600"
+            >
+              <option value={0}>자동갱신 꺼짐</option>
+              <option value={60}>60초마다</option>
+              <option value={120}>2분마다</option>
+            </select>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                markActivity();
+                void fetchAvailability(activeTab, selectedDate);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
+            >
+              <RefreshCw
+                className={cn("h-3.5 w-3.5", loading && "animate-spin")}
+              />
+              새로고침
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Sticky Facility Tabs */}
+      <nav
+        aria-label="테니스장 선택"
+        className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-md"
+      >
+        <div className="mx-auto flex max-w-5xl gap-1.5 overflow-x-auto px-4 py-2">
+          <button
+            type="button"
+            onClick={() => handleSwitchTab("all")}
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition",
+              activeTab === "all"
+                ? "bg-teal-700 text-white shadow-xs"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            )}
+          >
+            <span>전체 요약</span>
+            <TabBadge
+              text={badgeStats.allBadge.text}
+              kind={badgeStats.allBadge.kind}
+              active={activeTab === "all"}
+            />
+          </button>
+          {facilities.map((fac) => {
+            const badge = badgeStats.byId[fac.id] ?? { text: "–", kind: "idle" as const };
+            const isActive = activeTab === fac.id;
+            return (
+              <button
+                key={fac.id}
+                type="button"
+                onClick={() => handleSwitchTab(fac.id)}
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition",
+                  isActive
+                    ? "bg-teal-700 text-white shadow-xs"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                )}
+              >
+                <span>{fac.shortName}</span>
+                <TabBadge text={badge.text} kind={badge.kind} active={isActive} />
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-5xl space-y-4 px-4 pt-4">
+        {/* Date & Filter Card */}
+        <section
+          aria-label="날짜 및 필터"
+          className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs"
+        >
+          <div className="flex items-center gap-2">
+            <div
+              role="group"
+              aria-label="빠른 날짜 선택"
+              className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1"
+            >
+              {quickDates.map((item) => {
+                const isSelected = item.date === selectedDate;
+                return (
+                  <button
+                    key={item.date}
+                    type="button"
+                    onClick={() => handleSelectDate(item.date)}
+                    className={cn(
+                      "flex shrink-0 flex-col items-center rounded-xl border px-3 py-1.5 text-center transition",
+                      isSelected
+                        ? "border-teal-700 bg-teal-700 text-white shadow-xs"
+                        : "border-slate-200 bg-slate-50 text-slate-800 hover:border-teal-300 hover:bg-teal-50/50",
+                      !isSelected && item.dow === 0 && "text-rose-600",
+                      !isSelected && item.dow === 6 && "text-blue-600"
+                    )}
+                  >
+                    <span className="text-xs font-extrabold leading-tight">
+                      {item.m}/{item.d}
+                    </span>
+                    <span
+                      className={cn(
+                        "mt-0.5 text-[10px] font-semibold",
+                        isSelected
+                          ? "text-teal-100"
+                          : item.dow === 0
+                            ? "text-rose-500"
+                            : item.dow === 6
+                              ? "text-blue-500"
+                              : "text-slate-500"
+                      )}
+                    >
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={calOpen}
+              onClick={handleOpenCalendar}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+            >
+              <CalendarDays className="h-4 w-4 text-teal-700" />
+              <span className="hidden sm:inline">달력 보기</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={onlyAvailable}
+                  onChange={(e) => {
+                    markActivity();
+                    setOnlyAvailable(e.target.checked);
+                  }}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700"
+                />
+                <span>빈자리만 보기</span>
+              </label>
+
+              {activeFacility?.hasIndoorFilter && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">
+                  <input
+                    type="checkbox"
+                    checked={onlyIndoor}
+                    onChange={(e) => {
+                      markActivity();
+                      setOnlyIndoor(e.target.checked);
+                    }}
+                    className="h-3.5 w-3.5 rounded border-sky-300 text-sky-700"
+                  />
+                  <span>실내 코트만</span>
+                </label>
+              )}
+
+              <div
+                role="group"
+                aria-label="시간대 필터"
+                className="flex rounded-lg bg-slate-100 p-0.5 text-xs font-bold"
+              >
+                {PERIOD_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      markActivity();
+                      setPeriodFilter(opt.value);
+                    }}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 transition",
+                      periodFilter === opt.value
+                        ? "bg-white text-teal-800 shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {activeFacility && (
+              <a
+                href={activeFacility.listUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
+              >
+                <span>{activeFacility.shortName} 공식 예약</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </div>
+        </section>
+
+        {notice && (
+          <div
+            role="status"
+            className={cn(
+              "rounded-xl border px-3.5 py-2.5 text-xs font-semibold",
+              notice.type === "error"
+                ? "border-rose-200 bg-rose-50 text-rose-800"
+                : "border-amber-200 bg-amber-50 text-amber-900"
+            )}
+          >
+            {notice.text}
+          </div>
+        )}
+
+        {/* View Body */}
+        <section aria-live="polite" className="space-y-3">
+          {activeTab === "all" ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  {formatDateKo(selectedDate)} 전체 현황
+                </h2>
+                <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-bold text-teal-800 ring-1 ring-teal-200">
+                  총 빈자리 {overviewTotals.totalSlots}개 ·{" "}
+                  {overviewTotals.totalAvailCourts}개 코트
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {facilities.map((fac) => {
+                  const data = facilitiesData[fac.id];
+                  const sessions = filterSessions(fac.sessions, periodFilter);
+                  const applyIndoor = fac.hasIndoorFilter && onlyIndoor;
+
+                  if (!data) {
+                    return (
+                      <article
+                        key={fac.id}
+                        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm font-extrabold text-slate-900">
+                              {fac.name}
+                            </h3>
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {fac.group}
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                            {fac.openTime} 오픈
+                          </span>
+                        </div>
+                        <div className="mt-4 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-4 text-xs text-slate-500">
+                          <RefreshCw className="h-3.5 w-3.5 animate-spin text-teal-700" />
+                          <span>조회 중...</span>
+                        </div>
+                      </article>
+                    );
+                  }
+
+                  if (data.error) {
+                    return (
+                      <article
+                        key={fac.id}
+                        className="rounded-2xl border border-rose-200 bg-white p-4 shadow-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm font-extrabold text-slate-900">
+                              {fac.name}
+                            </h3>
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {fac.group}
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                            {fac.openTime} 오픈
+                          </span>
+                        </div>
+                        <div className="mt-3 rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-800">
+                          조회 실패: {data.error}
+                        </div>
+                        <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleSwitchTab(fac.id);
+                              window.scrollTo({ top: 0, behavior: "smooth" });
+                            }}
+                            className="font-bold text-teal-700 hover:underline"
+                          >
+                            상세 보기 →
+                          </button>
+                          <a
+                            href={fac.listUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-slate-500 hover:text-slate-800"
+                          >
+                            공식 사이트
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
+                      </article>
+                    );
+                  }
+
+                  const courts = applyIndoor
+                    ? data.courts.filter((c) => c.indoor)
+                    : data.courts;
+                  const previewItems: {
+                    court: (typeof courts)[number];
+                    session: SessionConfig;
+                  }[] = [];
+                  let facSlotCount = 0;
+                  let facCourtCount = 0;
+
+                  for (const c of courts) {
+                    const matched = sessions.filter((s) =>
+                      Boolean(c.sessions?.[s.num])
+                    );
+                    if (matched.length > 0) {
+                      facCourtCount += 1;
+                      facSlotCount += matched.length;
+                      for (const s of matched) {
+                        previewItems.push({ court: c, session: s });
+                      }
+                    }
+                  }
+
+                  const shown = previewItems.slice(0, 8);
+                  const rest = previewItems.length - shown.length;
+
+                  return (
+                    <article
+                      key={fac.id}
+                      className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-extrabold text-slate-900">
+                            {fac.name}
+                          </h3>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {fac.bookingWindowText}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                          {fac.openTime} 오픈
+                        </span>
+                      </div>
+
+                      <div className="mt-3 flex items-baseline gap-2">
+                        <span
+                          className={cn(
+                            "text-2xl font-extrabold",
+                            facSlotCount === 0
+                              ? "text-slate-300"
+                              : "text-teal-700"
+                          )}
+                        >
+                          {facSlotCount}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-600">
+                          빈자리 · {facCourtCount}/{courts.length}개 코트 가능
+                        </span>
+                      </div>
+
+                      <div className="mt-3 flex-1">
+                        {!data.dateSelectable ? (
+                          <p className="rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+                            {data.dayStatus === "holiday"
+                              ? `휴관/공휴일${data.closeMsg ? ` (${data.closeMsg})` : ""}`
+                              : "예약 가능 날짜가 아니거나 전체 마감되었습니다."}
+                          </p>
+                        ) : previewItems.length === 0 ? (
+                          <p className="rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+                            선택한 조건에 예약 가능한 빈자리가 없습니다.
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {shown.map(({ court, session }) => (
+                              <a
+                                key={`${court.courtId}-${session.num}`}
+                                href={court.bookingUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`${court.name} ${session.label} 예약 페이지로 이동`}
+                                className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-100"
+                              >
+                                {court.shortName} · {session.shortLabel}
+                              </a>
+                            ))}
+                            {rest > 0 && (
+                              <span className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-600">
+                                +{rest}건
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleSwitchTab(fac.id);
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }}
+                          className="font-bold text-teal-700 hover:underline"
+                        >
+                          전체 코트 현황 보기 →
+                        </button>
+                        <a
+                          href={fac.listUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-semibold text-slate-500 hover:text-slate-800"
+                        >
+                          공식 사이트
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          ) : activeFacility ? (
+            <FacilityDetailView
+              facility={activeFacility}
+              data={facilitiesData[activeFacility.id]}
+              selectedDate={selectedDate}
+              onlyAvailable={onlyAvailable}
+              onlyIndoor={onlyIndoor}
+              periodFilter={periodFilter}
+            />
+          ) : null}
+        </section>
+
+        <footer className="rounded-2xl border border-slate-200/80 bg-white/70 px-4 py-3 text-center text-[11px] leading-relaxed text-slate-500">
+          울주군시설관리공단 · 울산남구도시관리공단 · 울산시설공단 공개 예약
+          현황을 실시간으로 조회합니다. 공단 서버 보호를 위해 20~30초 서버
+          캐시가 적용됩니다. 빈자리를 누르면 해당 코트의 공식 예약 페이지로
+          이동합니다.
+        </footer>
+      </main>
+
+      {/* Calendar Modal */}
+      {calOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="courts-calendar-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/55 p-3 sm:items-center"
+          onClick={() => setCalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 bg-teal-900 px-4 py-3 text-white">
+              <div>
+                <h2
+                  id="courts-calendar-title"
+                  className="text-sm font-extrabold"
+                >
+                  예약 가능 달력
+                </h2>
+                <p className="mt-0.5 text-[11px] text-teal-100">
+                  기준 시설: {facilityById[calFacilityId]?.name ?? calFacilityId}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="달력 닫기"
+                onClick={() => setCalOpen(false)}
+                className="rounded-lg p-1 text-teal-100 transition hover:bg-white/15 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 p-4">
+              <div className="flex flex-wrap gap-1.5">
+                {facilities.map((fac) => (
+                  <button
+                    key={fac.id}
+                    type="button"
+                    onClick={() => {
+                      markActivity();
+                      setCalFacilityId(fac.id);
+                    }}
+                    className={cn(
+                      "rounded-full px-3 py-1 text-xs font-bold transition",
+                      calFacilityId === fac.id
+                        ? "bg-teal-700 text-white"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    )}
+                  >
+                    {fac.shortName}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  aria-label="이전 달"
+                  onClick={handlePrevMonth}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <strong className="text-sm font-extrabold text-slate-900">
+                  {calYear}년 {calMonth}월
+                </strong>
+                <button
+                  type="button"
+                  aria-label="다음 달"
+                  onClick={handleNextMonth}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div
+                aria-hidden="true"
+                className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold text-slate-500"
+              >
+                <span className="text-rose-600">일</span>
+                <span>월</span>
+                <span>화</span>
+                <span>수</span>
+                <span>목</span>
+                <span>금</span>
+                <span className="text-blue-600">토</span>
+              </div>
+
+              {calLoading ? (
+                <div className="py-10 text-center text-xs text-slate-500">
+                  달력 불러오는 중...
+                </div>
+              ) : calError ? (
+                <div className="py-10 text-center text-xs font-medium text-rose-700">
+                  {calError}
+                </div>
+              ) : (
+                <div className="grid grid-cols-7 gap-1">
+                  {calendarCells.map((cell) => {
+                    if (cell.day === null) {
+                      return <span key={cell.key} className="h-10" />;
+                    }
+                    const isSelected = cell.dateStr === selectedDate;
+                    return (
+                      <button
+                        key={cell.key}
+                        type="button"
+                        onClick={() => {
+                          markActivity();
+                          selectedDateRef.current = cell.dateStr;
+                          setSelectedDate(cell.dateStr);
+                          setFacilitiesData({});
+                          setCalOpen(false);
+                          void fetchAvailability(activeTab, cell.dateStr);
+                        }}
+                        className={cn(
+                          "flex h-10 flex-col items-center justify-center gap-0.5 rounded-xl border text-xs font-bold transition",
+                          isSelected
+                            ? "border-teal-700 bg-teal-700 text-white"
+                            : cell.status === "available"
+                              ? "border-emerald-200 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100"
+                              : cell.status === "holiday"
+                                ? "border-amber-200 bg-amber-50/60 text-amber-800 hover:bg-amber-100"
+                                : "border-slate-100 bg-slate-50 text-slate-400 hover:bg-slate-100"
+                        )}
+                      >
+                        <span className="leading-none">{cell.day}</span>
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 rounded-full",
+                            cell.status === "available"
+                              ? isSelected
+                                ? "bg-lime-300"
+                                : "bg-emerald-500"
+                              : cell.status === "holiday"
+                                ? "bg-amber-500"
+                                : "bg-slate-300"
+                          )}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex items-center justify-center gap-4 border-t border-slate-100 pt-2.5 text-[11px] font-medium text-slate-600">
+                <span className="inline-flex items-center gap-1">
+                  <i className="h-2 w-2 rounded-full bg-emerald-500" />
+                  예약가능
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <i className="h-2 w-2 rounded-full bg-slate-300" />
+                  마감
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <i className="h-2 w-2 rounded-full bg-amber-500" />
+                  휴관/공휴일
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TabBadge({
+  text,
+  kind,
+  active,
+}: {
+  text: string;
+  kind: "idle" | "avail" | "error";
+  active: boolean;
+}) {
+  return (
+    <span
+      className={cn(
+        "rounded-full px-1.5 py-0.2 text-[10px] font-extrabold",
+        active
+          ? kind === "error"
+            ? "bg-rose-200 text-rose-900"
+            : "bg-white/20 text-white"
+          : kind === "avail"
+            ? "bg-emerald-100 text-emerald-800"
+            : kind === "error"
+              ? "bg-rose-100 text-rose-700"
+              : "bg-slate-200 text-slate-600"
+      )}
+    >
+      {text}
+    </span>
+  );
+}
+
+function FacilityDetailView({
+  facility,
+  data,
+  selectedDate,
+  onlyAvailable,
+  onlyIndoor,
+  periodFilter,
+}: {
+  facility: FacilityConfig;
+  data?: FacilityAvailabilityResult;
+  selectedDate: string;
+  onlyAvailable: boolean;
+  onlyIndoor: boolean;
+  periodFilter: PeriodFilter;
+}) {
+  if (!data) {
+    return (
+      <div className="flex flex-col items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-12 text-center text-xs text-slate-500 shadow-xs">
+        <RefreshCw className="h-5 w-5 animate-spin text-teal-700" />
+        <p>{facility.name} 현황을 불러오는 중입니다...</p>
+      </div>
+    );
+  }
+
+  if (data.error) {
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div>
+            <h2 className="text-sm font-extrabold text-slate-900">
+              {facility.name}
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {facility.bookingWindowText}
+            </p>
+          </div>
+          <a
+            href={facility.listUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
+          >
+            공식 사이트
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+          외부 예약 사이트 조회 중 오류가 발생했습니다: {data.error}
+        </div>
+      </div>
+    );
+  }
+
+  const sessions = filterSessions(facility.sessions, periodFilter);
+  const courts =
+    facility.hasIndoorFilter && onlyIndoor
+      ? data.courts.filter((c) => c.indoor)
+      : data.courts;
+
+  let slotTotal = 0;
+  let courtTotal = 0;
+  for (const c of courts) {
+    const matched = sessions.filter((s) => Boolean(c.sessions?.[s.num]));
+    if (matched.length > 0) courtTotal += 1;
+    slotTotal += matched.length;
+  }
+
+  const visibleCourts = onlyAvailable
+    ? courts.filter((c) => sessions.some((s) => Boolean(c.sessions?.[s.num])))
+    : courts;
+
+  const extraNote =
+    facility.engine === "uic-fmcs"
+      ? " · 연속 3시간 블록 기준 (빈자리 클릭 시 해당 코트 예약 화면 이동)"
+      : " · 빈자리 클릭 시 해당 코트 예약 화면 이동";
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div>
+          <h2 className="text-sm font-extrabold text-slate-900">
+            {facility.name} · {formatDateKo(selectedDate)}
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {facility.bookingWindowText}
+            {extraNote}
+          </p>
+        </div>
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-3 py-1 text-xs font-extrabold",
+            slotTotal === 0
+              ? "bg-slate-100 text-slate-500"
+              : "bg-emerald-100 text-emerald-800"
+          )}
+        >
+          빈자리 {slotTotal}개 · 코트 {courtTotal}/{courts.length}
+        </span>
+      </div>
+
+      {!data.dateSelectable ? (
+        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center text-xs text-slate-500 shadow-xs">
+          {data.dayStatus === "holiday"
+            ? `휴관 또는 공휴일입니다.${data.closeMsg ? ` (${data.closeMsg})` : ""}`
+            : "선택한 날짜는 예약 가능일이 아니거나 아직 오픈되지 않았습니다."}
+        </div>
+      ) : visibleCourts.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center text-xs text-slate-500 shadow-xs">
+          조건에 맞는 빈자리 코트가 없습니다. &apos;빈자리만 보기&apos;를 끄면
+          전체 코트를 볼 수 있습니다.
+        </div>
+      ) : (
+        <>
+          {/* Desktop Matrix Table */}
+          <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs md:block">
+            <table className="w-full border-collapse text-center text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-600">
+                  <th className="sticky left-0 z-10 border-r border-slate-200 bg-slate-50 px-3 py-2.5 text-left whitespace-nowrap">
+                    코트
+                  </th>
+                  {sessions.map((s) => (
+                    <th
+                      key={s.num}
+                      title={s.label}
+                      className="px-2 py-2.5 whitespace-nowrap"
+                    >
+                      {s.shortLabel}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {visibleCourts.map((c) => (
+                  <tr key={c.courtId} className="hover:bg-slate-50/70">
+                    <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-3 py-2 text-left whitespace-nowrap">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 font-bold text-slate-900">
+                          {c.shortName}
+                          {c.indoor && facility.hasIndoorFilter && (
+                            <span className="rounded bg-sky-100 px-1 py-0.2 text-[10px] font-bold text-sky-800">
+                              실내
+                            </span>
+                          )}
+                        </span>
+                        <a
+                          href={c.bookingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[10px] font-bold text-teal-700 hover:underline"
+                        >
+                          예약 ↗
+                        </a>
+                      </div>
+                    </td>
+                    {sessions.map((s) => {
+                      const avail = Boolean(c.sessions?.[s.num]);
+                      return (
+                        <td key={s.num} className="px-1.5 py-2">
+                          {avail ? (
+                            <a
+                              href={c.bookingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`${c.name} ${s.label} 예약하러 가기`}
+                              className="inline-block rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:bg-emerald-100"
+                            >
+                              가능
+                            </a>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile Court Cards */}
+          <div className="space-y-2.5 md:hidden">
+            {visibleCourts.map((c) => {
+              const matched = sessions.filter((s) =>
+                Boolean(c.sessions?.[s.num])
+              );
+              const slotsToRender = onlyAvailable ? matched : sessions;
+              let hourlyNote = "";
+              if (
+                facility.engine === "uic-fmcs" &&
+                matched.length === 0 &&
+                Array.isArray(c.hourlySlots)
+              ) {
+                const availHours = c.hourlySlots
+                  .filter((h) => h.available)
+                  .map((h) => h.title);
+                if (availHours.length > 0) {
+                  hourlyNote = `잔여 1시간 슬롯(3시간 연속 미충족): ${availHours.join(", ")}`;
+                }
+              }
+
+              return (
+                <article
+                  key={c.courtId}
+                  className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                    <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                      {c.name}
+                      {c.indoor && facility.hasIndoorFilter && (
+                        <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
+                          실내
+                        </span>
+                      )}
+                    </span>
+                    <a
+                      href={c.bookingUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-bold text-teal-700 hover:underline"
+                    >
+                      예약 페이지 ↗
+                    </a>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {slotsToRender.map((s) => {
+                      const avail = Boolean(c.sessions?.[s.num]);
+                      return avail ? (
+                        <a
+                          key={s.num}
+                          href={c.bookingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          {s.shortLabel}
+                        </a>
+                      ) : (
+                        <span
+                          key={s.num}
+                          className="rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-400"
+                        >
+                          {s.shortLabel}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  {hourlyNote && (
+                    <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
+                      {hourlyNote}
+                    </p>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

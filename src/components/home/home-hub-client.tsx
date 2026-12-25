@@ -8,6 +8,7 @@ import {
   ArrowRight,
   BellRing,
   CalendarDays,
+  CalendarSearch,
   ChevronRight,
   Lock,
   List,
@@ -99,6 +100,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
     loading: authLoading,
     displayName: authDisplayName,
     isPlatformAdmin,
+    hasCourtAccess,
     profileRegion,
     profileRegionLoaded,
   } = useAuth();
@@ -476,6 +478,22 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             <span className="truncate">새 클럽 만들기</span>
           </button>
         </div>
+
+        {hasCourtAccess && (
+          <Link
+            href="/courts"
+            className="relative mt-2 flex w-full items-center justify-between gap-2 rounded-xl border border-emerald-200/35 bg-white/12 px-3 py-2 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/20"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <CalendarSearch className="h-3.5 w-3.5 shrink-0 text-lime-300" />
+              <span className="truncate font-bold">울산 테니스장 빈자리 조회</span>
+              <span className="hidden truncate text-[10px] font-medium text-teal-100/90 sm:inline">
+                울주 · 두왕·남산 · 야음 · 문수
+              </span>
+            </span>
+            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-lime-200" />
+          </Link>
+        )}
       </section>
 
       {/* Sticky 3-Tab Navigation */}

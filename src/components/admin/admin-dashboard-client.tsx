@@ -5,6 +5,7 @@ import {
   Activity,
   BarChart3,
   CalendarDays,
+  CalendarSearch,
   ChevronLeft,
   ExternalLink,
   Lock,
@@ -38,6 +39,7 @@ import {
 import {
   fetchPlatformAdminDashboardClient,
   fetchPlatformAdminUsersClient,
+  setCourtAvailabilityAccessClient,
 } from "@/lib/supabase/admin-repository";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -127,6 +129,10 @@ export function AdminDashboardClient({
   const [usersLoading, setUsersLoading] = useState<boolean>(!initialUsers);
   const [usersLoadingMore, setUsersLoadingMore] = useState<boolean>(false);
   const [usersError, setUsersError] = useState<string | null>(null);
+  const [updatingCourtUserIds, setUpdatingCourtUserIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [courtToggleError, setCourtToggleError] = useState<string | null>(null);
   const usersSectionRef = useRef<HTMLElement | null>(null);
   const usersRequestSeqRef = useRef(0);
   const skipNextSearchEffectRef = useRef(true);
@@ -297,6 +303,52 @@ export function AdminDashboardClient({
     });
   }
 
+  async function handleToggleCourtAccess(
+    targetUserId: string,
+    nextEnabled: boolean
+  ) {
+    setCourtToggleError(null);
+    setUpdatingCourtUserIds((prev) => ({ ...prev, [targetUserId]: true }));
+    try {
+      const updated = await setCourtAvailabilityAccessClient(
+        targetUserId,
+        nextEnabled
+      );
+      setUsersPage((prev) => {
+        if (!prev) return prev;
+        if (userFilter === "court_access" && !updated.hasCourtAccess) {
+          return {
+            ...prev,
+            totalCount: Math.max(0, prev.totalCount - 1),
+            items: prev.items.filter((item) => item.id !== targetUserId),
+          };
+        }
+        return {
+          ...prev,
+          items: prev.items.map((item) =>
+            item.id === targetUserId
+              ? {
+                  ...item,
+                  courtAccessGranted: updated.courtAccessGranted,
+                  hasCourtAccess: updated.hasCourtAccess,
+                }
+              : item
+          ),
+        };
+      });
+    } catch (err) {
+      setCourtToggleError(
+        getErrorMessage(err, "코트 빈자리 조회 권한을 변경하지 못했습니다.")
+      );
+    } finally {
+      setUpdatingCourtUserIds((prev) => {
+        const next = { ...prev };
+        delete next[targetUserId];
+        return next;
+      });
+    }
+  }
+
   const activeUserFilterOption =
     ADMIN_USER_FILTER_OPTIONS.find((opt) => opt.key === userFilter) ??
     ADMIN_USER_FILTER_OPTIONS[0];
@@ -383,6 +435,13 @@ export function AdminDashboardClient({
               />
               새로고침
             </button>
+            <Link
+              href="/courts"
+              className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
+            >
+              <CalendarSearch className="h-3.5 w-3.5" />
+              코트 빈자리
+            </Link>
             <a
               href="https://vercel.com/dashboard"
               target="_blank"
@@ -1001,6 +1060,12 @@ export function AdminDashboardClient({
             </div>
           </div>
 
+          {courtToggleError && (
+            <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+              {courtToggleError}
+            </div>
+          )}
+
           {usersError ? (
             <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               <p className="font-semibold">회원 목록을 불러오지 못했습니다.</p>
@@ -1022,12 +1087,15 @@ export function AdminDashboardClient({
               )}
             >
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[680px] text-left text-xs">
+                <table className="w-full min-w-[780px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                       <th className="py-2 pr-3 font-semibold">회원</th>
                       <th className="px-2 py-2 font-semibold">프로필</th>
                       <th className="px-2 py-2 font-semibold">소속 클럽</th>
+                      <th className="px-2 py-2 text-center font-semibold">
+                        코트 권한
+                      </th>
                       <th className="px-2 py-2 text-right font-semibold">가입일</th>
                       <th className="py-2 pl-2 text-right font-semibold">
                         최근 접속
@@ -1119,6 +1187,36 @@ export function AdminDashboardClient({
                                   </span>
                                 )}
                               </div>
+                            )}
+                          </td>
+                          <td className="px-2 py-2.5 text-center align-top whitespace-nowrap">
+                            {member.isPlatformAdmin ? (
+                              <span className="inline-flex items-center rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800 ring-1 ring-teal-200">
+                                관리자(자동)
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={Boolean(updatingCourtUserIds[member.id])}
+                                onClick={() =>
+                                  void handleToggleCourtAccess(
+                                    member.id,
+                                    !member.courtAccessGranted
+                                  )
+                                }
+                                className={cn(
+                                  "inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold transition disabled:opacity-50",
+                                  member.courtAccessGranted
+                                    ? "bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300 hover:bg-emerald-200"
+                                    : "border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+                                )}
+                              >
+                                {updatingCourtUserIds[member.id]
+                                  ? "변경 중..."
+                                  : member.courtAccessGranted
+                                    ? "허용됨"
+                                    : "권한 부여"}
+                              </button>
                             )}
                           </td>
                           <td

@@ -34,6 +34,7 @@ export function normalizePresencePath(rawPathname: string): string {
   const path = (rawPathname || "/").split("?")[0].split("#")[0].trim() || "/";
   if (path === "/") return "/";
   if (path === "/my") return "/my";
+  if (path === "/courts" || path.startsWith("/courts/")) return "/courts";
   if (path === "/privacy") return "/privacy";
   if (path === "/terms") return "/terms";
   if (path === "/offline") return "/offline";
@@ -60,6 +61,8 @@ export function formatPresencePathLabel(normalizedPath: string): string {
       return "홈 · 클럽 탐색";
     case "/my":
       return "내 활동";
+    case "/courts":
+      return "코트 빈자리 조회";
     case "/c/[club]":
       return "클럽 홈";
     case "/c/[club]/sessions":
@@ -274,7 +277,8 @@ export type AdminUserFilter =
   | "login_30d"
   | "new_today"
   | "new_7d"
-  | "new_30d";
+  | "new_30d"
+  | "court_access";
 
 export interface AdminUserFilterOption {
   key: AdminUserFilter;
@@ -290,6 +294,7 @@ export const ADMIN_USER_FILTER_OPTIONS: AdminUserFilterOption[] = [
   { key: "new_today", label: "오늘 신규 가입", shortLabel: "오늘 가입" },
   { key: "new_7d", label: "최근 7일 신규 가입", shortLabel: "7일 가입" },
   { key: "new_30d", label: "최근 30일 신규 가입", shortLabel: "30일 가입" },
+  { key: "court_access", label: "코트 빈자리 권한", shortLabel: "코트 권한" },
 ];
 
 export interface AdminUserClubBadge {
@@ -309,6 +314,9 @@ export interface AdminUserRow {
   region: string;
   createdAt: string;
   lastSignInAt: string | null;
+  isPlatformAdmin: boolean;
+  courtAccessGranted: boolean;
+  hasCourtAccess: boolean;
   clubs: AdminUserClubBadge[];
 }
 
@@ -330,6 +338,7 @@ export function normalizeAdminUserFilter(raw: unknown): AdminUserFilter {
     case "new_today":
     case "new_7d":
     case "new_30d":
+    case "court_access":
       return raw;
     default:
       return "all";
@@ -380,6 +389,9 @@ export function mapRawAdminUsersPage(raw: unknown): AdminUsersPageResult {
         typeof r.last_sign_in_at === "string" && r.last_sign_in_at
           ? r.last_sign_in_at
           : null,
+      isPlatformAdmin: Boolean(r.is_platform_admin),
+      courtAccessGranted: Boolean(r.court_access_granted),
+      hasCourtAccess: Boolean(r.has_court_access ?? r.is_platform_admin),
       clubs,
     };
   });

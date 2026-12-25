@@ -13,6 +13,9 @@ import {
 describe("admin-monitoring", () => {
   it("normalizes club paths without leaking private club slugs", () => {
     expect(normalizePresencePath("/")).toBe("/");
+    expect(normalizePresencePath("/courts")).toBe("/courts");
+    expect(normalizePresencePath("/courts/detail")).toBe("/courts");
+    expect(formatPresencePathLabel("/courts")).toBe("코트 빈자리 조회");
     expect(normalizePresencePath("/c/secret-club-xyz")).toBe("/c/[club]");
     expect(normalizePresencePath("/c/secret-club-xyz/sessions")).toBe(
       "/c/[club]/sessions"
@@ -229,6 +232,7 @@ describe("admin-monitoring", () => {
   it("normalizes admin user filters and maps paginated user rows safely", () => {
     expect(normalizeAdminUserFilter("login_today")).toBe("login_today");
     expect(normalizeAdminUserFilter("new_30d")).toBe("new_30d");
+    expect(normalizeAdminUserFilter("court_access")).toBe("court_access");
     expect(normalizeAdminUserFilter("invalid")).toBe("all");
 
     const page = mapRawAdminUsersPage({
@@ -249,6 +253,9 @@ describe("admin-monitoring", () => {
           region: "서울",
           created_at: "2026-12-01T01:00:00Z",
           last_sign_in_at: "2026-12-19T10:00:00Z",
+          is_platform_admin: true,
+          court_access_granted: false,
+          has_court_access: true,
           clubs: [
             { slug: "seoul-rally", name: "서울 랠리", role: "owner", nickname: "영진" },
           ],
@@ -282,6 +289,9 @@ describe("admin-monitoring", () => {
       region: "서울",
       createdAt: "2026-12-01T01:00:00Z",
       lastSignInAt: "2026-12-19T10:00:00Z",
+      isPlatformAdmin: true,
+      courtAccessGranted: false,
+      hasCourtAccess: true,
       clubs: [
         { slug: "seoul-rally", name: "서울 랠리", role: "owner", nickname: "영진" },
       ],
@@ -289,6 +299,9 @@ describe("admin-monitoring", () => {
     expect(page.items[1].gender).toBeNull();
     expect(page.items[1].ntrp).toBeNull();
     expect(page.items[1].lastSignInAt).toBeNull();
+    expect(page.items[1].isPlatformAdmin).toBe(false);
+    expect(page.items[1].courtAccessGranted).toBe(false);
+    expect(page.items[1].hasCourtAccess).toBe(false);
     expect(page.items[1].clubs).toEqual([]);
   });
 });

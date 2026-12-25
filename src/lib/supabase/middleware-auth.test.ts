@@ -12,10 +12,21 @@ function toBase64Url(input: string): string {
 describe("shouldRefreshSupabaseSessionInMiddleware", () => {
   const nowSec = 1_700_000_000;
 
-  it("always refreshes on /admin routes", () => {
+  it("always refreshes on /admin, /courts, and /api/courts routes", () => {
     expect(shouldRefreshSupabaseSessionInMiddleware("/admin", [], nowSec)).toBe(true);
     expect(
       shouldRefreshSupabaseSessionInMiddleware("/admin/settings", [], nowSec)
+    ).toBe(true);
+    expect(shouldRefreshSupabaseSessionInMiddleware("/courts", [], nowSec)).toBe(true);
+    expect(
+      shouldRefreshSupabaseSessionInMiddleware("/courts/sub", [], nowSec)
+    ).toBe(true);
+    expect(
+      shouldRefreshSupabaseSessionInMiddleware(
+        "/api/courts/availability",
+        [],
+        nowSec
+      )
     ).toBe(true);
   });
 

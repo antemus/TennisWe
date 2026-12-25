@@ -42,3 +42,37 @@ export async function fetchPlatformAdminUsersClient(options: {
 
   return mapRawAdminUsersPage(data);
 }
+
+export async function setCourtAvailabilityAccessClient(
+  targetUserId: string,
+  enabled: boolean,
+  note = ""
+): Promise<{
+  userId: string;
+  courtAccessGranted: boolean;
+  hasCourtAccess: boolean;
+}> {
+  const supabase = getSupabaseClientOrThrow();
+  const { data, error } = await supabase.rpc("set_court_availability_access", {
+    p_target_user_id: targetUserId,
+    p_enabled: enabled,
+    p_note: note,
+  });
+
+  if (error || !data) {
+    throw new Error(
+      error?.message ?? "코트 빈자리 조회 권한을 변경하지 못했습니다."
+    );
+  }
+
+  const row = data as {
+    user_id?: string;
+    court_access_granted?: boolean;
+    has_court_access?: boolean;
+  };
+  return {
+    userId: typeof row.user_id === "string" ? row.user_id : targetUserId,
+    courtAccessGranted: Boolean(row.court_access_granted),
+    hasCourtAccess: Boolean(row.has_court_access),
+  };
+}

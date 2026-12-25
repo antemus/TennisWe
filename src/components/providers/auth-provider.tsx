@@ -35,6 +35,7 @@ interface AuthContextValue {
   loading: boolean;
   isLiveAuth: boolean;
   isPlatformAdmin: boolean;
+  hasCourtAccess: boolean;
   userProfile: UserProfile;
   profileLoaded: boolean;
   profileRevision: number;
@@ -164,6 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authVerified, setAuthVerified] = useState<boolean>(!isLiveAuth);
   const touchInFlightRef = useRef<boolean>(false);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState<boolean>(false);
+  const [hasCourtAccess, setHasCourtAccess] = useState<boolean>(false);
   const [userProfile, setUserProfile] = useState<UserProfile>(EMPTY_PROFILE);
   const [profileLoaded, setProfileLoaded] = useState<boolean>(!isLiveAuth);
   const [profileRevision, setProfileRevision] = useState<number>(0);
@@ -249,6 +251,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setAuthVerified(false);
     setIsPlatformAdmin(false);
+    setHasCourtAccess(false);
     setUserProfile(EMPTY_PROFILE);
   }, []);
 
@@ -258,24 +261,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (loading) return;
     if (!isLiveAuth || !userId) {
       setIsPlatformAdmin(false);
+      setHasCourtAccess(false);
       return;
     }
 
     const supabase = createBrowserSupabaseClient();
     if (!supabase) {
       setIsPlatformAdmin(false);
+      setHasCourtAccess(false);
       return;
     }
 
     let active = true;
     void (async () => {
       try {
-        const { data, error } = await supabase.rpc("is_platform_admin");
+        const [adminRes, courtRes] = await Promise.all([
+          supabase.rpc("is_platform_admin"),
+          supabase.rpc("has_court_availability_access"),
+        ]);
         if (!active) return;
-        setIsPlatformAdmin(!error && data === true);
+        setIsPlatformAdmin(!adminRes.error && adminRes.data === true);
+        setHasCourtAccess(!courtRes.error && courtRes.data === true);
       } catch {
         if (active) {
           setIsPlatformAdmin(false);
+          setHasCourtAccess(false);
         }
       }
     })();
@@ -644,6 +654,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       isLiveAuth,
       isPlatformAdmin,
+      hasCourtAccess,
       userProfile,
       profileLoaded,
       profileRevision,
@@ -663,6 +674,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       isLiveAuth,
       isPlatformAdmin,
+      hasCourtAccess,
       userProfile,
       profileLoaded,
       profileRevision,
