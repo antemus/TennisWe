@@ -611,6 +611,67 @@ export function CourtsAvailabilityClient({
         </div>
       </header>
 
+      {/* Date Selector */}
+      <section
+        aria-label="날짜 선택"
+        className="border-b border-slate-200 bg-white"
+      >
+        <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2.5">
+          <div
+            role="group"
+            aria-label="빠른 날짜 선택"
+            className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1"
+          >
+            {quickDates.map((item) => {
+              const isSelected = item.date === selectedDate;
+              return (
+                <button
+                  key={item.date}
+                  type="button"
+                  onClick={() => handleSelectDate(item.date)}
+                  className={cn(
+                    "flex shrink-0 flex-col items-center rounded-xl border px-3 py-1.5 text-center transition",
+                    isSelected
+                      ? "border-teal-700 bg-teal-700 text-white shadow-xs"
+                      : "border-slate-200 bg-slate-50 text-slate-800 hover:border-teal-300 hover:bg-teal-50/50",
+                    !isSelected && item.dow === 0 && "text-rose-600",
+                    !isSelected && item.dow === 6 && "text-blue-600"
+                  )}
+                >
+                  <span className="text-xs font-extrabold leading-tight">
+                    {item.m}/{item.d}
+                  </span>
+                  <span
+                    className={cn(
+                      "mt-0.5 text-[10px] font-semibold",
+                      isSelected
+                        ? "text-teal-100"
+                        : item.dow === 0
+                          ? "text-rose-500"
+                          : item.dow === 6
+                            ? "text-blue-500"
+                            : "text-slate-500"
+                    )}
+                  >
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={calOpen}
+            onClick={handleOpenCalendar}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+          >
+            <CalendarDays className="h-4 w-4 text-teal-700" />
+            <span className="hidden sm:inline">달력 보기</span>
+          </button>
+        </div>
+      </section>
+
       {/* Sticky Facility Tabs */}
       <nav
         aria-label="테니스장 선택"
@@ -659,134 +720,77 @@ export function CourtsAvailabilityClient({
 
       {/* Main Content */}
       <main className="mx-auto max-w-5xl space-y-4 px-4 pt-4">
-        {/* Date & Filter Card */}
+        {/* Filter Card */}
         <section
-          aria-label="날짜 및 필터"
-          className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs"
+          aria-label="보기 필터"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xs"
         >
-          <div className="flex items-center gap-2">
-            <div
-              role="group"
-              aria-label="빠른 날짜 선택"
-              className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1"
-            >
-              {quickDates.map((item) => {
-                const isSelected = item.date === selectedDate;
-                return (
-                  <button
-                    key={item.date}
-                    type="button"
-                    onClick={() => handleSelectDate(item.date)}
-                    className={cn(
-                      "flex shrink-0 flex-col items-center rounded-xl border px-3 py-1.5 text-center transition",
-                      isSelected
-                        ? "border-teal-700 bg-teal-700 text-white shadow-xs"
-                        : "border-slate-200 bg-slate-50 text-slate-800 hover:border-teal-300 hover:bg-teal-50/50",
-                      !isSelected && item.dow === 0 && "text-rose-600",
-                      !isSelected && item.dow === 6 && "text-blue-600"
-                    )}
-                  >
-                    <span className="text-xs font-extrabold leading-tight">
-                      {item.m}/{item.d}
-                    </span>
-                    <span
-                      className={cn(
-                        "mt-0.5 text-[10px] font-semibold",
-                        isSelected
-                          ? "text-teal-100"
-                          : item.dow === 0
-                            ? "text-rose-500"
-                            : item.dow === 6
-                              ? "text-blue-500"
-                              : "text-slate-500"
-                      )}
-                    >
-                      {item.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={calOpen}
-              onClick={handleOpenCalendar}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
-            >
-              <CalendarDays className="h-4 w-4 text-teal-700" />
-              <span className="hidden sm:inline">달력 보기</span>
-            </button>
-          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={onlyAvailable}
+                onChange={(e) => {
+                  markActivity();
+                  setOnlyAvailable(e.target.checked);
+                }}
+                className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700"
+              />
+              <span>빈자리만 보기</span>
+            </label>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700">
+            {activeFacility?.hasIndoorFilter && (
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">
                 <input
                   type="checkbox"
-                  checked={onlyAvailable}
+                  checked={onlyIndoor}
                   onChange={(e) => {
                     markActivity();
-                    setOnlyAvailable(e.target.checked);
+                    setOnlyIndoor(e.target.checked);
                   }}
-                  className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700"
+                  className="h-3.5 w-3.5 rounded border-sky-300 text-sky-700"
                 />
-                <span>빈자리만 보기</span>
+                <span>실내 코트만</span>
               </label>
-
-              {activeFacility?.hasIndoorFilter && (
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">
-                  <input
-                    type="checkbox"
-                    checked={onlyIndoor}
-                    onChange={(e) => {
-                      markActivity();
-                      setOnlyIndoor(e.target.checked);
-                    }}
-                    className="h-3.5 w-3.5 rounded border-sky-300 text-sky-700"
-                  />
-                  <span>실내 코트만</span>
-                </label>
-              )}
-
-              <div
-                role="group"
-                aria-label="시간대 필터"
-                className="flex rounded-lg bg-slate-100 p-0.5 text-xs font-bold"
-              >
-                {PERIOD_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      markActivity();
-                      setPeriodFilter(opt.value);
-                    }}
-                    className={cn(
-                      "rounded-md px-2.5 py-1 transition",
-                      periodFilter === opt.value
-                        ? "bg-white text-teal-800 shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {activeFacility && (
-              <a
-                href={activeFacility.listUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
-              >
-                <span>{activeFacility.shortName} 공식 예약</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
             )}
+
+            <div
+              role="group"
+              aria-label="시간대 필터"
+              className="flex rounded-lg bg-slate-100 p-0.5 text-xs font-bold"
+            >
+              {PERIOD_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    markActivity();
+                    setPeriodFilter(opt.value);
+                  }}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 transition",
+                    periodFilter === opt.value
+                      ? "bg-white text-teal-800 shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
+
+          {activeFacility && (
+            <a
+              href={activeFacility.listUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
+            >
+              <span>{activeFacility.shortName} 공식 예약</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
         </section>
 
         {notice && (
