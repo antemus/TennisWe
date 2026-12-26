@@ -152,27 +152,56 @@ describe("courts/parsers", () => {
     expect(parsed.days["2027-01-01"]).toBeUndefined();
   });
 
-  it("parses Munsu hourly slots into consecutive 3-hour blocks", () => {
+  it("parses Munsu hourly slots using real use_yn === N semantics and skips placeholders", () => {
     const sessions = FACILITY_BY_ID["uic-munsu"].sessions;
     const parsed = parseMunsuTimeSlots(
       [
-        { start_time: "09:00", end_time: "10:00", use_yn: "Y", rent_amt: 15000 },
-        { start_time: "10:00", end_time: "11:00", use_yn: "Y", rent_amt: 0 },
-        { start_time: "11:00", end_time: "12:00", use_yn: "Y", rent_amt: 0 },
-        { start_time: "12:00", end_time: "13:00", use_yn: "N", rent_amt: 15000 },
-        { start_time: "13:00", end_time: "14:00", use_yn: "Y", rent_amt: 0 },
+        { start_time: "09:00", end_time: "10:00", use_yn: "N", rent_amt: 15000 },
+        { start_time: "10:00", end_time: "11:00", use_yn: "N", rent_amt: 0 },
+        { start_time: "11:00", end_time: "12:00", use_yn: "N", rent_amt: 0 },
+        {
+          start_time: "12:00",
+          end_time: "13:00",
+          use_yn: "Y",
+          detail: "예약자(홍길동)",
+          rent_amt: 15000,
+        },
+        { start_time: "13:00", end_time: "14:00", use_yn: "N", rent_amt: 0 },
       ],
       sessions
     );
     expect(parsed.dateSelectable).toBe(true);
-    expect(parsed.sessions[1]).toBe(true); // 09~12
-    expect(parsed.sessions[2]).toBe(false); // 10~13
+    expect(parsed.sessions[1]).toBe(true); // 09~12 (all N)
+    expect(parsed.sessions[2]).toBe(false); // 10~13 (12~13 is Y = booked)
     expect(parsed.hourlySlots).toHaveLength(5);
+    expect(parsed.hourlySlots[3].available).toBe(false);
+    expect(parsed.hourlySlots[4].available).toBe(true);
+
+    const placeholder = parseMunsuTimeSlots(
+      [{ use_yn: "E", rent_amt: 0 }],
+      sessions
+    );
+    expect(placeholder.dateSelectable).toBe(false);
+    expect(placeholder.hourlySlots).toHaveLength(0);
 
     const closed = parseMunsuTimeSlots(
       [{ start_time: "09:00", end_time: "10:00", use_yn: "E", rent_amt: 0 }],
       sessions
     );
     expect(closed.dateSelectable).toBe(false);
+
+    // Date not yet open (state_cd !== "10") must ignore use_yn === "N"
+    const notRegistable = parseMunsuTimeSlots(
+      [
+        { start_time: "09:00", end_time: "10:00", use_yn: "N", rent_amt: 15000 },
+        { start_time: "10:00", end_time: "11:00", use_yn: "N", rent_amt: 0 },
+        { start_time: "11:00", end_time: "12:00", use_yn: "N", rent_amt: 0 },
+      ],
+      sessions,
+      false
+    );
+    expect(notRegistable.dateSelectable).toBe(false);
+    expect(notRegistable.sessions[1]).toBe(false);
+    expect(notRegistable.hourlySlots.every((s) => !s.available)).toBe(true);
   });
 });

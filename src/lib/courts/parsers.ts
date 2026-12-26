@@ -229,32 +229,38 @@ export function parseMunsuMonthList(
 
 export function parseMunsuTimeSlots(
   items: unknown,
-  sessions?: SessionConfig[]
+  sessions?: SessionConfig[],
+  isDateRegistable = true
 ): {
   dateSelectable: boolean;
   sessions: Record<number, boolean>;
   hourlySlots: MunsuHourlySlot[];
 } {
   const list = Array.isArray(items) ? items : [];
-  const hourlySlots: MunsuHourlySlot[] = list.map((rawItem) => {
+  const hourlySlots: MunsuHourlySlot[] = [];
+  for (const rawItem of list) {
     const x = rawItem as {
       start_time?: unknown;
       end_time?: unknown;
       use_yn?: unknown;
+      detail?: unknown;
       rent_amt?: unknown;
     } | null;
     const startTime = String(x?.start_time ?? "").trim();
     const endTime = String(x?.end_time ?? "").trim();
+    if (!startTime || !endTime) continue;
+
     const useYn = String(x?.use_yn ?? "").trim();
-    return {
+    const detail = String(x?.detail ?? "").trim();
+    hourlySlots.push({
       title: `${startTime}~${endTime}`,
       startTime,
       endTime,
       useYn,
-      available: useYn === "Y",
+      available: isDateRegistable && useYn === "N" && !detail,
       rentAmt: Number(x?.rent_amt ?? 0),
-    };
-  });
+    });
+  }
 
   const availableTitles = new Set(
     hourlySlots.filter((slot) => slot.available).map((slot) => slot.title)
@@ -263,12 +269,13 @@ export function parseMunsuTimeSlots(
   const sessionsMap: Record<number, boolean> = {};
   for (const s of sessions ?? []) {
     sessionsMap[s.num] =
-      Array.isArray(s.hourTitles) && s.hourTitles.length > 0
+      isDateRegistable && Array.isArray(s.hourTitles) && s.hourTitles.length > 0
         ? s.hourTitles.every((t) => availableTitles.has(t))
         : false;
   }
 
   const dateSelectable =
+    isDateRegistable &&
     hourlySlots.length > 0 &&
     (hourlySlots.some((s) => s.available) ||
       hourlySlots.some((s) => s.useYn !== "E"));

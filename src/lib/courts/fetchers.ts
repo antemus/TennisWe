@@ -23,6 +23,7 @@ import type {
   FacilityCalendarResult,
   FacilityConfig,
   FacilitySummary,
+  MunsuDayMeta,
 } from "./types";
 
 const USER_AGENT =
@@ -307,6 +308,49 @@ export async function fetchFacilityCalendar(
     });
   }
 
+  if (facility.engine === "uic-fmcs" && !courtId) {
+    const cacheKey = `cal:${facility.id}:${year}-${pad2(month)}:all`;
+    return withTtlCache(cacheKey, CALENDAR_TTL_MS, async () => {
+      const calendars = await mapWithConcurrency(
+        facility.courts,
+        8,
+        (court) => fetchFacilityCalendar(facility.id, year, month, court.id)
+      );
+      const mergedDays = mergeCalendarDays(calendars.map((c) => c.days));
+      const mergedDayMeta: Record<string, MunsuDayMeta> = {};
+      for (const dateStr of Object.keys(mergedDays)) {
+        const metas = calendars
+          .map((cal) => ({
+            status: cal.days[dateStr],
+            meta: cal.dayMeta?.[dateStr],
+          }))
+          .filter(
+            (entry): entry is {
+              status: Exclude<DayStatus, "error">;
+              meta: MunsuDayMeta;
+            } => Boolean(entry.meta)
+          );
+        const preferred =
+          metas.find((entry) => entry.status === "available") ??
+          metas.find((entry) => Boolean(entry.meta.closeMsg)) ??
+          metas[0];
+        if (preferred) {
+          mergedDayMeta[dateStr] = preferred.meta;
+        }
+      }
+      return {
+        facilityId: facility.id,
+        courtId: "all",
+        courtName: facility.name,
+        year: calendars[0]?.year ?? year,
+        month: calendars[0]?.month ?? month,
+        days: mergedDays,
+        dayMeta: mergedDayMeta,
+        fetchedAt: new Date().toISOString(),
+      };
+    });
+  }
+
   const court =
     (courtId && facility.courts.find((c) => c.id === courtId)) ||
     facility.courts[0];
@@ -523,50 +567,37 @@ async function fetchMunsuAvailability(
   }
   const compact = formatYmdCompact(dateStr);
 
-  const monthCal = await fetchMunsuCalendar(
-    facility,
-    parts.year,
-    parts.month,
-    facility.courts[0]
-  ).catch(() => null);
-  const dayMeta = monthCal?.dayMeta?.[dateStr] || null;
-  const isHoliday = Boolean(
-    dayMeta && (dayMeta.stateCd === "30" || dayMeta.stateNm === "공휴일")
-  );
-
-  if (isHoliday && dayMeta) {
-    const courts: CourtAvailabilityResult[] = facility.courts.map((court) => ({
-      courtId: court.id,
-      name: court.name,
-      shortName: court.shortName,
-      indoor: court.indoor,
-      dateSelectable: false,
-      dayStatus: "holiday",
-      closeMsg: dayMeta.closeMsg || "휴관/공휴일",
-      sessions: emptySessions(facility),
-      hourlySlots: [],
-      bookingUrl: buildFacilityViewUrl(facility.id, court, dateStr),
-    }));
-    return {
-      facilityId: facility.id,
-      facilityName: facility.name,
-      shortName: facility.shortName,
-      date: dateStr,
-      dateSelectable: false,
-      dayStatus: "holiday",
-      closeMsg: dayMeta.closeMsg || "휴관/공휴일",
-      fetchedAt: new Date().toISOString(),
-      summary: summarizeFacility(facility, courts),
-      courts,
-      error: null,
-    };
-  }
-
   const courts = await mapWithConcurrency(
     facility.courts,
     8,
     async (court): Promise<CourtAvailabilityResult> => {
       const bookingUrl = buildFacilityViewUrl(facility.id, court, dateStr);
+      const courtCal = await fetchFacilityCalendar(
+        facility.id,
+        parts.year,
+        parts.month,
+        court.id
+      );
+      const dayMeta = courtCal.dayMeta?.[dateStr] ?? null;
+      const courtDayStatus: DayStatus = courtCal.days[dateStr] || "closed";
+
+      if (courtDayStatus !== "available") {
+        return {
+          courtId: court.id,
+          name: court.name,
+          shortName: court.shortName,
+          indoor: court.indoor,
+          dateSelectable: false,
+          dayStatus: courtDayStatus,
+          closeMsg:
+            dayMeta?.closeMsg ||
+            (courtDayStatus === "holiday" ? "휴관/공휴일" : ""),
+          sessions: emptySessions(facility),
+          hourlySlots: [],
+          bookingUrl,
+        };
+      }
+
       const params = new URLSearchParams({
         company_code: facility.center ?? "",
         part_code: facility.part ?? "",
@@ -588,7 +619,7 @@ async function fetchMunsuAvailability(
         throw new Error(`HTTP ${res.status} from Munsu court ${court.shortName}`);
       }
       const items = await res.json();
-      const parsed = parseMunsuTimeSlots(items, facility.sessions);
+      const parsed = parseMunsuTimeSlots(items, facility.sessions, true);
       return {
         courtId: court.id,
         name: court.name,
@@ -605,16 +636,24 @@ async function fetchMunsuAvailability(
   );
 
   const anySelectable = courts.some((c) => c.dateSelectable);
+  const anyHoliday = courts.some((c) => c.dayStatus === "holiday");
+  const dayStatus: DayStatus = anySelectable
+    ? "available"
+    : anyHoliday
+      ? "holiday"
+      : "closed";
+  const closeMsg = anySelectable
+    ? ""
+    : courts.find((c) => c.closeMsg)?.closeMsg ||
+      (dayStatus === "holiday" ? "휴관/공휴일" : "");
   return {
     facilityId: facility.id,
     facilityName: facility.name,
     shortName: facility.shortName,
     date: dateStr,
     dateSelectable: anySelectable,
-    dayStatus: anySelectable
-      ? "available"
-      : monthCal?.days?.[dateStr] || "closed",
-    closeMsg: dayMeta?.closeMsg || "",
+    dayStatus,
+    closeMsg,
     fetchedAt: new Date().toISOString(),
     summary: summarizeFacility(facility, courts),
     courts,
