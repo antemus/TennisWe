@@ -158,15 +158,10 @@ export function CourtsAvailabilityClient({
   const selectedDateRef = useRef<string>(selectedDate);
   const lastActivityRef = useRef<number>(Date.now());
   const loadingRef = useRef<boolean>(false);
-  const activeTabRef = useRef<string>(activeTab);
 
   useEffect(() => {
     selectedDateRef.current = selectedDate;
   }, [selectedDate]);
-
-  useEffect(() => {
-    activeTabRef.current = activeTab;
-  }, [activeTab]);
 
   useEffect(() => {
     loadingRef.current = loading;
@@ -327,7 +322,7 @@ export function CourtsAvailabilityClient({
         });
         return;
       }
-      void fetchAvailability(activeTabRef.current, selectedDateRef.current);
+      void fetchAvailability("all", selectedDateRef.current);
     }, autoRefreshSec * 1000);
     return () => window.clearInterval(timer);
   }, [autoRefreshSec, fetchAvailability]);
@@ -420,18 +415,14 @@ export function CourtsAvailabilityClient({
     selectedDateRef.current = nextDate;
     setSelectedDate(nextDate);
     setFacilitiesData({});
-    void fetchAvailability(activeTab, nextDate);
+    void fetchAvailability("all", nextDate);
   }
 
   function handleSwitchTab(nextTab: string) {
     markActivity();
     setActiveTab(nextTab);
-    if (nextTab === "all") {
-      if (!hasAllLoaded) {
-        void fetchAvailability("all", selectedDate);
-      }
-    } else if (!facilitiesData[nextTab]) {
-      void fetchAvailability(nextTab, selectedDate);
+    if (!hasAllLoaded && !loadingRef.current) {
+      void fetchAvailability("all", selectedDate);
     }
   }
 
@@ -607,7 +598,7 @@ export function CourtsAvailabilityClient({
               disabled={loading}
               onClick={() => {
                 markActivity();
-                void fetchAvailability(activeTab, selectedDate);
+                void fetchAvailability("all", selectedDate);
               }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
             >
@@ -1164,7 +1155,7 @@ export function CourtsAvailabilityClient({
                           setSelectedDate(cell.dateStr);
                           setFacilitiesData({});
                           setCalOpen(false);
-                          void fetchAvailability(activeTab, cell.dateStr);
+                          void fetchAvailability("all", cell.dateStr);
                         }}
                         className={cn(
                           "flex h-10 flex-col items-center justify-center gap-0.5 rounded-xl border text-xs font-bold transition",
