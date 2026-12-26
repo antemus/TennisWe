@@ -12,7 +12,14 @@ import {
   Table2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type {
   AllFacilitiesAvailabilityResult,
   CourtsMetaResponse,
@@ -617,10 +624,14 @@ export function CourtsAvailabilityClient({
         className="border-b border-slate-200 bg-white"
       >
         <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2.5">
-          <div
+          <HorizontalScrollStrip
+            className="flex-1"
             role="group"
-            aria-label="빠른 날짜 선택"
-            className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1"
+            ariaLabel="빠른 날짜 선택"
+            scrollerClassName="gap-1.5"
+            prevLabel="이전 날짜 더 보기"
+            nextLabel="다음 날짜 더 보기"
+            depsKey={`${quickDates.length}-${selectedDate}`}
           >
             {quickDates.map((item) => {
               const isSelected = item.date === selectedDate;
@@ -658,7 +669,7 @@ export function CourtsAvailabilityClient({
                 </button>
               );
             })}
-          </div>
+          </HorizontalScrollStrip>
           <button
             type="button"
             aria-haspopup="dialog"
@@ -677,44 +688,51 @@ export function CourtsAvailabilityClient({
         aria-label="테니스장 선택"
         className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-md"
       >
-        <div className="mx-auto flex max-w-5xl gap-1.5 overflow-x-auto px-4 py-2">
-          <button
-            type="button"
-            onClick={() => handleSwitchTab("all")}
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition",
-              activeTab === "all"
-                ? "bg-teal-700 text-white shadow-xs"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-            )}
+        <div className="mx-auto max-w-5xl px-4 py-2">
+          <HorizontalScrollStrip
+            scrollerClassName="gap-1.5"
+            prevLabel="이전 테니스장 더 보기"
+            nextLabel="다음 테니스장 더 보기"
+            depsKey={`${facilities.length}-${badgeStats.allBadge.text}`}
           >
-            <span>전체 요약</span>
-            <TabBadge
-              text={badgeStats.allBadge.text}
-              kind={badgeStats.allBadge.kind}
-              active={activeTab === "all"}
-            />
-          </button>
-          {facilities.map((fac) => {
-            const badge = badgeStats.byId[fac.id] ?? { text: "–", kind: "idle" as const };
-            const isActive = activeTab === fac.id;
-            return (
-              <button
-                key={fac.id}
-                type="button"
-                onClick={() => handleSwitchTab(fac.id)}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition",
-                  isActive
-                    ? "bg-teal-700 text-white shadow-xs"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                )}
-              >
-                <span>{fac.shortName}</span>
-                <TabBadge text={badge.text} kind={badge.kind} active={isActive} />
-              </button>
-            );
-          })}
+            <button
+              type="button"
+              onClick={() => handleSwitchTab("all")}
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition",
+                activeTab === "all"
+                  ? "bg-teal-700 text-white shadow-xs"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              )}
+            >
+              <span>전체 요약</span>
+              <TabBadge
+                text={badgeStats.allBadge.text}
+                kind={badgeStats.allBadge.kind}
+                active={activeTab === "all"}
+              />
+            </button>
+            {facilities.map((fac) => {
+              const badge = badgeStats.byId[fac.id] ?? { text: "–", kind: "idle" as const };
+              const isActive = activeTab === fac.id;
+              return (
+                <button
+                  key={fac.id}
+                  type="button"
+                  onClick={() => handleSwitchTab(fac.id)}
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition",
+                    isActive
+                      ? "bg-teal-700 text-white shadow-xs"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  )}
+                >
+                  <span>{fac.shortName}</span>
+                  <TabBadge text={badge.text} kind={badge.kind} active={isActive} />
+                </button>
+              );
+            })}
+          </HorizontalScrollStrip>
         </div>
       </nav>
 
@@ -1634,6 +1652,109 @@ function FacilityDetailView({
             })}
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+interface HorizontalScrollStripProps {
+  children: ReactNode;
+  className?: string;
+  scrollerClassName?: string;
+  role?: string;
+  ariaLabel?: string;
+  prevLabel: string;
+  nextLabel: string;
+  depsKey?: string | number;
+}
+
+function HorizontalScrollStrip({
+  children,
+  className,
+  scrollerClassName,
+  role,
+  ariaLabel,
+  prevLabel,
+  nextLabel,
+  depsKey,
+}: HorizontalScrollStripProps) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollState = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const maxScrollLeft = el.scrollWidth - el.clientWidth;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(maxScrollLeft - el.scrollLeft > 4);
+  }, []);
+
+  useEffect(() => {
+    updateScrollState();
+    const rafId = requestAnimationFrame(updateScrollState);
+    const el = scrollerRef.current;
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(updateScrollState)
+        : null;
+    if (el && observer) {
+      observer.observe(el);
+    }
+    window.addEventListener("resize", updateScrollState);
+    return () => {
+      cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener("resize", updateScrollState);
+    };
+  }, [updateScrollState, depsKey]);
+
+  const scrollByStep = useCallback((direction: -1 | 1) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const step = Math.max(160, Math.round(el.clientWidth * 0.7)) * direction;
+    el.scrollBy({ left: step, behavior: "smooth" });
+  }, []);
+
+  return (
+    <div className={cn("relative min-w-0", className)}>
+      <div
+        ref={scrollerRef}
+        role={role}
+        aria-label={ariaLabel}
+        onScroll={updateScrollState}
+        className={cn(
+          "flex overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          scrollerClassName
+        )}
+      >
+        {children}
+      </div>
+
+      {canScrollLeft && (
+        <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center bg-gradient-to-r from-white via-white/90 to-transparent pr-4 pl-0.5">
+          <button
+            type="button"
+            aria-label={prevLabel}
+            onClick={() => scrollByStep(-1)}
+            className="pointer-events-auto inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-700 shadow-xs transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 active:scale-95"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {canScrollRight && (
+        <div className="pointer-events-none absolute inset-y-0 right-0 z-10 flex items-center bg-gradient-to-l from-white via-white/90 to-transparent pl-4 pr-0.5">
+          <button
+            type="button"
+            aria-label={nextLabel}
+            onClick={() => scrollByStep(1)}
+            className="pointer-events-auto inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-700 shadow-xs transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 active:scale-95"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
       )}
     </div>
   );
