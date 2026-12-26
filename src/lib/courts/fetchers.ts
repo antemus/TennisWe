@@ -9,6 +9,7 @@ import {
   computeNamguSessions,
   computeUljuSessions,
   extractCrsHhhlist,
+  mergeCalendarDays,
   parseCrsCalendarHtml,
   parseMunsuMonthList,
   parseMunsuTimeSlots,
@@ -285,6 +286,27 @@ export async function fetchFacilityCalendar(
   if (!facility) {
     throw new Error(`알 수 없는 테니스장입니다: ${facilityId}`);
   }
+
+  if (facility.engine === "ulju-crs" && !courtId) {
+    const cacheKey = `cal:${facility.id}:${year}-${pad2(month)}:all`;
+    return withTtlCache(cacheKey, CALENDAR_TTL_MS, async () => {
+      const calendars = await mapWithConcurrency(
+        facility.courts,
+        4,
+        (court) => fetchUljuCalendar(facility, year, month, court)
+      );
+      return {
+        facilityId: facility.id,
+        courtId: "all",
+        courtName: facility.name,
+        year: calendars[0]?.year ?? year,
+        month: calendars[0]?.month ?? month,
+        days: mergeCalendarDays(calendars.map((c) => c.days)),
+        fetchedAt: new Date().toISOString(),
+      };
+    });
+  }
+
   const court =
     (courtId && facility.courts.find((c) => c.id === courtId)) ||
     facility.courts[0];
@@ -331,45 +353,33 @@ async function fetchUljuAvailability(
     throw new Error(`올바른 날짜 형식(YYYY-MM-DD)이 아닙니다: ${dateStr}`);
   }
   const compact = formatYmdCompact(dateStr);
-  const cal = await fetchUljuCalendar(
-    facility,
-    parts.year,
-    parts.month,
-    facility.courts[0]
-  );
-  const dayStatus: DayStatus = cal.days[dateStr] || "closed";
-  const dateSelectable = dayStatus === "available";
-
-  if (!dateSelectable) {
-    const courts: CourtAvailabilityResult[] = facility.courts.map((court) => ({
-      courtId: court.id,
-      name: court.name,
-      shortName: court.shortName,
-      indoor: court.indoor,
-      dateSelectable: false,
-      dayStatus,
-      sessions: emptySessions(facility),
-      bookingUrl: buildFacilityViewUrl(facility.id, court, dateStr),
-    }));
-    return {
-      facilityId: facility.id,
-      facilityName: facility.name,
-      shortName: facility.shortName,
-      date: dateStr,
-      dateSelectable: false,
-      dayStatus,
-      fetchedAt: new Date().toISOString(),
-      summary: summarizeFacility(facility, courts),
-      courts,
-      error: null,
-    };
-  }
 
   const courts = await mapWithConcurrency(
     facility.courts,
     4,
     async (court): Promise<CourtAvailabilityResult> => {
       const bookingUrl = buildFacilityViewUrl(facility.id, court, dateStr);
+      const cal = await fetchUljuCalendar(
+        facility,
+        parts.year,
+        parts.month,
+        court
+      );
+      const dayStatus: DayStatus = cal.days[dateStr] || "closed";
+
+      if (dayStatus !== "available") {
+        return {
+          courtId: court.id,
+          name: court.name,
+          shortName: court.shortName,
+          indoor: court.indoor,
+          dateSelectable: false,
+          dayStatus,
+          sessions: emptySessions(facility),
+          bookingUrl,
+        };
+      }
+
       const res = await postForm(
         `${facility.baseUrl}/ajxAgent/ajxRsvExplodTime`,
         { selDate: compact, item_id: court.id },
@@ -391,13 +401,15 @@ async function fetchUljuAvailability(
     }
   );
 
+  const anySelectable = courts.some((c) => c.dateSelectable);
+  const firstStatus: DayStatus = courts[0]?.dayStatus || "closed";
   return {
     facilityId: facility.id,
     facilityName: facility.name,
     shortName: facility.shortName,
     date: dateStr,
-    dateSelectable: true,
-    dayStatus: "available",
+    dateSelectable: anySelectable,
+    dayStatus: anySelectable ? "available" : firstStatus,
     fetchedAt: new Date().toISOString(),
     summary: summarizeFacility(facility, courts),
     courts,

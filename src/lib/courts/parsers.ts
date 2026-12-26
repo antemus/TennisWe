@@ -161,6 +161,27 @@ export function parseCrsCalendarHtml(
   return { year, month, days };
 }
 
+const DAY_STATUS_PRIORITY: Record<Exclude<DayStatus, "error">, number> = {
+  holiday: 1,
+  closed: 2,
+  available: 3,
+};
+
+export function mergeCalendarDays(
+  daysList: Array<Record<string, Exclude<DayStatus, "error">>>
+): Record<string, Exclude<DayStatus, "error">> {
+  const merged: Record<string, Exclude<DayStatus, "error">> = {};
+  for (const days of daysList) {
+    for (const [dateStr, status] of Object.entries(days)) {
+      const current = merged[dateStr];
+      if (!current || DAY_STATUS_PRIORITY[status] > DAY_STATUS_PRIORITY[current]) {
+        merged[dateStr] = status;
+      }
+    }
+  }
+  return merged;
+}
+
 export function parseMunsuMonthList(
   items: unknown,
   targetYear: number,

@@ -10,6 +10,7 @@ import {
   computeNamguSessions,
   computeUljuSessions,
   extractCrsHhhlist,
+  mergeCalendarDays,
   parseCrsCalendarHtml,
   parseHhhlist,
   parseMunsuMonthList,
@@ -70,6 +71,31 @@ describe("courts/parsers", () => {
     expect(saturday[5]).toBe(true);
     expect(saturday[6]).toBe(false);
     expect(saturday[7]).toBe(false);
+
+    // 2027-01-03 is Sunday (Ulju B/D live pattern)
+    const sunday = computeUljuSessions(
+      "08,09,10,11,13,14,15,16,",
+      "2027-01-03",
+      sessions
+    );
+    expect(sunday[1]).toBe(true);
+    expect(sunday[2]).toBe(false);
+    expect(sunday[3]).toBe(false);
+    expect(sunday[4]).toBe(false);
+    expect(sunday[5]).toBe(false);
+    expect(sunday[6]).toBe(false);
+    expect(sunday[7]).toBe(false);
+  });
+
+  it("merges per-court calendar days with available > closed > holiday priority", () => {
+    const merged = mergeCalendarDays([
+      { "2027-01-03": "closed", "2027-01-04": "holiday" }, // Court A
+      { "2027-01-03": "available", "2027-01-04": "holiday" }, // Court B
+      { "2027-01-03": "closed", "2027-01-04": "holiday" }, // Court C
+      { "2027-01-03": "available", "2027-01-04": "holiday" }, // Court D
+    ]);
+    expect(merged["2027-01-03"]).toBe("available");
+    expect(merged["2027-01-04"]).toBe("holiday");
   });
 
   it("computes Namgu winter start hour restriction properly", () => {
