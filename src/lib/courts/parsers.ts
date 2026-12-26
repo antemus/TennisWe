@@ -5,6 +5,7 @@ import type {
   MunsuDayMeta,
   MunsuHourlySlot,
   SessionConfig,
+  SessionPeriod,
 } from "./types";
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -281,4 +282,124 @@ export function parseMunsuTimeSlots(
       hourlySlots.some((s) => s.useYn !== "E"));
 
   return { dateSelectable, sessions: sessionsMap, hourlySlots };
+}
+
+export const MUNSU_HOURS = [
+  9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+] as const;
+
+export function getMunsuHoursForPeriod(period: "all" | SessionPeriod): number[] {
+  if (period === "morning") return [9, 10, 11];
+  if (period === "afternoon") return [12, 13, 14, 15, 16];
+  if (period === "evening") return [17, 18, 19, 20, 21];
+  return [...MUNSU_HOURS];
+}
+
+export interface MunsuAvailableSpan {
+  startHour: number;
+  endHour: number;
+  hours: number;
+  bookable: boolean;
+  label: string;
+  fullLabel: string;
+}
+
+export function getMunsuAvailableSpans(
+  hourlySlots?: MunsuHourlySlot[]
+): MunsuAvailableSpan[] {
+  const availableTitles = new Set(
+    (hourlySlots ?? [])
+      .filter((slot) => slot.available)
+      .map((slot) => slot.title)
+  );
+  const availHours = MUNSU_HOURS.filter((h) =>
+    availableTitles.has(`${pad2(h)}:00~${pad2(h + 1)}:00`)
+  );
+  const spans: MunsuAvailableSpan[] = [];
+  let idx = 0;
+  while (idx < availHours.length) {
+    const startHour = availHours[idx];
+    let endHour = startHour + 1;
+    while (idx + 1 < availHours.length && availHours[idx + 1] === endHour) {
+      idx += 1;
+      endHour += 1;
+    }
+    const hours = endHour - startHour;
+    spans.push({
+      startHour,
+      endHour,
+      hours,
+      bookable: hours >= 3,
+      label: `${pad2(startHour)}~${pad2(endHour)}`,
+      fullLabel: `${pad2(startHour)}:00~${pad2(endHour)}:00 (${hours}시간)`,
+    });
+    idx += 1;
+  }
+  return spans;
+}
+
+export type MunsuTimelineCell =
+  | {
+      kind: "empty";
+      hour: number;
+      colSpan: 1;
+    }
+  | {
+      kind: "available";
+      startHour: number;
+      endHour: number;
+      colSpan: number;
+      bookable: boolean;
+      fullSpanStartHour: number;
+      fullSpanEndHour: number;
+      fullSpanHours: number;
+      label: string;
+    };
+
+export function buildMunsuTimelineCells(
+  hourlySlots: MunsuHourlySlot[] | undefined,
+  visibleHours: number[]
+): MunsuTimelineCell[] {
+  const fullSpans = getMunsuAvailableSpans(hourlySlots);
+  const spanByHour = new Map<number, MunsuAvailableSpan>();
+  for (const span of fullSpans) {
+    for (let h = span.startHour; h < span.endHour; h += 1) {
+      spanByHour.set(h, span);
+    }
+  }
+
+  const cells: MunsuTimelineCell[] = [];
+  let idx = 0;
+  while (idx < visibleHours.length) {
+    const h = visibleHours[idx];
+    const span = spanByHour.get(h);
+    if (!span) {
+      cells.push({ kind: "empty", hour: h, colSpan: 1 });
+      idx += 1;
+      continue;
+    }
+    const startHour = h;
+    let endHour = h + 1;
+    while (
+      idx + 1 < visibleHours.length &&
+      visibleHours[idx + 1] === endHour &&
+      spanByHour.get(visibleHours[idx + 1]) === span
+    ) {
+      idx += 1;
+      endHour += 1;
+    }
+    cells.push({
+      kind: "available",
+      startHour,
+      endHour,
+      colSpan: endHour - startHour,
+      bookable: span.bookable,
+      fullSpanStartHour: span.startHour,
+      fullSpanEndHour: span.endHour,
+      fullSpanHours: span.hours,
+      label: `${pad2(startHour)}~${pad2(endHour)}`,
+    });
+    idx += 1;
+  }
+  return cells;
 }

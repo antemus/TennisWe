@@ -20,6 +20,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import {
+  buildMunsuTimelineCells,
+  getMunsuHoursForPeriod,
+} from "@/lib/courts/parsers";
 import type {
   AllFacilitiesAvailabilityResult,
   CourtsMetaResponse,
@@ -500,6 +504,7 @@ export function CourtsAvailabilityClient({
 
   // Overview totals
   const overviewTotals = useMemo(() => {
+    const munsuVisibleHours = getMunsuHoursForPeriod(periodFilter);
     let totalSlots = 0;
     let totalAvailCourts = 0;
     for (const fac of facilities) {
@@ -511,9 +516,12 @@ export function CourtsAvailabilityClient({
           ? data.courts.filter((c) => c.indoor)
           : data.courts;
       for (const c of courts) {
-        const matchedCount = sessions.filter((s) =>
-          Boolean(c.sessions?.[s.num])
-        ).length;
+        const matchedCount =
+          fac.engine === "uic-fmcs"
+            ? buildMunsuTimelineCells(c.hourlySlots, munsuVisibleHours).filter(
+                (cell) => cell.kind === "available" && cell.bookable
+              ).length
+            : sessions.filter((s) => Boolean(c.sessions?.[s.num])).length;
         if (matchedCount > 0) {
           totalAvailCourts += 1;
           totalSlots += matchedCount;
@@ -922,22 +930,59 @@ export function CourtsAvailabilityClient({
                   const courts = applyIndoor
                     ? data.courts.filter((c) => c.indoor)
                     : data.courts;
+                  const munsuVisibleHours =
+                    fac.engine === "uic-fmcs"
+                      ? getMunsuHoursForPeriod(periodFilter)
+                      : [];
                   const previewItems: {
-                    court: (typeof courts)[number];
-                    session: SessionConfig;
+                    key: string;
+                    href: string;
+                    label: string;
+                    title: string;
                   }[] = [];
                   let facSlotCount = 0;
                   let facCourtCount = 0;
 
                   for (const c of courts) {
-                    const matched = sessions.filter((s) =>
-                      Boolean(c.sessions?.[s.num])
-                    );
-                    if (matched.length > 0) {
-                      facCourtCount += 1;
-                      facSlotCount += matched.length;
-                      for (const s of matched) {
-                        previewItems.push({ court: c, session: s });
+                    if (fac.engine === "uic-fmcs") {
+                      const bookableCells = buildMunsuTimelineCells(
+                        c.hourlySlots,
+                        munsuVisibleHours
+                      ).filter(
+                        (
+                          cell
+                        ): cell is Extract<
+                          typeof cell,
+                          { kind: "available" }
+                        > => cell.kind === "available" && cell.bookable
+                      );
+                      if (bookableCells.length > 0) {
+                        facCourtCount += 1;
+                        facSlotCount += bookableCells.length;
+                        for (const cell of bookableCells) {
+                          previewItems.push({
+                            key: `${c.courtId}-${cell.startHour}-${cell.endHour}`,
+                            href: c.bookingUrl,
+                            label: `${c.shortName} · ${cell.label}`,
+                            title: `${c.name} ${pad2(cell.fullSpanStartHour)}:00~${pad2(cell.fullSpanEndHour)}:00 (${cell.fullSpanHours}시간) 예약 페이지로 이동`,
+                          });
+                        }
+                      }
+                    } else {
+                      const matched = sessions.filter((s) =>
+                        Boolean(c.sessions?.[s.num])
+                      );
+                      if (matched.length > 0) {
+                        facCourtCount += 1;
+                        facSlotCount += matched.length;
+                        for (const s of matched) {
+                          previewItems.push({
+                            key: `${c.courtId}-${s.num}`,
+                            href: c.bookingUrl,
+                            label: `${c.shortName} · ${s.shortLabel}`,
+                            title: `${c.name} ${s.label} 예약 페이지로 이동`,
+                          });
+                        }
                       }
                     }
                   }
@@ -993,16 +1038,16 @@ export function CourtsAvailabilityClient({
                           </p>
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
-                            {shown.map(({ court, session }) => (
+                            {shown.map((item) => (
                               <a
-                                key={`${court.courtId}-${session.num}`}
-                                href={court.bookingUrl}
+                                key={item.key}
+                                href={item.href}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                title={`${court.name} ${session.label} 예약 페이지로 이동`}
+                                title={item.title}
                                 className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-100"
                               >
-                                {court.shortName} · {session.shortLabel}
+                                {item.label}
                               </a>
                             ))}
                             {rest > 0 && (
@@ -1317,7 +1362,9 @@ function FacilityDetailView({
     );
   }
 
+  const isMunsu = facility.engine === "uic-fmcs";
   const sessions = filterSessions(facility.sessions, periodFilter);
+  const munsuVisibleHours = isMunsu ? getMunsuHoursForPeriod(periodFilter) : [];
   const courts =
     facility.hasIndoorFilter && onlyIndoor
       ? data.courts.filter((c) => c.indoor)
@@ -1326,42 +1373,28 @@ function FacilityDetailView({
   let slotTotal = 0;
   let courtTotal = 0;
   for (const c of courts) {
-    const matched = sessions.filter((s) => Boolean(c.sessions?.[s.num]));
-    if (matched.length > 0) courtTotal += 1;
-    slotTotal += matched.length;
+    const matchedCount = isMunsu
+      ? buildMunsuTimelineCells(c.hourlySlots, munsuVisibleHours).filter(
+          (cell) => cell.kind === "available" && cell.bookable
+        ).length
+      : sessions.filter((s) => Boolean(c.sessions?.[s.num])).length;
+    if (matchedCount > 0) courtTotal += 1;
+    slotTotal += matchedCount;
   }
 
   const visibleCourts = onlyAvailable
-    ? courts.filter((c) => sessions.some((s) => Boolean(c.sessions?.[s.num])))
+    ? courts.filter((c) =>
+        isMunsu
+          ? buildMunsuTimelineCells(c.hourlySlots, munsuVisibleHours).some(
+              (cell) => cell.kind === "available" && cell.bookable
+            )
+          : sessions.some((s) => Boolean(c.sessions?.[s.num]))
+      )
     : courts;
 
-  const extraNote =
-    facility.engine === "uic-fmcs"
-      ? " · 연속 3시간 블록 기준 (빈자리 클릭 시 해당 코트 예약 화면 이동)"
-      : " · 빈자리 클릭 시 해당 코트 예약 화면 이동";
-
-  const munsuSingleHourNotes =
-    facility.engine === "uic-fmcs"
-      ? visibleCourts
-          .filter((c) => !sessions.some((s) => Boolean(c.sessions?.[s.num])))
-          .map((c) => {
-            const availHours = (c.hourlySlots ?? [])
-              .filter((h) => h.available)
-              .map((h) => h.title);
-            return availHours.length > 0
-              ? { courtId: c.courtId, courtName: c.name, availHours }
-              : null;
-          })
-          .filter(
-            (
-              item
-            ): item is {
-              courtId: string;
-              courtName: string;
-              availHours: string[];
-            } => item !== null
-          )
-      : [];
+  const extraNote = isMunsu
+    ? " · 3시간 이상 연속 구간만 예약 가능 (초록 클릭 시 예약 이동 · 주황 1~2시간 잔여는 예약 불가)"
+    : " · 빈자리 클릭 시 해당 코트 예약 화면 이동";
 
   return (
     <div className="space-y-3">
@@ -1449,6 +1482,19 @@ function FacilityDetailView({
               mobileViewMode === "table" ? "block" : "hidden md:block"
             )}
           >
+            {isMunsu && (
+              <div className="mb-2 flex flex-wrap items-center gap-3 px-0.5 text-[11px] font-semibold text-slate-600">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm border border-emerald-300 bg-emerald-100" />
+                  <span>3시간 이상 예약 가능</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm border border-amber-300 bg-amber-100" />
+                  <span>1~2시간 잔여 (예약 불가)</span>
+                </span>
+              </div>
+            )}
+
             <div className="max-h-[72dvh] overflow-auto rounded-2xl border border-slate-200 bg-white shadow-xs md:max-h-none">
               <table className="w-full border-collapse text-center text-xs">
                 <thead>
@@ -1456,33 +1502,43 @@ function FacilityDetailView({
                     <th className="sticky top-0 left-0 z-30 border-r border-b border-slate-200 bg-slate-50 px-2 py-2 text-left text-[11px] font-bold whitespace-nowrap text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] sm:px-3 sm:py-2.5">
                       코트
                     </th>
-                    {sessions.map((s) => {
-                      const shouldStack =
-                        s.shortLabel.includes("~") && s.shortLabel.length > 6;
-                      const [startPart, endPart] = shouldStack
-                        ? s.shortLabel.split("~")
-                        : [s.shortLabel, ""];
-                      return (
-                        <th
-                          key={s.num}
-                          title={s.label}
-                          className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50 px-1 py-2 text-[10px] font-bold whitespace-nowrap text-slate-600 sm:px-2 sm:py-2.5 sm:text-[11px]"
-                        >
-                          {shouldStack ? (
-                            <>
-                              <span className="block leading-tight sm:inline">
-                                {startPart}
-                              </span>
-                              <span className="block text-[9px] leading-tight font-semibold text-slate-500 sm:inline sm:text-[11px] sm:font-bold sm:text-slate-600">
-                                ~{endPart}
-                              </span>
-                            </>
-                          ) : (
-                            s.shortLabel
-                          )}
-                        </th>
-                      );
-                    })}
+                    {isMunsu
+                      ? munsuVisibleHours.map((h) => (
+                          <th
+                            key={h}
+                            title={`${pad2(h)}:00~${pad2(h + 1)}:00`}
+                            className="sticky top-0 z-20 min-w-[34px] border-b border-l border-slate-200/70 bg-slate-50 px-1 py-2 text-[10px] font-bold whitespace-nowrap text-slate-600 sm:min-w-[42px] sm:px-1.5 sm:py-2.5 sm:text-[11px]"
+                          >
+                            {h}
+                          </th>
+                        ))
+                      : sessions.map((s) => {
+                          const shouldStack =
+                            s.shortLabel.includes("~") && s.shortLabel.length > 6;
+                          const [startPart, endPart] = shouldStack
+                            ? s.shortLabel.split("~")
+                            : [s.shortLabel, ""];
+                          return (
+                            <th
+                              key={s.num}
+                              title={s.label}
+                              className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50 px-1 py-2 text-[10px] font-bold whitespace-nowrap text-slate-600 sm:px-2 sm:py-2.5 sm:text-[11px]"
+                            >
+                              {shouldStack ? (
+                                <>
+                                  <span className="block leading-tight sm:inline">
+                                    {startPart}
+                                  </span>
+                                  <span className="block text-[9px] leading-tight font-semibold text-slate-500 sm:inline sm:text-[11px] sm:font-bold sm:text-slate-600">
+                                    ~{endPart}
+                                  </span>
+                                </>
+                              ) : (
+                                s.shortLabel
+                              )}
+                            </th>
+                          );
+                        })}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1526,49 +1582,99 @@ function FacilityDetailView({
                             </a>
                           </div>
                         </td>
-                        {sessions.map((s) => {
-                          const avail = Boolean(c.sessions?.[s.num]);
-                          return (
-                            <td key={s.num} className="px-1 py-1.5 sm:px-1.5 sm:py-2">
-                              {avail ? (
-                                <a
-                                  href={c.bookingUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={`${c.name} ${s.label} 예약하러 가기`}
-                                  className="inline-flex min-h-[28px] min-w-[36px] items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:bg-emerald-100 active:bg-emerald-200 sm:min-w-[44px] sm:rounded-lg sm:px-2.5"
+                        {isMunsu
+                          ? buildMunsuTimelineCells(
+                              c.hourlySlots,
+                              munsuVisibleHours
+                            ).map((cell) => {
+                              if (cell.kind === "empty") {
+                                return (
+                                  <td
+                                    key={`empty-${cell.hour}`}
+                                    className="border-l border-slate-100 px-0.5 py-1.5 sm:py-2"
+                                  >
+                                    <span className="text-[11px] text-slate-300">
+                                      —
+                                    </span>
+                                  </td>
+                                );
+                              }
+                              if (cell.bookable) {
+                                return (
+                                  <td
+                                    key={`span-${cell.startHour}-${cell.endHour}`}
+                                    colSpan={cell.colSpan}
+                                    className="border-l border-slate-100 px-0.5 py-1.5 sm:px-1 sm:py-2"
+                                  >
+                                    <a
+                                      href={c.bookingUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      title={`${c.name} ${pad2(cell.fullSpanStartHour)}:00~${pad2(cell.fullSpanEndHour)}:00 (${cell.fullSpanHours}시간) 예약하러 가기`}
+                                      className="flex min-h-[28px] w-full items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-1 text-[11px] font-extrabold whitespace-nowrap text-emerald-700 transition hover:bg-emerald-100 active:bg-emerald-200 sm:rounded-lg"
+                                    >
+                                      <span
+                                        className={cn(
+                                          cell.colSpan >= 4 &&
+                                            "sticky left-[56px] sm:static"
+                                        )}
+                                      >
+                                        {cell.colSpan >= 2
+                                          ? `${cell.label} 가능`
+                                          : "가능"}
+                                      </span>
+                                    </a>
+                                  </td>
+                                );
+                              }
+                              return (
+                                <td
+                                  key={`span-${cell.startHour}-${cell.endHour}`}
+                                  colSpan={cell.colSpan}
+                                  className="border-l border-slate-100 px-0.5 py-1.5 sm:px-1 sm:py-2"
                                 >
-                                  가능
-                                </a>
-                              ) : (
-                                <span className="text-[11px] text-slate-300">—</span>
-                              )}
-                            </td>
-                          );
-                        })}
+                                  <span
+                                    title={`${c.name} ${cell.label} (잔여 ${cell.fullSpanHours}시간 · 3시간 미만 예약 불가)`}
+                                    className="flex min-h-[28px] w-full cursor-not-allowed items-center justify-center rounded-md border border-amber-200 bg-amber-50/90 px-1.5 py-1 text-[10px] font-bold whitespace-nowrap text-amber-800 sm:rounded-lg sm:text-[11px]"
+                                  >
+                                    {cell.colSpan === 1
+                                      ? "1h"
+                                      : `${cell.label} (2h)`}
+                                  </span>
+                                </td>
+                              );
+                            })
+                          : sessions.map((s) => {
+                              const avail = Boolean(c.sessions?.[s.num]);
+                              return (
+                                <td
+                                  key={s.num}
+                                  className="px-1 py-1.5 sm:px-1.5 sm:py-2"
+                                >
+                                  {avail ? (
+                                    <a
+                                      href={c.bookingUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      title={`${c.name} ${s.label} 예약하러 가기`}
+                                      className="inline-flex min-h-[28px] min-w-[36px] items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:bg-emerald-100 active:bg-emerald-200 sm:min-w-[44px] sm:rounded-lg sm:px-2.5"
+                                    >
+                                      가능
+                                    </a>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-300">
+                                      —
+                                    </span>
+                                  )}
+                                </td>
+                              );
+                            })}
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
-
-            {munsuSingleHourNotes.length > 0 && (
-              <details className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900">
-                <summary className="cursor-pointer font-bold">
-                  잔여 1시간 슬롯(3시간 연속 미충족) {munsuSingleHourNotes.length}
-                  개 코트 보기
-                </summary>
-                <ul className="mt-1.5 space-y-1 border-t border-amber-200/70 pt-1.5">
-                  {munsuSingleHourNotes.map((note) => (
-                    <li key={note.courtId}>
-                      <span className="font-bold">{note.courtName}:</span>{" "}
-                      {note.availHours.join(", ")}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
           </div>
 
           {/* Mobile Court Cards */}
@@ -1578,23 +1684,70 @@ function FacilityDetailView({
             )}
           >
             {visibleCourts.map((c) => {
+              if (isMunsu) {
+                const availCells = buildMunsuTimelineCells(
+                  c.hourlySlots,
+                  munsuVisibleHours
+                ).filter(
+                  (cell): cell is Extract<typeof cell, { kind: "available" }> =>
+                    cell.kind === "available" &&
+                    (!onlyAvailable || cell.bookable)
+                );
+
+                return (
+                  <article
+                    key={c.courtId}
+                    className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                      <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                        {c.name}
+                      </span>
+                      <a
+                        href={c.bookingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] font-bold text-teal-700 hover:underline"
+                      >
+                        예약 페이지 ↗
+                      </a>
+                    </div>
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {availCells.length === 0 ? (
+                        <span className="text-xs text-slate-400">
+                          예약 가능한 시간 없음
+                        </span>
+                      ) : (
+                        availCells.map((cell) =>
+                          cell.bookable ? (
+                            <a
+                              key={`${cell.startHour}-${cell.endHour}`}
+                              href={c.bookingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                            >
+                              {cell.label} 가능 · {cell.colSpan}시간
+                            </a>
+                          ) : (
+                            <span
+                              key={`${cell.startHour}-${cell.endHour}`}
+                              className="cursor-not-allowed rounded-lg border border-amber-200 bg-amber-50/90 px-2.5 py-1 text-xs font-bold text-amber-800"
+                            >
+                              {cell.label} · {cell.colSpan}시간 잔여(예약불가)
+                            </span>
+                          )
+                        )
+                      )}
+                    </div>
+                  </article>
+                );
+              }
+
               const matched = sessions.filter((s) =>
                 Boolean(c.sessions?.[s.num])
               );
               const slotsToRender = onlyAvailable ? matched : sessions;
-              let hourlyNote = "";
-              if (
-                facility.engine === "uic-fmcs" &&
-                matched.length === 0 &&
-                Array.isArray(c.hourlySlots)
-              ) {
-                const availHours = c.hourlySlots
-                  .filter((h) => h.available)
-                  .map((h) => h.title);
-                if (availHours.length > 0) {
-                  hourlyNote = `잔여 1시간 슬롯(3시간 연속 미충족): ${availHours.join(", ")}`;
-                }
-              }
 
               return (
                 <article
@@ -1642,11 +1795,6 @@ function FacilityDetailView({
                       );
                     })}
                   </div>
-                  {hourlyNote && (
-                    <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
-                      {hourlyNote}
-                    </p>
-                  )}
                 </article>
               );
             })}

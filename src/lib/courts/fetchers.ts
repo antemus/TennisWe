@@ -9,6 +9,7 @@ import {
   computeNamguSessions,
   computeUljuSessions,
   extractCrsHhhlist,
+  getMunsuAvailableSpans,
   mergeCalendarDays,
   parseCrsCalendarHtml,
   parseMunsuMonthList,
@@ -377,7 +378,10 @@ function summarizeFacility(
   let availableCourtCount = 0;
   let availableSlotCount = 0;
   for (const c of courtsResult) {
-    const count = Object.values(c.sessions ?? {}).filter(Boolean).length;
+    const count =
+      facility.engine === "uic-fmcs"
+        ? getMunsuAvailableSpans(c.hourlySlots).filter((s) => s.bookable).length
+        : Object.values(c.sessions ?? {}).filter(Boolean).length;
     if (count > 0) availableCourtCount += 1;
     availableSlotCount += count;
   }

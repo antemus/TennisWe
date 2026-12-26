@@ -7,9 +7,12 @@ import {
   parseYmdParts,
 } from "@/lib/courts/facilities";
 import {
+  buildMunsuTimelineCells,
   computeNamguSessions,
   computeUljuSessions,
   extractCrsHhhlist,
+  getMunsuAvailableSpans,
+  getMunsuHoursForPeriod,
   mergeCalendarDays,
   parseCrsCalendarHtml,
   parseHhhlist,
@@ -203,5 +206,99 @@ describe("courts/parsers", () => {
     expect(notRegistable.dateSelectable).toBe(false);
     expect(notRegistable.sessions[1]).toBe(false);
     expect(notRegistable.hourlySlots.every((s) => !s.available)).toBe(true);
+  });
+
+  it("merges Munsu hourly availability into contiguous spans and flags <3h as non-bookable", () => {
+    const pad2 = (n: number) => String(n).padStart(2, "0");
+    const makeSlots = (availHours: number[]) =>
+      Array.from({ length: 13 }, (_, idx) => {
+        const h = 9 + idx;
+        return {
+          title: `${pad2(h)}:00~${pad2(h + 1)}:00`,
+          startTime: `${pad2(h)}:00`,
+          endTime: `${pad2(h + 1)}:00`,
+          useYn: availHours.includes(h) ? "N" : "Y",
+          available: availHours.includes(h),
+          rentAmt: 0,
+        };
+      });
+
+    // 09~19 contiguous (10h -> bookable), 19~22 booked
+    const fullDaySlots = makeSlots([9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+    expect(getMunsuAvailableSpans(fullDaySlots)).toEqual([
+      {
+        startHour: 9,
+        endHour: 19,
+        hours: 10,
+        bookable: true,
+        label: "09~19",
+        fullLabel: "09:00~19:00 (10시간)",
+      },
+    ]);
+    const fullDayCells = buildMunsuTimelineCells(
+      fullDaySlots,
+      getMunsuHoursForPeriod("all")
+    );
+    expect(fullDayCells).toHaveLength(4);
+    expect(fullDayCells[0]).toMatchObject({
+      kind: "available",
+      startHour: 9,
+      endHour: 19,
+      colSpan: 10,
+      bookable: true,
+      label: "09~19",
+    });
+    expect(fullDayCells.slice(1)).toEqual([
+      { kind: "empty", hour: 19, colSpan: 1 },
+      { kind: "empty", hour: 20, colSpan: 1 },
+      { kind: "empty", hour: 21, colSpan: 1 },
+    ]);
+
+    // Slicing a 10h span by evening period preserves bookable: true
+    const eveningCells = buildMunsuTimelineCells(
+      fullDaySlots,
+      getMunsuHoursForPeriod("evening")
+    );
+    expect(eveningCells[0]).toMatchObject({
+      kind: "available",
+      startHour: 17,
+      endHour: 19,
+      colSpan: 2,
+      bookable: true,
+      fullSpanHours: 10,
+      label: "17~19",
+    });
+
+    // Isolated 12~14 (2h) and 17~18 (1h) must be marked non-bookable
+    const shortSlots = makeSlots([12, 13, 17]);
+    const shortCells = buildMunsuTimelineCells(
+      shortSlots,
+      getMunsuHoursForPeriod("all")
+    );
+    const availShort = shortCells.filter((c) => c.kind === "available");
+    expect(availShort).toEqual([
+      {
+        kind: "available",
+        startHour: 12,
+        endHour: 14,
+        colSpan: 2,
+        bookable: false,
+        fullSpanStartHour: 12,
+        fullSpanEndHour: 14,
+        fullSpanHours: 2,
+        label: "12~14",
+      },
+      {
+        kind: "available",
+        startHour: 17,
+        endHour: 18,
+        colSpan: 1,
+        bookable: false,
+        fullSpanStartHour: 17,
+        fullSpanEndHour: 18,
+        fullSpanHours: 1,
+        label: "17~18",
+      },
+    ]);
   });
 });
