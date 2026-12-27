@@ -115,3 +115,28 @@ select cron.schedule(
 - Table: `public.notifications` / Events: `INSERT`
 - URL: `https://your-domain.com/api/notifications/dispatch`
 - HTTP Headers: `x-notification-secret: <YOUR_NOTIFICATION_WEBHOOK_SECRET>`
+
+---
+
+## 7. Play Store (TWA) 심사 대비 마이그레이션 및 환경변수
+
+### 7-1. Supabase 마이그레이션 실행
+Supabase Dashboard → **SQL Editor**에서 아래 파일을 실행합니다:
+- `supabase/migrations/202612270001_play_store_compliance.sql`
+  - `public.comment_reports` 테이블 및 RLS 생성 (모임 댓글 신고/관리자 검토용)
+  - `public.report_session_comment(p_comment_id, p_reason, p_detail)` 인증 RPC 등록
+  - `public.prepare_user_account_deletion(p_user_id)` `service_role` 전용 RPC 등록 (단독 방장 클럽 삭제, 푸시/맞춤 알림 삭제, 경기·정산·댓글·공지 익명화)
+
+### 7-2. Vercel 환경변수 확인
+```env
+NEXT_PUBLIC_CONTACT_EMAIL=support@irunda.co.kr
+NEXT_PUBLIC_OPERATOR_NAME="이룬다부동산중개 (TennisWe)"
+VAPID_SUBJECT=mailto:support@irunda.co.kr
+SUPABASE_SERVICE_ROLE_KEY=<Supabase Secret / service_role Key>
+TWA_PACKAGE_NAME=kr.co.irunda.tenniswe
+TWA_SHA256_CERT_FINGERPRINTS=<Play 앱 서명 SHA-256>,<업로드 키 SHA-256>
+```
+- `SUPABASE_SERVICE_ROLE_KEY`가 설정되어 있어야 앱 내 **내 프로필 → 계정 삭제(회원 탈퇴)** 및 `/api/account/delete` 즉시 삭제가 정상 동작합니다.
+- Play Console 스토어 등록 아이콘 및 Android Adaptive Icon에는 모서리 여백이 없는 정사각형 `public/icons/icon-maskable-512.png`를 사용하세요.
+- Play Console **앱 액세스 권한**에는 해외 심사관이 카카오 로그인 없이 테스트할 수 있도록 홈 화면의 **데모 클럽 체험하기** 안내를 기재해 두세요.
+- Play Console **데이터 삭제 URL**에는 `https://tenniswe.irunda.co.kr/account-deletion`, **개인정보처리방침 URL**에는 `https://tenniswe.irunda.co.kr/privacy`를 등록하세요.

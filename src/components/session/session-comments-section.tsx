@@ -1,8 +1,13 @@
 "use client";
 
-import { MessageSquare, Send, Trash2 } from "lucide-react";
+import { Flag, MessageSquare, Send, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
+import {
+  COMMENT_REPORT_REASONS,
+  MAX_COMMENT_REPORT_DETAIL_LENGTH,
+  type CommentReportReason,
+} from "@/lib/community";
 import { maskDisplayName } from "@/lib/privacy";
 import { getErrorMessage } from "@/lib/utils";
 import type { DemoRole, SessionComment } from "@/types/domain";
@@ -36,16 +41,24 @@ export function SessionCommentsSection({
   currentUserId,
   canViewNames,
 }: SessionCommentsSectionProps) {
-  const { addSessionComment, deleteSessionComment } = useDemo();
+  const { addSessionComment, deleteSessionComment, reportSessionComment } = useDemo();
   const [content, setContent] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
+
+  const [reportingCommentId, setReportingCommentId] = useState<number | null>(null);
+  const [reportReason, setReportReason] = useState<CommentReportReason>("abuse");
+  const [reportDetail, setReportDetail] = useState("");
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [reportedIds, setReportedIds] = useState<number[]>([]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!content.trim()) return;
     setSubmitting(true);
     setError(null);
+    setNoticeMessage(null);
     try {
       await addSessionComment(slug, sessionId, content.trim());
       setContent("");
@@ -58,10 +71,41 @@ export function SessionCommentsSection({
 
   async function handleDelete(commentId: number) {
     setError(null);
+    setNoticeMessage(null);
     try {
       await deleteSessionComment(slug, commentId);
     } catch (err) {
       setError(getErrorMessage(err, "댓글 삭제 중 오류가 발생했습니다."));
+    }
+  }
+
+  function handleToggleReport(commentId: number) {
+    setError(null);
+    setNoticeMessage(null);
+    if (reportingCommentId === commentId) {
+      setReportingCommentId(null);
+      return;
+    }
+    setReportingCommentId(commentId);
+    setReportReason("abuse");
+    setReportDetail("");
+  }
+
+  async function handleSubmitReport(e: FormEvent, commentId: number) {
+    e.preventDefault();
+    setReportSubmitting(true);
+    setError(null);
+    setNoticeMessage(null);
+    try {
+      await reportSessionComment(slug, commentId, reportReason, reportDetail);
+      setReportedIds((prev) => (prev.includes(commentId) ? prev : [...prev, commentId]));
+      setReportingCommentId(null);
+      setReportDetail("");
+      setNoticeMessage("신고가 접수되었습니다. 운영진 검토 후 조치됩니다.");
+    } catch (err) {
+      setError(getErrorMessage(err, "댓글 신고 중 오류가 발생했습니다."));
+    } finally {
+      setReportSubmitting(false);
     }
   }
 
@@ -88,11 +132,14 @@ export function SessionCommentsSection({
               canViewNames || comment.isAdmin
                 ? comment.authorName
                 : maskDisplayName(comment.authorName);
-            const canDelete =
-              role === "admin" ||
-              (mode === "live"
+            const isOwnComment =
+              mode === "live"
                 ? Boolean(currentUserId && comment.authorUserId === currentUserId)
-                : comment.authorUserId === `demo:${role}`);
+                : comment.authorUserId === `demo:${role}`;
+            const canDelete = role === "admin" || isOwnComment;
+            const canReport = role !== "anonymous" && !isOwnComment;
+            const isReported = reportedIds.includes(comment.id);
+            const isReporting = reportingCommentId === comment.id;
 
             return (
               <div
@@ -112,11 +159,27 @@ export function SessionCommentsSection({
                         게스트
                       </span>
                     )}
+                    {isReported && (
+                      <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                        신고됨
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-[10px] text-slate-400">
                       {formatCommentTime(comment.createdAt)}
                     </span>
+                    {canReport && !isReported && (
+                      <button
+                        type="button"
+                        aria-label="댓글 신고"
+                        title="부적절한 댓글 신고"
+                        onClick={() => handleToggleReport(comment.id)}
+                        className="rounded p-0.5 text-slate-400 transition hover:bg-amber-50 hover:text-amber-700"
+                      >
+                        <Flag className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     {canDelete && (
                       <button
                         type="button"
@@ -132,10 +195,62 @@ export function SessionCommentsSection({
                 <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-700">
                   {comment.content}
                 </p>
+
+                {isReporting && (
+                  <form
+                    onSubmit={(e) => void handleSubmitReport(e, comment.id)}
+                    className="mt-2 space-y-2 rounded-lg border border-amber-200 bg-amber-50/70 p-2.5"
+                  >
+                    <p className="text-[11px] font-bold text-amber-950">댓글 신고</p>
+                    <select
+                      aria-label="신고 사유"
+                      value={reportReason}
+                      onChange={(e) => setReportReason(e.target.value as CommentReportReason)}
+                      className="w-full rounded-lg border border-amber-200 bg-white px-2 py-1.5 text-[11px] font-medium text-slate-800 outline-none focus:border-amber-500"
+                    >
+                      {COMMENT_REPORT_REASONS.map((reason) => (
+                        <option key={reason.value} value={reason.value}>
+                          {reason.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      maxLength={MAX_COMMENT_REPORT_DETAIL_LENGTH}
+                      aria-label="신고 상세 내용"
+                      value={reportDetail}
+                      onChange={(e) => setReportDetail(e.target.value)}
+                      placeholder="상세 내용 (선택, 최대 300자)"
+                      className="w-full rounded-lg border border-amber-200 bg-white px-2 py-1.5 text-[11px] text-slate-800 outline-none focus:border-amber-500"
+                    />
+                    <div className="flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setReportingCommentId(null)}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                      >
+                        취소
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={reportSubmitting}
+                        className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-amber-700 disabled:opacity-50"
+                      >
+                        {reportSubmitting ? "접수 중..." : "신고 접수"}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
             );
           })}
         </div>
+      )}
+
+      {noticeMessage && (
+        <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+          {noticeMessage}
+        </p>
       )}
 
       {error && (

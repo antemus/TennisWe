@@ -4,6 +4,7 @@ import {
   computePreCancelReminderWindow,
   detectPushEnvironment,
   formatRelativeNotificationTime,
+  getDeniedPushPermissionCopy,
   getNotificationMeta,
   isInPreCancelReminderWindow,
   isWithinQuietHoursKst,
@@ -234,6 +235,20 @@ describe("notifications logic", () => {
           daytime
         )
       ).toBe(false);
+    });
+
+    it("returns standalone app vs browser copy for denied push permission", () => {
+      const appCopy = getDeniedPushPermissionCopy(true);
+      expect(appCopy.shortLabel).toContain("기기 앱 설정");
+      expect(appCopy.bannerTitle).toContain("앱 알림");
+      expect(appCopy.bannerBody).toContain("기기 설정 > 애플리케이션 > TennisWe > 알림");
+      expect(appCopy.errorMessage).toContain("기기 설정 > 애플리케이션 > TennisWe > 알림");
+
+      const browserCopy = getDeniedPushPermissionCopy(false);
+      expect(browserCopy.shortLabel).toContain("브라우저 사이트 설정");
+      expect(browserCopy.bannerTitle).toContain("브라우저 알림");
+      expect(browserCopy.bannerBody).toContain("주소창 왼쪽 사이트 설정");
+      expect(browserCopy.errorMessage).toContain("사이트 설정");
     });
   });
 });

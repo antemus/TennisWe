@@ -1,11 +1,19 @@
 "use client";
 
-import { Sparkles, User, X } from "lucide-react";
+import { AlertTriangle, Sparkles, Trash2, User, X } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
 import { CareerStartInput } from "@/components/ui/career-start-input";
 import { NumericInput } from "@/components/ui/numeric-input";
+import {
+  ACCOUNT_DELETE_CONFIRM_TEXT,
+  clearUserLocalStorage,
+  isAccountDeleteConfirmed,
+  type OwnedClubBlocker,
+} from "@/lib/account-deletion";
 import {
   KOREA_REGIONS,
   careerMonthsToStartYm,
@@ -18,6 +26,7 @@ function getDismissKey(userId: string) {
 }
 
 export function FirstLoginProfileModal() {
+  const router = useRouter();
   const {
     user,
     displayName,
@@ -26,6 +35,7 @@ export function FirstLoginProfileModal() {
     profileModalOpen,
     closeProfileModal,
     updateUserProfile,
+    signOut,
   } = useAuth();
 
   const [dismissed, setDismissed] = useState(false);
@@ -41,6 +51,12 @@ export function FirstLoginProfileModal() {
   const [region, setRegion] = useState("");
   const [bankInfo, setBankInfo] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const [showDeleteSection, setShowDeleteSection] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteBlockingClubs, setDeleteBlockingClubs] = useState<OwnedClubBlocker[]>([]);
 
   useEffect(() => {
     if (!user) {
@@ -78,6 +94,10 @@ export function FirstLoginProfileModal() {
     setPhoneLast4(userProfile.phoneLast4 || "");
     setRegion(userProfile.region || "");
     setBankInfo(userProfile.bankInfo || "");
+    setShowDeleteSection(false);
+    setDeleteConfirmText("");
+    setDeleteError(null);
+    setDeleteBlockingClubs([]);
   }, [isOpen, displayName, user, userProfile]);
 
   // Escape closes the dialog (WCAG 2.1.2 / dialog pattern).
@@ -140,6 +160,44 @@ export function FirstLoginProfileModal() {
       }
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleDeleteAccount() {
+    if (!user || !isAccountDeleteConfirmed(deleteConfirmText)) return;
+    setDeletingAccount(true);
+    setDeleteError(null);
+    setDeleteBlockingClubs([]);
+
+    try {
+      const response = await fetch("/api/account/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: deleteConfirmText.trim() }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        code?: string;
+        error?: string;
+        ownedClubs?: OwnedClubBlocker[];
+      };
+
+      if (!response.ok || !payload.ok) {
+        if (payload.code === "OWNED_CLUBS_HAVE_MEMBERS" && Array.isArray(payload.ownedClubs)) {
+          setDeleteBlockingClubs(payload.ownedClubs);
+        }
+        setDeleteError(payload.error || "계정 삭제 처리 중 오류가 발생했습니다.");
+        return;
+      }
+
+      clearUserLocalStorage(window.localStorage, user.id);
+      await signOut();
+      closeProfileModal();
+      router.push("/account-deletion?deleted=1");
+    } catch {
+      setDeleteError("네트워크 오류로 계정 삭제 요청을 완료하지 못했습니다.");
+    } finally {
+      setDeletingAccount(false);
     }
   }
 
@@ -326,6 +384,107 @@ export function FirstLoginProfileModal() {
                 : "프로필 저장하고 시작하기"}
           </button>
         </div>
+
+        {profileModalOpen && (
+          <div className="space-y-2.5 border-t border-slate-100 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  href="/privacy"
+                  onClick={closeProfileModal}
+                  className="hover:text-slate-800 hover:underline"
+                >
+                  개인정보처리방침
+                </Link>
+                <span aria-hidden="true">·</span>
+                <Link
+                  href="/terms"
+                  onClick={closeProfileModal}
+                  className="hover:text-slate-800 hover:underline"
+                >
+                  이용약관
+                </Link>
+                <span aria-hidden="true">·</span>
+                <Link
+                  href="/account-deletion"
+                  onClick={closeProfileModal}
+                  className="hover:text-slate-800 hover:underline"
+                >
+                  삭제 안내
+                </Link>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDeleteSection((prev) => !prev);
+                  setDeleteError(null);
+                  setDeleteBlockingClubs([]);
+                }}
+                className="font-semibold text-rose-600 hover:text-rose-700 hover:underline"
+              >
+                {showDeleteSection ? "탈퇴 취소" : "계정 삭제(회원 탈퇴)"}
+              </button>
+            </div>
+
+            {showDeleteSection && (
+              <div className="space-y-2.5 rounded-xl border border-rose-200 bg-rose-50/80 p-3 text-[11px]">
+                <div className="flex items-start gap-1.5 text-rose-900">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                  <p className="leading-relaxed">
+                    탈퇴 시 인증 계정·프로필·연락처 뒤 4자리·입금 계좌·푸시 구독·맞춤
+                    알림 조건이 즉시 영구 삭제되며, 기존 경기·정산 기록은 &quot;탈퇴회원&quot;으로
+                    익명화됩니다.
+                  </p>
+                </div>
+                <div>
+                  <label
+                    htmlFor="modal-delete-confirm"
+                    className="block font-semibold text-rose-900"
+                  >
+                    확인을 위해 <strong>{ACCOUNT_DELETE_CONFIRM_TEXT}</strong>를 입력해 주세요.
+                  </label>
+                  <input
+                    id="modal-delete-confirm"
+                    type="text"
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                    placeholder={ACCOUNT_DELETE_CONFIRM_TEXT}
+                    className="mt-1 w-full rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-rose-500"
+                  />
+                </div>
+                {deleteError && (
+                  <div className="space-y-1.5 rounded-lg border border-rose-300 bg-white p-2.5 text-rose-800">
+                    <p className="font-semibold leading-relaxed">{deleteError}</p>
+                    {deleteBlockingClubs.length > 0 && (
+                      <ul className="space-y-1">
+                        {deleteBlockingClubs.map((club) => (
+                          <li key={club.id}>
+                            <Link
+                              href={`/c/${club.slug}/settlements`}
+                              onClick={closeProfileModal}
+                              className="font-bold text-teal-700 underline underline-offset-2"
+                            >
+                              {club.name} 관리 화면으로 이동 →
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  disabled={deletingAccount || !isAccountDeleteConfirmed(deleteConfirmText)}
+                  onClick={() => void handleDeleteAccount()}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-rose-600 py-2 text-xs font-bold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{deletingAccount ? "삭제 처리 중..." : "계정 영구 삭제"}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </form>
     </div>
   );

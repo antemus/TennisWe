@@ -24,6 +24,7 @@ const NotificationDrawer = dynamic(
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   detectPushEnvironment,
+  getDeniedPushPermissionCopy,
   urlBase64ToUint8Array,
 } from "@/lib/notifications/logic";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
@@ -60,6 +61,7 @@ interface NotificationContextValue {
   updatePreferences: (patch: Partial<NotificationPreferences>) => Promise<void>;
   pushEnv: PushEnvironment;
   pushPermission: NotificationPermission | "unsupported";
+  isStandaloneApp: boolean;
   isPushSubscribed: boolean;
   vapidConfigured: boolean;
   pushBusy: boolean;
@@ -98,11 +100,16 @@ function extractSubscriptionKeys(subscription: PushSubscription): {
   };
 }
 
-function resolvePushEnvironment(): PushEnvironment {
-  if (typeof window === "undefined") return "unsupported";
-  const isStandalone =
+function detectIsStandalone(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
     window.matchMedia?.("(display-mode: standalone)")?.matches === true ||
-    (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
+function resolvePushEnvironment(isStandalone = detectIsStandalone()): PushEnvironment {
+  if (typeof window === "undefined") return "unsupported";
   return detectPushEnvironment({
     userAgent: navigator.userAgent || "",
     isStandalone,
@@ -131,6 +138,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const [pushPermission, setPushPermission] = useState<
     NotificationPermission | "unsupported"
   >("unsupported");
+  const [isStandaloneApp, setIsStandaloneApp] = useState(false);
   const [isPushSubscribed, setIsPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
@@ -164,7 +172,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const syncPushSubscriptionState = useCallback(async () => {
     if (typeof window === "undefined") return;
-    const env = resolvePushEnvironment();
+    const standalone = detectIsStandalone();
+    setIsStandaloneApp(standalone);
+    const env = resolvePushEnvironment(standalone);
     setPushEnv(env);
     if ("Notification" in window) {
       setPushPermission(Notification.permission);
@@ -348,7 +358,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       setPushError("푸시 서버 키(VAPID)가 아직 설정되지 않았습니다.");
       return false;
     }
-    const env = resolvePushEnvironment();
+    const standalone = detectIsStandalone();
+    setIsStandaloneApp(standalone);
+    const env = resolvePushEnvironment(standalone);
     setPushEnv(env);
     if (env !== "supported") {
       setPushError(
@@ -369,7 +381,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       if (permission !== "granted") {
         setPushError(
           permission === "denied"
-            ? "브라우저 알림 권한이 차단되어 있습니다. 사이트 설정에서 알림을 허용해 주세요."
+            ? getDeniedPushPermissionCopy(standalone).errorMessage
             : "알림 권한이 허용되지 않았습니다."
         );
         return false;
@@ -495,6 +507,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       updatePreferences,
       pushEnv,
       pushPermission,
+      isStandaloneApp,
       isPushSubscribed,
       vapidConfigured,
       pushBusy,
@@ -521,6 +534,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       updatePreferences,
       pushEnv,
       pushPermission,
+      isStandaloneApp,
       isPushSubscribed,
       vapidConfigured,
       pushBusy,

@@ -28,6 +28,8 @@ export const siteConfig = {
   defaultClubSlug: "gangnam-rally",
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://tenniswe.irunda.co.kr",
   contactEmail: process.env.NEXT_PUBLIC_CONTACT_EMAIL || "support@irunda.co.kr",
+  operatorName:
+    process.env.NEXT_PUBLIC_OPERATOR_NAME || "이룬다부동산중개 (TennisWe)",
   themeColor: "#0F766E",
   backgroundColor: "#F8FAFC",
 } as const;

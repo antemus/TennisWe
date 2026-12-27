@@ -75,6 +75,7 @@ export {
   createClubNoticeDb,
   deleteClubNoticeDb,
   deleteSessionCommentDb,
+  reportSessionCommentDb,
   updateClubNoticeDb,
 } from "@/lib/supabase/community-repository";
 

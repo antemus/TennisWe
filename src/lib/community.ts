@@ -197,3 +197,39 @@ export function buildClubInviteShareUrl(
   }
   return `${baseUrl}?code=${encodeURIComponent(trimmedCode)}`;
 }
+
+export type CommentReportReason =
+  | "spam"
+  | "abuse"
+  | "inappropriate"
+  | "privacy"
+  | "other";
+
+export const COMMENT_REPORT_REASONS: readonly {
+  value: CommentReportReason;
+  label: string;
+}[] = [
+  { value: "spam", label: "스팸 · 광고" },
+  { value: "abuse", label: "욕설 · 비방 · 괴롭힘" },
+  { value: "inappropriate", label: "음란 · 부적절한 내용" },
+  { value: "privacy", label: "개인정보 노출" },
+  { value: "other", label: "기타" },
+] as const;
+
+export const MAX_COMMENT_REPORT_DETAIL_LENGTH = 300;
+
+export function isValidCommentReportReason(
+  value: unknown
+): value is CommentReportReason {
+  return (
+    value === "spam" ||
+    value === "abuse" ||
+    value === "inappropriate" ||
+    value === "privacy" ||
+    value === "other"
+  );
+}
+
+export function normalizeCommentReportDetail(detail?: string | null): string {
+  return (detail ?? "").trim().slice(0, MAX_COMMENT_REPORT_DETAIL_LENGTH);
+}

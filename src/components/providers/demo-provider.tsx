@@ -22,7 +22,9 @@ import {
   createClubNoticeInSnapshot,
   deleteClubNoticeInSnapshot,
   deleteSessionCommentInSnapshot,
+  isValidCommentReportReason,
   updateClubNoticeInSnapshot,
+  type CommentReportReason,
 } from "@/lib/community";
 import {
   buildEmptyClubSnapshot,
@@ -113,6 +115,7 @@ import {
   joinClubLive,
   joinSessionDb,
   recordMatchScoreDb,
+  reportSessionCommentDb,
   removeMembershipDueDb,
   replaceBracketDb,
   replaceUnscoredBracketDb,
@@ -431,6 +434,12 @@ interface DemoContextValue {
   deleteClubNotice: (slug: string, noticeId: number) => Promise<void>;
   addSessionComment: (slug: string, sessionId: number, content: string) => Promise<void>;
   deleteSessionComment: (slug: string, commentId: number) => Promise<void>;
+  reportSessionComment: (
+    slug: string,
+    commentId: number,
+    reason: CommentReportReason,
+    detail?: string
+  ) => Promise<void>;
   resetClubSnapshot: (slug: string) => void;
 }
 
@@ -2632,6 +2641,39 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [getEffectiveRole, requireSnapshot, getClubMode, runOptimisticLiveMutation, snapshots, persistSnapshots]
   );
 
+  const reportSessionComment = useCallback(
+    async (
+      slug: string,
+      commentId: number,
+      reason: CommentReportReason,
+      detail?: string
+    ) => {
+      const effectiveRole = getEffectiveRole(slug);
+      if (effectiveRole === "anonymous") {
+        throw new Error("댓글을 신고하려면 먼저 로그인해 주세요.");
+      }
+      if (!isValidCommentReportReason(reason)) {
+        throw new Error("유효한 신고 사유를 선택해 주세요.");
+      }
+      const current = requireSnapshot(slug);
+      const target = (current.sessionComments ?? []).find((c) => c.id === commentId);
+      if (getClubMode(slug) === "live") {
+        if (!user) {
+          throw new Error("댓글을 신고하려면 먼저 카카오 로그인을 해주세요.");
+        }
+        if (target && target.authorUserId === user.id) {
+          throw new Error("본인이 작성한 댓글은 신고할 수 없습니다.");
+        }
+        await reportSessionCommentDb(commentId, reason, detail);
+        return;
+      }
+      if (target && target.authorUserId === `demo:${effectiveRole}`) {
+        throw new Error("본인이 작성한 댓글은 신고할 수 없습니다.");
+      }
+    },
+    [getEffectiveRole, requireSnapshot, getClubMode, user]
+  );
+
   const resetClubSnapshot = useCallback(
     (slug: string) => {
       const next = { ...snapshots };
@@ -2706,6 +2748,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       deleteClubNotice,
       addSessionComment,
       deleteSessionComment,
+      reportSessionComment,
       resetClubSnapshot,
     }),
     [
@@ -2772,6 +2815,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       deleteClubNotice,
       addSessionComment,
       deleteSessionComment,
+      reportSessionComment,
       resetClubSnapshot,
     ]
   );

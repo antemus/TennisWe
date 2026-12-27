@@ -5,6 +5,9 @@ import {
   createClubNoticeInSnapshot,
   deleteClubNoticeInSnapshot,
   deleteSessionCommentInSnapshot,
+  isValidCommentReportReason,
+  MAX_COMMENT_REPORT_DETAIL_LENGTH,
+  normalizeCommentReportDetail,
   sortClubNotices,
   updateClubNoticeInSnapshot,
 } from "@/lib/community";
@@ -120,5 +123,22 @@ describe("community helpers", () => {
     expect(
       buildClubInviteShareUrl("https://tenniswe.irunda.co.kr", "my-club", " ", true)
     ).toBe("https://tenniswe.irunda.co.kr/c/my-club");
+  });
+
+  it("validates comment report reasons and normalizes detail length", () => {
+    expect(isValidCommentReportReason("spam")).toBe(true);
+    expect(isValidCommentReportReason("abuse")).toBe(true);
+    expect(isValidCommentReportReason("inappropriate")).toBe(true);
+    expect(isValidCommentReportReason("privacy")).toBe(true);
+    expect(isValidCommentReportReason("other")).toBe(true);
+    expect(isValidCommentReportReason("unknown")).toBe(false);
+    expect(isValidCommentReportReason("")).toBe(false);
+    expect(isValidCommentReportReason(null)).toBe(false);
+
+    expect(normalizeCommentReportDetail("  신고 사유입니다.  ")).toBe("신고 사유입니다.");
+    expect(normalizeCommentReportDetail("a".repeat(350))).toHaveLength(
+      MAX_COMMENT_REPORT_DETAIL_LENGTH
+    );
+    expect(normalizeCommentReportDetail(undefined)).toBe("");
   });
 });

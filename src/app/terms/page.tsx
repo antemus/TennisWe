@@ -35,7 +35,7 @@ export default function TermsPage() {
             <h1 className="mt-2.5 text-xl font-extrabold text-slate-900">
               {siteConfig.name} 이용약관
             </h1>
-            <p className="mt-1 text-xs text-slate-500">시행일: 2026년 12월 14일</p>
+            <p className="mt-1 text-xs text-slate-500">시행일: 2026년 12월 27일</p>
           </header>
 
           <section className="space-y-2 text-xs leading-relaxed text-slate-700">
@@ -69,9 +69,14 @@ export default function TermsPage() {
                 클럽의 방장과 운영진에게 있습니다.
               </li>
               <li>
-                무단 광고·스팸 게시, 타 회원의 개인정보 무단 수집·유출, 서비스의
-                정상적인 운영을 방해하는 자동화 접근 또는 비정상 요청은 제한될 수
-                있습니다.
+                무단 광고·스팸 게시, 욕설·비방·음란·혐오 표현, 타 회원의 개인정보
+                무단 수집·유출, 서비스의 정상적인 운영을 방해하는 자동화 접근 또는
+                비정상 요청은 제한될 수 있습니다.
+              </li>
+              <li>
+                이용자는 부적절한 모임 댓글이나 게시물을 앱 내 <strong>신고</strong>{" "}
+                기능을 통해 신고할 수 있으며, 클럽 운영진 또는 서비스 관리자는 신고된
+                콘텐츠를 검토한 뒤 사전 통보 없이 삭제하거나 이용을 제한할 수 있습니다.
               </li>
             </ul>
           </section>

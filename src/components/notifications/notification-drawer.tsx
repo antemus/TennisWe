@@ -14,6 +14,7 @@ import { PushOptInBanner } from "@/components/notifications/push-opt-in-banner";
 import { useNotifications } from "@/components/providers/notification-provider";
 import {
   formatRelativeNotificationTime,
+  getDeniedPushPermissionCopy,
   getNotificationMeta,
 } from "@/lib/notifications/logic";
 import { cn } from "@/lib/utils";
@@ -83,6 +84,7 @@ export function NotificationDrawer() {
     updatePreferences,
     pushEnv,
     pushPermission,
+    isStandaloneApp,
     isPushSubscribed,
     vapidConfigured,
     pushBusy,
@@ -282,7 +284,7 @@ export function NotificationDrawer() {
                             : pushEnv === "ios_safari_tab"
                               ? "iOS는 '홈 화면에 추가' 후 실행해야 켜집니다."
                               : pushPermission === "denied"
-                                ? "브라우저 사이트 설정에서 알림 권한이 차단됨"
+                                ? getDeniedPushPermissionCopy(isStandaloneApp).shortLabel
                                 : "앱을 닫아도 중요한 소식을 즉시 받아볼 수 있어요."}
                     </p>
                   </div>

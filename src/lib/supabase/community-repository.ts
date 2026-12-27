@@ -1,3 +1,8 @@
+import {
+  isValidCommentReportReason,
+  normalizeCommentReportDetail,
+  type CommentReportReason,
+} from "@/lib/community";
 import { getSupabaseClientOrThrow, isMissingSchemaError } from "@/lib/supabase/client-helper";
 import type { ClubNotice, SessionComment } from "@/types/domain";
 
@@ -228,6 +233,32 @@ export async function deleteSessionCommentDb(commentId: number): Promise<void> {
     if (isMissingSchemaError(error, "session_comments")) {
       throw new Error(
         `댓글 삭제 오류(${error.message}). 202612140006_notices_comments_recruitment_join.sql을 실행해 주세요.`
+      );
+    }
+    throw new Error(error.message);
+  }
+}
+
+export async function reportSessionCommentDb(
+  commentId: number,
+  reason: CommentReportReason,
+  detail?: string
+): Promise<void> {
+  if (!isValidCommentReportReason(reason)) {
+    throw new Error("유효한 신고 사유를 선택해 주세요.");
+  }
+
+  const supabase = getSupabaseClientOrThrow();
+  const { error } = await supabase.rpc("report_session_comment", {
+    p_comment_id: commentId,
+    p_reason: reason,
+    p_detail: normalizeCommentReportDetail(detail),
+  });
+
+  if (error) {
+    if (isMissingSchemaError(error, "report_session_comment")) {
+      throw new Error(
+        `댓글 신고 기능 오류(${error.message}). Supabase SQL Editor에서 202612270001_play_store_compliance.sql을 실행해 주세요.`
       );
     }
     throw new Error(error.message);

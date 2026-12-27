@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, Mail, Trash2 } from "lucide-react";
+import { AccountDeletionActions } from "@/components/account/account-deletion-actions";
 import { siteConfig } from "@/config/site";
 
 export const metadata: Metadata = {
@@ -46,8 +47,17 @@ export default function AccountDeletionPage() {
             </p>
           </header>
 
+          <section className="space-y-3 text-xs leading-relaxed text-slate-700">
+            <h2 className="text-sm font-bold text-slate-900">1. 앱·웹에서 즉시 삭제하기</h2>
+            <p>
+              로그인한 이용자는 앱 내 <strong>내 프로필 → 계정 삭제(회원 탈퇴)</strong> 또는
+              아래 버튼에서 본인 계정과 개인정보를 즉시 삭제할 수 있습니다.
+            </p>
+            <AccountDeletionActions />
+          </section>
+
           <section className="space-y-2 text-xs leading-relaxed text-slate-700">
-            <h2 className="text-sm font-bold text-slate-900">1. 삭제 요청 방법</h2>
+            <h2 className="text-sm font-bold text-slate-900">2. 로그인할 수 없는 경우 이메일로 요청하기</h2>
             <ol className="list-decimal space-y-1.5 pl-4">
               <li>
                 아래 <strong>삭제 요청 메일 보내기</strong> 버튼을 누르거나{" "}
@@ -68,7 +78,7 @@ export default function AccountDeletionPage() {
             <div className="pt-2">
               <a
                 href={mailtoHref}
-                className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-teal-800"
+                className="inline-flex items-center gap-2 rounded-xl border border-teal-700 bg-white px-4 py-2.5 text-xs font-bold text-teal-700 transition hover:bg-teal-50"
               >
                 <Mail className="h-4 w-4" />
                 삭제 요청 메일 보내기
@@ -78,15 +88,21 @@ export default function AccountDeletionPage() {
 
           <section className="space-y-2 text-xs leading-relaxed text-slate-700">
             <h2 className="text-sm font-bold text-slate-900">
-              2. 삭제 및 익명화 처리 범위
+              3. 삭제 및 익명화 처리 범위
             </h2>
             <div className="space-y-2.5">
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
                 <p className="font-bold text-slate-900">영구 삭제되는 정보</p>
                 <ul className="mt-1 list-disc space-y-1 pl-4 text-slate-600">
                   <li>카카오 OAuth 인증 계정 정보 및 식별자</li>
-                  <li>클럽 프로필(활동 닉네임, 실명/입금자명, 성별, NTRP, 구력, 활동 지역)</li>
+                  <li>
+                    클럽 프로필(활동 닉네임, 실명/입금자명, 성별, NTRP, 구력, 주손,
+                    활동 지역, 연락처 뒤 4자리, 입금 계좌 정보)
+                  </li>
                   <li>대기 중인 클럽 가입 신청 및 게스트 신청 정보</li>
+                  <li>웹 푸시 구독 정보·알림 내역·알림 설정</li>
+                  <li>맞춤 게스트 알림 조건(관심 지역·지도 좌표/반경·키워드)</li>
+                  <li>다른 활동 회원이 없는 본인 단독 소유 클럽</li>
                 </ul>
               </div>
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">

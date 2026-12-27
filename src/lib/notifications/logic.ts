@@ -263,3 +263,34 @@ export function getNotificationMeta(type: NotificationType): NotificationMeta {
       };
   }
 }
+
+export interface DeniedPushPermissionCopy {
+  shortLabel: string;
+  bannerTitle: string;
+  bannerBody: string;
+  errorMessage: string;
+}
+
+export function getDeniedPushPermissionCopy(
+  isStandalone: boolean
+): DeniedPushPermissionCopy {
+  if (isStandalone) {
+    return {
+      shortLabel: "기기 앱 설정에서 알림 권한이 차단됨",
+      bannerTitle: "앱 알림이 차단되어 있습니다",
+      bannerBody:
+        "기기 설정 > 애플리케이션 > TennisWe > 알림에서 권한을 허용하면 게스트 승인·대기 승격 알림을 받을 수 있어요.",
+      errorMessage:
+        "앱 알림 권한이 차단되어 있습니다. 기기 설정 > 애플리케이션 > TennisWe > 알림에서 허용해 주세요.",
+    };
+  }
+
+  return {
+    shortLabel: "브라우저 사이트 설정에서 알림 권한이 차단됨",
+    bannerTitle: "브라우저 알림이 차단되어 있습니다",
+    bannerBody:
+      "주소창 왼쪽 사이트 설정에서 알림 권한을 허용으로 변경하면 게스트 승인·대기 승격 알림을 받을 수 있어요.",
+    errorMessage:
+      "브라우저 알림 권한이 차단되어 있습니다. 사이트 설정에서 알림을 허용해 주세요.",
+  };
+}

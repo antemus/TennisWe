@@ -4,6 +4,7 @@ import { BellRing, ExternalLink, Smartphone, X } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useNotifications } from "@/components/providers/notification-provider";
+import { getDeniedPushPermissionCopy } from "@/lib/notifications/logic";
 import { cn } from "@/lib/utils";
 
 type OptInContext = "guest_applied" | "waitlisted" | "session_created" | "default";
@@ -40,6 +41,7 @@ export function PushOptInBanner({
   const {
     pushEnv,
     pushPermission,
+    isStandaloneApp,
     isPushSubscribed,
     vapidConfigured,
     pushBusy,
@@ -115,6 +117,7 @@ export function PushOptInBanner({
   }
 
   if (pushPermission === "denied") {
+    const deniedCopy = getDeniedPushPermissionCopy(isStandaloneApp);
     return (
       <div
         className={cn(
@@ -130,11 +133,8 @@ export function PushOptInBanner({
         >
           <X className="h-3.5 w-3.5" />
         </button>
-        <p className="pr-5 font-bold text-slate-900">브라우저 알림이 차단되어 있습니다</p>
-        <p className="mt-1 leading-relaxed text-slate-600">
-          주소창 왼쪽 사이트 설정에서 알림 권한을 <strong>허용</strong>으로
-          변경하면 게스트 승인·대기 승격 알림을 받을 수 있어요.
-        </p>
+        <p className="pr-5 font-bold text-slate-900">{deniedCopy.bannerTitle}</p>
+        <p className="mt-1 leading-relaxed text-slate-600">{deniedCopy.bannerBody}</p>
       </div>
     );
   }

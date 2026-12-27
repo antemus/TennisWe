@@ -1,4 +1,5 @@
 import { sendNotification, setVapidDetails } from "web-push";
+import { siteConfig } from "@/config/site";
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   shouldSendPushForPreference,
@@ -11,7 +12,8 @@ let vapidInitialized = false;
 function getVapidConfig() {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() ?? "";
   const privateKey = process.env.VAPID_PRIVATE_KEY?.trim() ?? "";
-  const subject = process.env.VAPID_SUBJECT?.trim() || "mailto:admin@tenniswe.app";
+  const subject =
+    process.env.VAPID_SUBJECT?.trim() || `mailto:${siteConfig.contactEmail}`;
 
   return {
     publicKey,
