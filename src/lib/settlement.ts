@@ -225,28 +225,79 @@ function computeSettlementStatus(items: SettlementItem[]): "open" | "settled" {
   return items.every((i) => i.isPaid) ? "settled" : "open";
 }
 
-export function getSessionSettlementStatusBadge(
+export type SessionSettlementStatusKey =
+  | "free"
+  | "unsettled"
+  | "pending"
+  | "in_progress"
+  | "settled";
+
+export type SessionSettlementFilterKey =
+  | "all"
+  | "incomplete"
+  | SessionSettlementStatusKey;
+
+export function getSessionSettlementStatusKey(
   session: Pick<TennisSession, "feeType">,
   settlement: Settlement | null | undefined,
   items: SettlementItem[]
-): { text: string; cls: string } {
+): SessionSettlementStatusKey {
   if (session.feeType === "free") {
-    return { text: "무료", cls: "bg-slate-100 text-slate-600" };
+    return "free";
   }
   if (!settlement) {
-    return { text: "미정산", cls: "bg-slate-100 text-slate-600" };
+    return "unsettled";
   }
   const paidCount = items.filter((item) => item.isPaid).length;
   if (
     settlement.status === "settled" ||
     (items.length > 0 && paidCount === items.length)
   ) {
+    return "settled";
+  }
+  if (items.length > 0) {
+    return "in_progress";
+  }
+  return "pending";
+}
+
+export function matchesSessionSettlementFilter(
+  filter: SessionSettlementFilterKey,
+  session: Pick<TennisSession, "feeType" | "status">,
+  settlement: Settlement | null | undefined,
+  items: SettlementItem[]
+): boolean {
+  if (filter === "all") return true;
+  const statusKey = getSessionSettlementStatusKey(session, settlement, items);
+  if (filter === "incomplete") {
+    if (statusKey === "unsettled") {
+      return session.status !== "canceled";
+    }
+    return statusKey === "pending" || statusKey === "in_progress";
+  }
+  return statusKey === filter;
+}
+
+export function getSessionSettlementStatusBadge(
+  session: Pick<TennisSession, "feeType">,
+  settlement: Settlement | null | undefined,
+  items: SettlementItem[]
+): { text: string; cls: string } {
+  const statusKey = getSessionSettlementStatusKey(session, settlement, items);
+  if (statusKey === "free") {
+    return { text: "무료", cls: "bg-slate-100 text-slate-600" };
+  }
+  if (statusKey === "unsettled") {
+    return { text: "미정산", cls: "bg-slate-100 text-slate-600" };
+  }
+  if (statusKey === "settled") {
     return {
       text: "정산완료",
       cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
     };
   }
-  if (items.length > 0) {
+  if (statusKey === "in_progress") {
+    const paidCount = items.filter((item) => item.isPaid).length;
     return {
       text: `정산중 ${paidCount}/${items.length}`,
       cls: "bg-sky-50 text-sky-800 ring-1 ring-sky-200",

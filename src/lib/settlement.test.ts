@@ -19,11 +19,13 @@ import {
   getBlockingPaidSettlementItems,
   getMemberUnpaidDuesSummary,
   getSessionSettlementStatusBadge,
+  getSessionSettlementStatusKey,
   getSettlementAmountSummary,
   getSettlementTargetParticipants,
   isPostCanceledParticipant,
   matchBankDepositsFromText,
   matchDuesDepositsFromText,
+  matchesSessionSettlementFilter,
   parseLedgerEntriesFromText,
   removeMembershipDueInSnapshot,
   requestMembershipDuePaymentInSnapshot,
@@ -973,5 +975,96 @@ describe("settlement engine", () => {
         11500
       )
     ).toThrow("이미 정산 목록에 포함된 참가자입니다.");
+  });
+
+  it("classifies session settlement status keys and filters including incomplete semantics", () => {
+    const baseSettlement = {
+      id: 1,
+      sessionId: 1,
+      clubId: 1,
+      totalAmount: 20000,
+      breakdown: [{ label: "코트비", amount: 20000 }],
+      roundingUnit: 100,
+      bankInfo: "카카오뱅크 1234",
+      status: "open" as const,
+    };
+    const unpaidItem = {
+      id: 11,
+      settlementId: 1,
+      participantId: 101,
+      displayName: "회원A",
+      weight: 1,
+      amount: 10000,
+      isPaid: false,
+    };
+    const paidItem = {
+      id: 12,
+      settlementId: 1,
+      participantId: 102,
+      displayName: "회원B",
+      weight: 1,
+      amount: 10000,
+      isPaid: true,
+    };
+
+    // 5 status keys
+    expect(getSessionSettlementStatusKey({ feeType: "free" }, null, [])).toBe("free");
+    expect(getSessionSettlementStatusKey({ feeType: "split_n" }, null, [])).toBe("unsettled");
+    expect(getSessionSettlementStatusKey({ feeType: "split_n" }, baseSettlement, [])).toBe("pending");
+    expect(
+      getSessionSettlementStatusKey({ feeType: "split_n" }, baseSettlement, [unpaidItem, paidItem])
+    ).toBe("in_progress");
+    expect(
+      getSessionSettlementStatusKey(
+        { feeType: "split_n" },
+        { ...baseSettlement, status: "settled" },
+        [paidItem]
+      )
+    ).toBe("settled");
+    expect(
+      getSessionSettlementStatusKey({ feeType: "split_n" }, baseSettlement, [paidItem])
+    ).toBe("settled");
+
+    // Filter matching: all
+    expect(
+      matchesSessionSettlementFilter("all", { feeType: "free", status: "open" }, null, [])
+    ).toBe(true);
+
+    // Filter matching: incomplete excludes canceled+unsettled, includes canceled+in_progress
+    expect(
+      matchesSessionSettlementFilter("incomplete", { feeType: "split_n", status: "open" }, null, [])
+    ).toBe(true);
+    expect(
+      matchesSessionSettlementFilter("incomplete", { feeType: "split_n", status: "canceled" }, null, [])
+    ).toBe(false);
+    expect(
+      matchesSessionSettlementFilter("incomplete", { feeType: "split_n", status: "canceled" }, baseSettlement, [unpaidItem])
+    ).toBe(true);
+    expect(
+      matchesSessionSettlementFilter("incomplete", { feeType: "split_n", status: "open" }, baseSettlement, [])
+    ).toBe(true);
+    expect(
+      matchesSessionSettlementFilter("incomplete", { feeType: "split_n", status: "completed" }, baseSettlement, [paidItem])
+    ).toBe(false);
+    expect(
+      matchesSessionSettlementFilter("incomplete", { feeType: "free", status: "open" }, null, [])
+    ).toBe(false);
+
+    // Exact key filters
+    expect(
+      matchesSessionSettlementFilter("unsettled", { feeType: "split_n", status: "canceled" }, null, [])
+    ).toBe(true);
+    expect(
+      matchesSessionSettlementFilter("in_progress", { feeType: "split_n", status: "open" }, baseSettlement, [unpaidItem])
+    ).toBe(true);
+    expect(
+      matchesSessionSettlementFilter("settled", { feeType: "split_n", status: "open" }, baseSettlement, [paidItem])
+    ).toBe(true);
+    expect(
+      matchesSessionSettlementFilter("pending", { feeType: "split_n", status: "open" }, baseSettlement, [])
+    ).toBe(true);
+    expect(
+      matchesSessionSettlementFilter("free", { feeType: "free", status: "open" }, null, [])
+    ).toBe(true);
   });
 });

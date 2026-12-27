@@ -32,6 +32,7 @@ import {
   canViewRealName,
   canViewSessionPrivateData,
   getGuestParticipationInfo,
+  isClubMemberRole,
   resolveSessionCreatorDisplay,
 } from "@/lib/privacy";
 import { parseSessionTitle, type ParsedSessionTitle, insertWeekdayIntoSessionTitle } from "@/lib/session-title-parser";
@@ -44,6 +45,8 @@ import {
 import {
   getSessionSettlementStatusBadge,
   getSettlementAmountSummary,
+  matchesSessionSettlementFilter,
+  type SessionSettlementFilterKey,
   type SettlementSplitMode,
 } from "@/lib/settlement";
 import {
@@ -60,7 +63,7 @@ import {
   resolveDefaultSessionBankInfo,
   sumSettlementConfigTotal,
 } from "@/lib/utils";
-import type { SessionFeeType, SessionType } from "@/types/domain";
+import type { SessionFeeType, SessionType, SettlementItem } from "@/types/domain";
 
 type StatusFilterKey = "all" | "upcoming" | "ended";
 type TypeFilterKey = "all" | SessionType;
@@ -86,6 +89,8 @@ export default function ClubSessionsPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilterKey>("upcoming");
   const [typeFilter, setTypeFilter] = useState<TypeFilterKey>("all");
   const [periodFilter, setPeriodFilter] = useState<SessionPeriodFilter>("this_month");
+  const [settlementFilter, setSettlementFilter] =
+    useState<SessionSettlementFilterKey>("all");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [visibleSessionCount, setVisibleSessionCount] = useState(10);
@@ -240,6 +245,21 @@ export default function ClubSessionsPage() {
     role,
     userId: user?.id,
   });
+  const canFilterBySettlement =
+    isClubMemberRole(role) || allowedSessionIds.size > 0;
+
+  const settlementBySessionId = new Map(
+    settlements.map((st) => [st.sessionId, st])
+  );
+  const settlementItemsBySettlementId = new Map<number, SettlementItem[]>();
+  for (const item of settlementItems) {
+    const existing = settlementItemsBySettlementId.get(item.settlementId);
+    if (existing) {
+      existing.push(item);
+    } else {
+      settlementItemsBySettlementId.set(item.settlementId, [item]);
+    }
+  }
 
   const nowMs = Date.now();
   const filtered = sortClubSessions(
@@ -262,6 +282,18 @@ export default function ClubSessionsPage() {
         )
       ) {
         return false;
+      }
+      if (canFilterBySettlement && settlementFilter !== "all") {
+        if (!canViewSessionPrivateData(role, s.id, allowedSessionIds)) {
+          return false;
+        }
+        const st = settlementBySessionId.get(s.id);
+        const stItems = st
+          ? settlementItemsBySettlementId.get(st.id) ?? []
+          : [];
+        if (!matchesSessionSettlementFilter(settlementFilter, s, st, stItems)) {
+          return false;
+        }
       }
       return true;
     }),
@@ -287,6 +319,16 @@ export default function ClubSessionsPage() {
     { key: "this_month", label: "이번 달" },
     { key: "next_month", label: "다음 달" },
     { key: "custom", label: "직접 선택" },
+  ];
+
+  const settlementFilters: { key: SessionSettlementFilterKey; label: string }[] = [
+    { key: "all", label: "전체" },
+    { key: "incomplete", label: "미완료" },
+    { key: "unsettled", label: "미정산" },
+    { key: "pending", label: "정산대기" },
+    { key: "in_progress", label: "정산중" },
+    { key: "settled", label: "정산완료" },
+    { key: "free", label: "무료" },
   ];
 
   async function handleCreateSession(e: FormEvent) {
@@ -954,6 +996,30 @@ export default function ClubSessionsPage() {
             </button>
           ))}
         </div>
+
+        {canFilterBySettlement && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <span className="mr-1 shrink-0 text-[11px] font-bold text-slate-500">정산</span>
+            {settlementFilters.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => {
+                  setSettlementFilter(item.key);
+                  setVisibleSessionCount(10);
+                }}
+                className={cn(
+                  "shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold transition",
+                  settlementFilter === item.key
+                    ? "bg-teal-700 text-white"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Session List */}
@@ -974,11 +1040,9 @@ export default function ClubSessionsPage() {
             const pendingGuestRequests = guestRequests.filter(
               (g) => g.sessionId === session.id && g.status === "pending"
             ).length;
-            const sessionSettlement = settlements.find(
-              (st) => st.sessionId === session.id
-            );
+            const sessionSettlement = settlementBySessionId.get(session.id);
             const sessionSettleItems = sessionSettlement
-              ? settlementItems.filter((item) => item.settlementId === sessionSettlement.id)
+              ? settlementItemsBySettlementId.get(sessionSettlement.id) ?? []
               : [];
             const settlementStatusBadge = getSessionSettlementStatusBadge(
               session,
