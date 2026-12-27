@@ -50,7 +50,7 @@ export default function AccountDeletionPage() {
           <section className="space-y-3 text-xs leading-relaxed text-slate-700">
             <h2 className="text-sm font-bold text-slate-900">1. 앱·웹에서 즉시 삭제하기</h2>
             <p>
-              로그인한 이용자는 앱 내 <strong>내 프로필 → 계정 삭제(회원 탈퇴)</strong> 또는
+              로그인한 이용자는 앱 내 <strong>내 프로필 → 계정 삭제 안내</strong> 또는
               아래 버튼에서 본인 계정과 개인정보를 즉시 삭제할 수 있습니다.
             </p>
             <AccountDeletionActions />

@@ -93,7 +93,7 @@ export default function PrivacyPage() {
             <h2 className="text-sm font-bold text-slate-900">3. 보유 및 이용 기간</h2>
             <p>
               수집된 개인정보는 서비스 이용 기간 동안 보유하며, 앱 내{" "}
-              <strong>내 프로필 → 계정 삭제(회원 탈퇴)</strong> 또는{" "}
+              <strong>내 프로필 → 계정 삭제 안내</strong> 또는{" "}
               <Link
                 href="/account-deletion"
                 className="font-semibold text-teal-700 underline underline-offset-2"
@@ -139,7 +139,7 @@ export default function PrivacyPage() {
               이용자는 언제든지 <strong>내 프로필</strong> 및 클럽 내 프로필 화면에서
               본인의 활동 닉네임, 실명, NTRP, 활동 지역, 연락처 뒤 4자리, 입금 계좌,
               알림 설정 등을 열람·수정할 수 있으며, 계정과 개인정보 전체 삭제는 앱 내{" "}
-              <strong>내 프로필 → 계정 삭제(회원 탈퇴)</strong> 또는{" "}
+              <strong>내 프로필 → 계정 삭제 안내</strong> 또는{" "}
               <Link
                 href="/account-deletion"
                 className="font-semibold text-teal-700 underline underline-offset-2"

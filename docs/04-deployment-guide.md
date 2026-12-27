@@ -136,7 +136,7 @@ SUPABASE_SERVICE_ROLE_KEY=<Supabase Secret / service_role Key>
 TWA_PACKAGE_NAME=kr.co.irunda.tenniswe
 TWA_SHA256_CERT_FINGERPRINTS=<Play 앱 서명 SHA-256>,<업로드 키 SHA-256>
 ```
-- `SUPABASE_SERVICE_ROLE_KEY`가 설정되어 있어야 앱 내 **내 프로필 → 계정 삭제(회원 탈퇴)** 및 `/api/account/delete` 즉시 삭제가 정상 동작합니다.
+- `SUPABASE_SERVICE_ROLE_KEY`가 설정되어 있어야 앱 내 **내 프로필 → 계정 삭제 안내** 및 `/api/account/delete` 즉시 삭제가 정상 동작합니다.
 - Play Console 스토어 등록 아이콘 및 Android Adaptive Icon에는 모서리 여백이 없는 정사각형 `public/icons/icon-maskable-512.png`를 사용하세요.
 - Play Console **앱 액세스 권한**에는 해외 심사관이 카카오 로그인 없이 테스트할 수 있도록 홈 화면의 **데모 클럽 체험하기** 안내를 기재해 두세요.
 - Play Console **데이터 삭제 URL**에는 `https://tenniswe.irunda.co.kr/account-deletion`, **개인정보처리방침 URL**에는 `https://tenniswe.irunda.co.kr/privacy`를 등록하세요.

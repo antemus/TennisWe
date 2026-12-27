@@ -143,7 +143,7 @@ TWA_SHA256_CERT_FINGERPRINTS=<Play 앱 서명 SHA-256>,<업로드 키 SHA-256>
 
 ### 5-3. 데이터 보안(Data Safety) 설문 답변표
 - **데이터 암호화 전송 여부**: 예 (HTTPS/TLS)
-- **계정 삭제 요청 방법 제공 여부**: 예 (앱 내 `내 프로필 → 계정 삭제(회원 탈퇴)` + 웹 URL `https://tenniswe.irunda.co.kr/account-deletion`)
+- **계정 삭제 요청 방법 제공 여부**: 예 (앱 내 `내 프로필 → 계정 삭제 안내` + 웹 URL `https://tenniswe.irunda.co.kr/account-deletion`)
 
 | 데이터 유형 | 항목 | 수집 | 공유 | 선택/필수 | 목적 |
 | --- | --- | --- | --- | --- | --- |
@@ -171,14 +171,14 @@ TennisWe uses Kakao OAuth login for club management features. Because reviewers 
 3. Inside the demo club ("강남 랠리방"), you can switch roles using the top switcher ("운영진" Admin / "정회원" Member / "게스트" Guest / "비로그인" Anonymous).
 4. You can test session creation/joining, waitlist promotion, KDK/Hanul bracket generation, score recording, ELO ranking, 1/N settlement, session comments, and comment reporting without signing in.
 
-Note: In-app account deletion ("내 프로필 → 계정 삭제(회원 탈퇴)") and web account deletion (https://tenniswe.irunda.co.kr/account-deletion) are available to authenticated users.
+Note: In-app account deletion ("내 프로필 → 계정 삭제 안내") and web account deletion (https://tenniswe.irunda.co.kr/account-deletion) are available to authenticated users.
 ```
 
 **한국어:**
 ```text
 TennisWe는 클럽 운영 기능에 카카오 소셜 로그인(OAuth)을 사용합니다. 카카오 계정이 없는 경우에도 홈 화면의 "데모 클럽 체험하기"를 누르면 로그인 없이 모든 주요 기능을 테스트할 수 있습니다.
 상단 시점 전환 바(운영진 / 정회원 / 게스트 / 비로그인)를 통해 모임 신청·대기 승격, KDK/한울 대진표, 점수 입력, 랭킹/ELO, 1/N 정산, 댓글 작성 및 신고를 모두 확인할 수 있습니다.
-로그인 회원의 계정 즉시 삭제는 앱 내 "내 프로필 → 계정 삭제(회원 탈퇴)" 및 https://tenniswe.irunda.co.kr/account-deletion 에서 가능합니다.
+로그인 회원의 계정 즉시 삭제는 앱 내 "내 프로필 → 계정 삭제 안내" 및 https://tenniswe.irunda.co.kr/account-deletion 에서 가능합니다.
 ```
 
 ### 5-5. 콘텐츠 등급(IARC) & UGC 정책 체크
@@ -200,4 +200,4 @@ TennisWe는 클럽 운영 기능에 카카오 소셜 로그인(OAuth)을 사용�
 - [ ] 기기 설정에서 알림 권한을 차단한 상태에서 **앱 설정 안내 문구**(`기기 설정 > 애플리케이션 > TennisWe > 알림`)가 표시되는지 확인
 - [ ] 비행기 모드에서 한국어 `/offline` 화면과 재시도 버튼이 표시되는지 확인
 - [ ] 모임 상세에서 **타인 댓글 신고** 제출 및 `신고됨` 배지 표시 확인
-- [ ] 테스트 계정으로 **내 프로필 → 계정 삭제(회원 탈퇴)** 정상 동작 확인
+- [ ] 테스트 계정으로 **내 프로필 → 계정 삭제 안내** 정상 동작 확인
