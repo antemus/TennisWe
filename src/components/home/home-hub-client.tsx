@@ -544,47 +544,23 @@ export function HomeHubClient({
         </div>
 
         <div className="relative mt-3 grid grid-cols-2 gap-2">
-          <Link
-            href={`/c/${siteConfig.defaultClubSlug}`}
-            className="flex items-center justify-center gap-1.5 rounded-xl bg-lime-300 px-3 py-2.5 text-xs font-bold text-teal-950 shadow-sm shadow-teal-950/20 transition hover:bg-lime-200 active:scale-[0.99]"
-          >
-            <Sparkles className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">데모 클럽 체험</span>
-          </Link>
-
           <button
             type="button"
             onClick={() => setShowCreate((prev) => !prev)}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/15"
+            className="flex items-center justify-center gap-1.5 rounded-xl bg-lime-300 px-3 py-2.5 text-xs font-bold text-teal-950 shadow-sm shadow-teal-950/20 transition hover:bg-lime-200 active:scale-[0.99]"
           >
             <Plus className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">새 클럽 만들기</span>
           </button>
-        </div>
 
-        {supabaseConfigured && activeTab !== "guests" && (
-          <button
-            type="button"
-            onClick={() => selectTab("guests")}
-            className="relative mt-2 flex w-full items-center justify-between gap-2 rounded-xl border border-amber-200/40 bg-amber-300/15 px-3 py-2 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-amber-300/25"
+          <Link
+            href={`/c/${siteConfig.defaultClubSlug}`}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/15"
           >
-            <span className="flex min-w-0 items-center gap-2">
-              <UserPlus className="h-3.5 w-3.5 shrink-0 text-amber-200" />
-              <span className="truncate font-bold">게스트 모집 바로 보기</span>
-              <span className="hidden truncate text-[10px] font-medium text-amber-100/90 sm:inline">
-                클럽 가입 불필요
-              </span>
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5">
-              {guestSessions.length > 0 && (
-                <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[10px] font-extrabold text-teal-950">
-                  {guestSessions.length}건
-                </span>
-              )}
-              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-amber-100" />
-            </span>
-          </button>
-        )}
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">데모 클럽 체험</span>
+          </Link>
+        </div>
 
         {hasCourtAccess && (
           <Link
