@@ -71,6 +71,23 @@ export function buildHomeJsonLd(baseUrl: string = siteConfig.siteUrl) {
   };
 }
 
+export function buildGuestsPageJsonLd(baseUrl: string = siteConfig.siteUrl) {
+  const url = buildCanonicalUrl("/guests", baseUrl);
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: `${siteConfig.name} 테니스 게스트 모집 · 번개 참여`,
+    url,
+    description:
+      "클럽 가입 없이 전국 지역별 테니스 게스트 모집 모임을 확인하고 바로 신청하세요. NTRP·요일·비용 필터, 지도 보기, 맞춤 알림까지 지원합니다.",
+    inLanguage: "ko-KR",
+    isPartOf: {
+      "@id": `${getNormalizedSiteUrl(baseUrl)}/#website`,
+    },
+  };
+}
+
 export function buildClubJsonLd(
   club: {
     slug: string;
@@ -130,6 +147,11 @@ export function buildSitemapEntries(
     path: "/",
     changeFrequency: "daily",
     priority: 1.0,
+  });
+  pushEntry({
+    path: "/guests",
+    changeFrequency: "daily",
+    priority: 0.9,
   });
   pushEntry({
     path: `/c/${siteConfig.defaultClubSlug}`,

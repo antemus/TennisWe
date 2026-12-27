@@ -12,6 +12,8 @@ interface KakaoLoginButtonProps {
   nextPath?: string;
   compact?: boolean;
   clubNickname?: string | null;
+  label?: string;
+  onBeforeLogin?: () => void;
   className?: string;
 }
 
@@ -19,6 +21,8 @@ export function KakaoLoginButton({
   nextPath = "/",
   compact = false,
   clubNickname,
+  label,
+  onBeforeLogin,
   className,
 }: KakaoLoginButtonProps) {
   const {
@@ -39,6 +43,7 @@ export function KakaoLoginButton({
   );
 
   async function handleKakaoLogin() {
+    onBeforeLogin?.();
     if (isSupabaseConfigured()) {
       const supabase = createBrowserSupabaseClient();
       if (supabase) {
@@ -164,7 +169,7 @@ export function KakaoLoginButton({
             ? "카카오 연결 중..."
             : authLoading
               ? "로그인 상태 확인 중..."
-              : "카카오로 3초 시작하기"}
+              : label || "카카오로 3초 시작하기"}
         </span>
       </button>
       {statusMessage && (

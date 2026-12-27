@@ -9,6 +9,8 @@ import {
   BellRing,
   CalendarDays,
   CalendarSearch,
+  CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Lock,
   List,
@@ -16,6 +18,7 @@ import {
   MapPin,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -70,6 +73,14 @@ import {
   EMPTY_MY_ACTIVITY,
   summarizeMyActivityCounts,
 } from "@/lib/my-activity";
+import {
+  extractCourtEnvironmentTag,
+  formatGuestNtrpRange,
+  matchesGuestSessionFilters,
+  type GuestDayFilter,
+  type GuestFeeFilter,
+  type GuestNtrpFilter,
+} from "@/lib/guest-recruit";
 import { canViewClubMemberCount } from "@/lib/privacy";
 import {
   fetchClubGateInfoLive,
@@ -88,14 +99,21 @@ import {
 } from "@/lib/utils";
 import type { Club, GuestRecruitSessionItem, MyActivitySummary } from "@/types/domain";
 
+const PENDING_CLUB_DRAFT_KEY = "tenniswe_pending_club_draft_v1";
+
 interface HomeHubClientProps {
   supabaseConfigured: boolean;
+  initialTab?: HomeTab;
 }
 
 type HomeTab = "my" | "guests" | "clubs";
 
-export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
+export function HomeHubClient({
+  supabaseConfigured,
+  initialTab,
+}: HomeHubClientProps) {
   const router = useRouter();
+  const basePath = initialTab === "guests" ? "/guests" : "/";
   const {
     user,
     loading: authLoading,
@@ -148,6 +166,9 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const [activeGuestSessionId, setActiveGuestSessionId] = useState<number | null>(null);
   const [guestAppliedIds, setGuestAppliedIds] = useState<Record<number, string>>({});
   const [guestRegionFilter, setGuestRegionFilter] = useState<string>("all");
+  const [guestDayFilter, setGuestDayFilter] = useState<GuestDayFilter>("all");
+  const [guestNtrpFilter, setGuestNtrpFilter] = useState<GuestNtrpFilter>("all");
+  const [guestFeeFilter, setGuestFeeFilter] = useState<GuestFeeFilter>("all");
   const [guestViewMode, setGuestViewMode] = useState<"list" | "map">("list");
   const [guestListVisibleCount, setGuestListVisibleCount] = useState(10);
   const [clubListVisibleCount, setClubListVisibleCount] = useState(12);
@@ -157,10 +178,12 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   >("none");
   const [myActivity, setMyActivity] = useState<MyActivitySummary>(EMPTY_MY_ACTIVITY);
   const [loadingMyActivity, setLoadingMyActivity] = useState(false);
-  const [activeTab, setActiveTab] = useState<HomeTab>("clubs");
-  const [tabManuallySet, setTabManuallySet] = useState(false);
+  const [activeTab, setActiveTab] = useState<HomeTab>(initialTab ?? "clubs");
+  const [tabManuallySet, setTabManuallySet] = useState(Boolean(initialTab));
   const [selectedFeatureId, setSelectedFeatureId] = useState<string | null>(null);
   const [guestAlertModalOpen, setGuestAlertModalOpen] = useState(false);
+  const [showGuestAlertLoginHint, setShowGuestAlertLoginHint] = useState(false);
+  const [pendingOpenGuestAlerts, setPendingOpenGuestAlerts] = useState(false);
   const [activeGuestAlertCount, setActiveGuestAlertCount] = useState(0);
 
   useEffect(() => {
@@ -226,7 +249,63 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
       setActiveTab(tabParam);
       setTabManuallySet(true);
     }
+    if (params.get("guest_alerts") === "1") {
+      setActiveTab("guests");
+      setTabManuallySet(true);
+      setPendingOpenGuestAlerts(true);
+    }
   }, []);
+
+  useEffect(() => {
+    if (!pendingOpenGuestAlerts || authLoading) return;
+    if (user) {
+      setGuestAlertModalOpen(true);
+      setShowGuestAlertLoginHint(false);
+    }
+    setPendingOpenGuestAlerts(false);
+  }, [authLoading, pendingOpenGuestAlerts, user]);
+
+  useEffect(() => {
+    if (!showCreate || !user || typeof window === "undefined") return;
+    try {
+      const raw = window.sessionStorage.getItem(PENDING_CLUB_DRAFT_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw) as {
+        name?: string;
+        region?: string;
+        isPrivate?: boolean;
+      };
+      if (typeof draft.name === "string" && draft.name.trim()) {
+        setClubName((prev) => prev || draft.name!.trim());
+      }
+      if (typeof draft.region === "string" && draft.region.trim()) {
+        setClubRegion((prev) => prev || draft.region!.trim());
+      }
+      if (typeof draft.isPrivate === "boolean") {
+        setIsPrivate(draft.isPrivate);
+      }
+      window.sessionStorage.removeItem(PENDING_CLUB_DRAFT_KEY);
+    } catch {
+      // Ignore malformed draft
+    }
+  }, [showCreate, user]);
+
+  function savePendingClubDraft() {
+    if (typeof window === "undefined") return;
+    try {
+      if (!clubName.trim() && !clubRegion.trim() && !isPrivate) return;
+      window.sessionStorage.setItem(
+        PENDING_CLUB_DRAFT_KEY,
+        JSON.stringify({
+          name: clubName.trim(),
+          region: clubRegion,
+          isPrivate,
+        })
+      );
+    } catch {
+      // Ignore storage quota/privacy mode errors
+    }
+  }
 
   useEffect(() => {
     if (tabManuallySet) return;
@@ -391,16 +470,19 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
   const myAttentionCount =
     activityCounts.totalUnpaidCount + activityCounts.pendingApplicationCount;
 
-  const filteredGuestSessions = guestSessions.filter((item) => {
-    if (guestRegionFilter !== "all" && item.clubRegion !== guestRegionFilter) {
-      return false;
-    }
-    if (trimmedQuery) {
-      const hay = `${item.clubName} ${item.clubRegion} ${item.title} ${item.location}`.toLowerCase();
-      if (!hay.includes(trimmedQuery)) return false;
-    }
-    return true;
-  });
+  const filteredGuestSessions = guestSessions.filter((item) =>
+    matchesGuestSessionFilters(item, {
+      region: guestRegionFilter,
+      query: searchQuery,
+      day: guestDayFilter,
+      ntrp: guestNtrpFilter,
+      fee: guestFeeFilter,
+    })
+  );
+  const hasActiveGuestSubFilter =
+    guestDayFilter !== "all" ||
+    guestNtrpFilter !== "all" ||
+    guestFeeFilter !== "all";
 
   const filteredClubs = visibleDirectoryClubs.filter((club) => {
     if (visibilityFilter === "public" && !club.isPublic) return false;
@@ -451,12 +533,12 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
           <h1 className="flex flex-wrap items-baseline gap-x-2 text-lg leading-tight font-extrabold tracking-tight">
             <span>테니스We</span>
             <span className="text-xs font-semibold text-lime-300">
-              테니스 클럽 · 오픈채팅방 운영 플랫폼
+              테니스 게스트 모집 · 클럽 운영 올인원
             </span>
           </h1>
           {!user && (
             <p className="mt-1 text-[11px] leading-relaxed text-teal-50/90">
-              모임 모집 · 자동 대진표 · 랭킹 · 1/N 정산을 한 링크로 간편하게 관리하세요.
+              가입 없이 주변 게스트 모임 신청부터 클럽 대진표·랭킹·1/N 정산까지 한 번에.
             </p>
           )}
         </div>
@@ -479,6 +561,30 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
             <span className="truncate">새 클럽 만들기</span>
           </button>
         </div>
+
+        {supabaseConfigured && activeTab !== "guests" && (
+          <button
+            type="button"
+            onClick={() => selectTab("guests")}
+            className="relative mt-2 flex w-full items-center justify-between gap-2 rounded-xl border border-amber-200/40 bg-amber-300/15 px-3 py-2 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-amber-300/25"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <UserPlus className="h-3.5 w-3.5 shrink-0 text-amber-200" />
+              <span className="truncate font-bold">게스트 모집 바로 보기</span>
+              <span className="hidden truncate text-[10px] font-medium text-amber-100/90 sm:inline">
+                클럽 가입 불필요
+              </span>
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              {guestSessions.length > 0 && (
+                <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[10px] font-extrabold text-teal-950">
+                  {guestSessions.length}건
+                </span>
+              )}
+              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-amber-100" />
+            </span>
+          </button>
+        )}
 
         {hasCourtAccess && (
           <Link
@@ -590,21 +696,135 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
         {/* Create Club Form (gated behind Kakao login when Supabase is configured) */}
         {showCreate &&
           (supabaseConfigured && !user ? (
-            <section className="space-y-3 rounded-2xl border border-amber-300/80 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-slate-900">
-                  새 클럽 · 오픈채팅방 만들기
-                </h2>
-                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                  로그인 필요
+            <section className="space-y-3 rounded-2xl border border-teal-200 bg-white p-4 shadow-sm">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    새 클럽 · 오픈채팅방 만들기
+                  </h2>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    만들고 싶은 클럽 정보를 미리 입력해 두면 로그인 후 바로 이어집니다.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCreate(false)}
+                  aria-label="새 클럽 안내 닫기"
+                  className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  닫기
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-emerald-800 ring-1 ring-emerald-200">
+                  100% 무료
+                </span>
+                <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-teal-800 ring-1 ring-teal-200">
+                  30초 생성
+                </span>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700 ring-1 ring-slate-200">
+                  비공개 가능
                 </span>
               </div>
-              <p className="text-xs leading-relaxed text-slate-600">
-                클럽을 만들고 멤버들과 초대 링크로 공유하려면 먼저{" "}
-                <strong>카카오 로그인</strong>이 필요합니다. 로그인 후 방장 권한으로 바로 클럽을
-                만들 수 있습니다.
+
+              <ul className="space-y-1.5 rounded-xl bg-slate-50/90 p-3 text-[11px] text-slate-700">
+                <li className="flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-teal-600" />
+                  <span>카톡 링크 하나로 모임 모집 · 대기열 자동 승격</span>
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-teal-600" />
+                  <span>KDK · 한울 · 밸런스 자동 대진표 & 랭킹/ELO 기록</span>
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-teal-600" />
+                  <span>1/N 코트비 정산 · 입금 자동 매칭 · 정기 회비 장부</span>
+                </li>
+              </ul>
+
+              <div className="space-y-2 rounded-xl border border-slate-200/80 bg-white p-3">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-700">
+                      클럽 / 오픈채팅방 이름 (선택 선입력)
+                    </label>
+                    <input
+                      aria-label="선입력 클럽 이름"
+                      type="text"
+                      value={clubName}
+                      onChange={(e) => setClubName(e.target.value)}
+                      placeholder="예: 서초 주말 랠리방"
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700">
+                      주 활동 지역
+                    </label>
+                    <select
+                      aria-label="선입력 주 활동 지역"
+                      value={clubRegion}
+                      onChange={(e) => setClubRegion(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                    >
+                      <option value="">선택 안 함</option>
+                      {KOREA_REGIONS.map((reg) => (
+                        <option key={reg} value={reg}>
+                          {reg}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 pt-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setIsPrivate(false)}
+                    className={cn(
+                      "rounded-xl border py-1.5 transition",
+                      !isPrivate
+                        ? "border-teal-600 bg-teal-50 text-teal-900"
+                        : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                    )}
+                  >
+                    공개 클럽
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsPrivate(true)}
+                    className={cn(
+                      "inline-flex items-center justify-center gap-1 rounded-xl border py-1.5 transition",
+                      isPrivate
+                        ? "border-slate-700 bg-slate-800 text-white"
+                        : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                    )}
+                  >
+                    <Lock className="h-3 w-3" />
+                    비공개 (초대링크)
+                  </button>
+                </div>
+              </div>
+
+              <KakaoLoginButton
+                nextPath="/?create=1"
+                label="카카오로 시작하고 클럽 만들기"
+                onBeforeLogin={savePendingClubDraft}
+              />
+
+              <p className="text-center text-[10px] leading-relaxed text-slate-500">
+                카카오 로그인은 방장 본인 확인용으로만 사용되며, 원치 않으면 비공개 클럽으로 운영할 수 있습니다.
               </p>
-              <KakaoLoginButton nextPath="/?create=1" />
+
+              <Link
+                href={`/c/${siteConfig.defaultClubSlug}`}
+                className="flex w-full items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+                <span>로그인 없이 데모 클럽 먼저 둘러보기</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             </section>
           ) : (
             <form
@@ -942,21 +1162,25 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                  {user && (
-                    <button
-                      type="button"
-                      onClick={() => setGuestAlertModalOpen(true)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900 transition hover:bg-amber-100"
-                    >
-                      <BellRing className="h-3 w-3 text-amber-600" />
-                      <span>맞춤 알림</span>
-                      {activeGuestAlertCount > 0 && (
-                        <span className="rounded-full bg-amber-600 px-1.5 py-0.2 text-[9px] leading-tight font-extrabold text-white">
-                          {activeGuestAlertCount}
-                        </span>
-                      )}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (user) {
+                        setGuestAlertModalOpen(true);
+                      } else {
+                        setShowGuestAlertLoginHint((prev) => !prev);
+                      }
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900 transition hover:bg-amber-100"
+                  >
+                    <BellRing className="h-3 w-3 text-amber-600" />
+                    <span>맞춤 알림</span>
+                    {user && activeGuestAlertCount > 0 && (
+                      <span className="rounded-full bg-amber-600 px-1.5 py-0.2 text-[9px] leading-tight font-extrabold text-white">
+                        {activeGuestAlertCount}
+                      </span>
+                    )}
+                  </button>
                   <button
                     type="button"
                     onClick={() => void loadGuestSessions()}
@@ -970,6 +1194,32 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                   </button>
                 </div>
               </div>
+
+              {!user && (
+                <div className="mt-2.5 rounded-xl border border-teal-100 bg-teal-50/70 px-3 py-2 text-[11px] text-teal-950">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="font-bold">클럽 가입 없이 바로 참여</span>
+                    <span className="text-[10px] font-medium text-teal-700">
+                      ① 지역·NTRP 신청 → ② 승인 알림 → ③ 코트·정산 확인
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {!user && showGuestAlertLoginHint && (
+                <div className="mt-2.5 space-y-2 rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs">
+                  <p className="font-bold text-amber-950">
+                    내 지역·NTRP 게스트 모집이 올라오면 바로 알려드려요
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-amber-900/90">
+                    카카오 로그인 후 지역·실력·요일 조건을 저장하면 새 게스트 모임 등록 시 맞춤 알림을 받을 수 있습니다.
+                  </p>
+                  <KakaoLoginButton
+                    nextPath={`${basePath}?tab=guests&guest_alerts=1`}
+                    label="카카오 로그인하고 게스트 알림 받기"
+                  />
+                </div>
+              )}
 
               <div className="mt-2.5 flex items-center gap-1.5">
                 <select
@@ -1029,6 +1279,107 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                 )}
               </div>
 
+              <div className="mt-2 flex items-center gap-1.5">
+                <div className="relative min-w-0 flex-1">
+                  <select
+                    aria-label="게스트 요일 필터"
+                    value={guestDayFilter}
+                    onChange={(e) => {
+                      setGuestDayFilter(e.target.value as GuestDayFilter);
+                      setGuestListVisibleCount(10);
+                    }}
+                    className={cn(
+                      "w-full appearance-none truncate rounded-xl border py-1.5 pl-2.5 pr-6 text-[11px] font-semibold outline-none transition",
+                      guestDayFilter !== "all"
+                        ? "border-teal-200 bg-teal-50/70 text-teal-800"
+                        : "border-slate-200 bg-slate-50 text-slate-700"
+                    )}
+                  >
+                    <option value="all">요일 · 전체</option>
+                    <option value="weekday">요일 · 평일</option>
+                    <option value="weekend">요일 · 주말</option>
+                  </select>
+                  <ChevronDown
+                    className={cn(
+                      "pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2",
+                      guestDayFilter !== "all" ? "text-teal-700" : "text-slate-400"
+                    )}
+                  />
+                </div>
+
+                <div className="relative min-w-0 flex-1">
+                  <select
+                    aria-label="게스트 NTRP 필터"
+                    value={guestNtrpFilter}
+                    onChange={(e) => {
+                      setGuestNtrpFilter(e.target.value as GuestNtrpFilter);
+                      setGuestListVisibleCount(10);
+                    }}
+                    className={cn(
+                      "w-full appearance-none truncate rounded-xl border py-1.5 pl-2.5 pr-6 text-[11px] font-semibold outline-none transition",
+                      guestNtrpFilter !== "all"
+                        ? "border-teal-200 bg-teal-50/70 text-teal-800"
+                        : "border-slate-200 bg-slate-50 text-slate-700"
+                    )}
+                  >
+                    <option value="all">NTRP · 전체</option>
+                    <option value="under_2_5">NTRP · ~2.5</option>
+                    <option value="2_5_to_3_5">NTRP · 2.5~3.5</option>
+                    <option value="over_3_5">NTRP · 3.5+</option>
+                  </select>
+                  <ChevronDown
+                    className={cn(
+                      "pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2",
+                      guestNtrpFilter !== "all" ? "text-teal-700" : "text-slate-400"
+                    )}
+                  />
+                </div>
+
+                <div className="relative min-w-0 flex-1">
+                  <select
+                    aria-label="게스트 비용 필터"
+                    value={guestFeeFilter}
+                    onChange={(e) => {
+                      setGuestFeeFilter(e.target.value as GuestFeeFilter);
+                      setGuestListVisibleCount(10);
+                    }}
+                    className={cn(
+                      "w-full appearance-none truncate rounded-xl border py-1.5 pl-2.5 pr-6 text-[11px] font-semibold outline-none transition",
+                      guestFeeFilter !== "all"
+                        ? "border-teal-200 bg-teal-50/70 text-teal-800"
+                        : "border-slate-200 bg-slate-50 text-slate-700"
+                    )}
+                  >
+                    <option value="all">비용 · 전체</option>
+                    <option value="free">비용 · 무료</option>
+                    <option value="under_15000">비용 · 1.5만 이하</option>
+                    <option value="split_n">비용 · 1/N 정산</option>
+                  </select>
+                  <ChevronDown
+                    className={cn(
+                      "pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2",
+                      guestFeeFilter !== "all" ? "text-teal-700" : "text-slate-400"
+                    )}
+                  />
+                </div>
+
+                {hasActiveGuestSubFilter && (
+                  <button
+                    type="button"
+                    aria-label="게스트 세부 필터 초기화"
+                    onClick={() => {
+                      setGuestDayFilter("all");
+                      setGuestNtrpFilter("all");
+                      setGuestFeeFilter("all");
+                      setGuestListVisibleCount(10);
+                    }}
+                    className="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
               {filteredGuestSessions.length === 0 ? (
                 <div className="mt-2.5 space-y-2 rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
                   <p>
@@ -1049,7 +1400,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                       전체 지역 보기 ({guestSessions.length})
                     </button>
                   )}
-                  {user && (
+                  {user ? (
                     <button
                       type="button"
                       onClick={() => setGuestAlertModalOpen(true)}
@@ -1058,6 +1409,16 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                       <BellRing className="h-3.5 w-3.5 text-amber-600" />
                       이 조건으로 새 게스트 모집 알림 받기
                     </button>
+                  ) : (
+                    <div className="mx-auto max-w-xs space-y-1.5 pt-1">
+                      <p className="text-[11px] font-semibold text-slate-600">
+                        새 게스트 모집이 열리면 놓치지 말고 알림 받아보세요
+                      </p>
+                      <KakaoLoginButton
+                        nextPath={`${basePath}?tab=guests&guest_alerts=1`}
+                        label="카카오 로그인하고 게스트 알림 받기"
+                      />
+                    </div>
                   )}
                 </div>
               ) : guestViewMode === "map" ? (
@@ -1122,9 +1483,32 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                               <span className="inline-flex items-center gap-1">
                                 <MapPin className="h-3 w-3 text-slate-400" />
                                 {item.location}
+                                {item.courtInfo ? ` · ${item.courtInfo}` : ""}
                               </span>
                             </p>
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                              <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-teal-800 ring-1 ring-teal-200/80">
+                                {formatGuestNtrpRange(item.minNtrp, item.maxNtrp)}
+                              </span>
+                              {(() => {
+                                const envTag = extractCourtEnvironmentTag(
+                                  item.courtInfo,
+                                  item.title
+                                );
+                                if (!envTag) return null;
+                                return (
+                                  <span
+                                    className={cn(
+                                      "rounded-md px-1.5 py-0.5 ring-1",
+                                      envTag === "실내"
+                                        ? "bg-sky-50 text-sky-800 ring-sky-200"
+                                        : "bg-emerald-50 text-emerald-800 ring-emerald-200"
+                                    )}
+                                  >
+                                    {envTag}
+                                  </span>
+                                );
+                              })()}
                               <span className="rounded-md bg-white px-1.5 py-0.5 text-slate-700 ring-1 ring-slate-200">
                                 {formatSessionFeeSummary({
                                   feeType: item.feeType,
@@ -1187,7 +1571,7 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                               sessionId={item.id}
                               feeType={item.feeType}
                               guestFee={item.guestFee}
-                              nextPath="/"
+                              nextPath={basePath}
                               onSuccess={(applicantName) => {
                                 setGuestAppliedIds((prev) => ({
                                   ...prev,

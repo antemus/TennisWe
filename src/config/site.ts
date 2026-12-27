@@ -8,7 +8,7 @@ export const siteConfig = {
   shortName: "TennisWe",
   tagline: "오픈채팅방·클럽을 위한 올인원 테니스 매니저",
   description:
-    "번개 모집 공지 복사, 선착순·대기열 관리, 자동 대진표(KDK·한울·밸런스), 랭킹/ELO, 1/N 정산까지 한 링크로 끝내세요.",
+    "전국 테니스 게스트 모집·참여부터 번개 공지 복사, 대기열 관리, 자동 대진표(KDK·한울·밸런스), 랭킹/ELO, 1/N 정산까지 한 링크로 끝내세요.",
   keywords: [
     "테니스위",
     "TennisWe",
@@ -23,6 +23,8 @@ export const siteConfig = {
     "테니스 ELO",
     "테니스 정산",
     "테니스 게스트 모집",
+    "테니스 게스트 참여",
+    "테니스 게스트 찾기",
     "테니스 번개",
   ],
   defaultClubSlug: "gangnam-rally",

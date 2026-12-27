@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildCanonicalUrl,
   buildClubJsonLd,
+  buildGuestsPageJsonLd,
   buildHomeJsonLd,
   buildSitemapEntries,
   getNormalizedSiteUrl,
@@ -77,12 +78,20 @@ describe("seo helpers", () => {
     const urls = entries.map((e) => e.url);
     expect(urls).toEqual([
       "https://tenniswe.irunda.co.kr/",
+      "https://tenniswe.irunda.co.kr/guests",
       "https://tenniswe.irunda.co.kr/c/gangnam-rally",
       "https://tenniswe.irunda.co.kr/privacy",
       "https://tenniswe.irunda.co.kr/terms",
       "https://tenniswe.irunda.co.kr/account-deletion",
       "https://tenniswe.irunda.co.kr/c/ulsan-tennis",
     ]);
-    expect(entries[5].lastModified).toBeInstanceOf(Date);
+    expect(entries[6].lastModified).toBeInstanceOf(Date);
+  });
+
+  it("builds CollectionPage JSON-LD for /guests", () => {
+    const doc = buildGuestsPageJsonLd("https://tenniswe.irunda.co.kr");
+    expect(doc["@type"]).toBe("CollectionPage");
+    expect(doc.url).toBe("https://tenniswe.irunda.co.kr/guests");
+    expect(doc.inLanguage).toBe("ko-KR");
   });
 });
