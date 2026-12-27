@@ -333,7 +333,7 @@ export function buildDemoMyActivity(
     .map((item): MySettlementActivity | null => {
       const st = settlementMap.get(item.settlementId);
       const s = st ? sessionMap.get(st.sessionId) : undefined;
-      if (!st || !s) return null;
+      if (!st || !s || s.status === "canceled") return null;
       return {
         itemId: item.id,
         settlementId: st.id,

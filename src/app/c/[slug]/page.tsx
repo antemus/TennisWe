@@ -163,7 +163,17 @@ export default function ClubHomePage() {
   const pendingGuests = guestRequests.filter((g) => g.status === "pending");
   const pendingMembers = members.filter((m) => m.status === "pending");
   const activeMembers = members.filter((m) => m.status === "active");
-  const unpaidItems = settlementItems.filter((item) => !item.isPaid);
+  const sessionStatusBySettlementId = new Map(
+    settlements.map((st) => [
+      st.id,
+      sessions.find((s) => s.id === st.sessionId)?.status,
+    ])
+  );
+  const unpaidItems = settlementItems.filter(
+    (item) =>
+      !item.isPaid &&
+      sessionStatusBySettlementId.get(item.settlementId) !== "canceled"
+  );
   const firstUnpaidSessionId =
     unpaidItems.length > 0
       ? settlements.find((st) => st.id === unpaidItems[0].settlementId)?.sessionId ?? null

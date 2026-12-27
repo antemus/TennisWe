@@ -1173,6 +1173,43 @@ export async function updateSessionStatusDb(
   cancelReason?: string
 ): Promise<void> {
   const supabase = getClientOrThrow();
+
+  if (status === "canceled") {
+    const { data: settlementRow, error: sQueryErr } = await supabase
+      .from("settlements")
+      .select("id")
+      .eq("session_id", sessionId)
+      .maybeSingle();
+    if (sQueryErr) throw new Error(sQueryErr.message);
+
+    if (settlementRow?.id) {
+      const { count: paidCount, error: paidErr } = await supabase
+        .from("settlement_items")
+        .select("*", { count: "exact", head: true })
+        .eq("settlement_id", settlementRow.id)
+        .eq("is_paid", true);
+      if (paidErr) throw new Error(paidErr.message);
+
+      if ((paidCount ?? 0) > 0) {
+        throw new Error(
+          "이미 입금 완료된 정산 내역이 있어 모임을 취소할 수 없습니다. 환불 확인 후 해당 항목을 '미입금'으로 변경하거나 삭제한 뒤 다시 시도해 주세요."
+        );
+      }
+
+      const { error: delItemsErr } = await supabase
+        .from("settlement_items")
+        .delete()
+        .eq("settlement_id", settlementRow.id);
+      if (delItemsErr) throw new Error(delItemsErr.message);
+
+      const { error: delSettlementErr } = await supabase
+        .from("settlements")
+        .delete()
+        .eq("id", settlementRow.id);
+      if (delSettlementErr) throw new Error(delSettlementErr.message);
+    }
+  }
+
   const nextReason = status === "canceled" ? (cancelReason ?? "").trim() : "";
   const updatedAt = new Date().toISOString();
 

@@ -548,8 +548,9 @@ describe("settlement engine", () => {
   });
 
   it("returns consistent session settlement status badges", () => {
-    expect(getSessionSettlementStatusBadge({ feeType: "free" }, null, []).text).toBe("무료");
-    expect(getSessionSettlementStatusBadge({ feeType: "split_n" }, null, []).text).toBe("미정산");
+    expect(getSessionSettlementStatusBadge({ feeType: "free" }, null, [])?.text).toBe("무료");
+    expect(getSessionSettlementStatusBadge({ feeType: "split_n" }, null, [])?.text).toBe("미정산");
+    expect(getSessionSettlementStatusBadge({ feeType: "split_n", status: "canceled" }, null, [])).toBeNull();
     expect(
       getSessionSettlementStatusBadge(
         { feeType: "split_n" },
@@ -564,7 +565,7 @@ describe("settlement engine", () => {
           status: "open",
         },
         []
-      ).text
+      )?.text
     ).toBe("정산대기");
     expect(
       getSessionSettlementStatusBadge(
@@ -583,7 +584,7 @@ describe("settlement engine", () => {
           { id: 1, settlementId: 1, participantId: 1, displayName: "A", weight: 1, amount: 25000, isPaid: true },
           { id: 2, settlementId: 1, participantId: 2, displayName: "B", weight: 1, amount: 25000, isPaid: false },
         ]
-      ).text
+      )?.text
     ).toBe("정산중 1/2");
     expect(
       getSessionSettlementStatusBadge(
@@ -601,7 +602,7 @@ describe("settlement engine", () => {
         [
           { id: 1, settlementId: 1, participantId: 1, displayName: "A", weight: 1, amount: 25000, isPaid: true },
         ]
-      ).text
+      )?.text
     ).toBe("정산완료");
   });
 
@@ -1030,7 +1031,16 @@ describe("settlement engine", () => {
       matchesSessionSettlementFilter("all", { feeType: "free", status: "open" }, null, [])
     ).toBe(true);
 
-    // Filter matching: incomplete excludes canceled+unsettled, includes canceled+in_progress
+    // Filter matching: canceled sessions return null status and are excluded from all non-'all' filters
+    expect(
+      getSessionSettlementStatusKey({ feeType: "split_n", status: "canceled" }, baseSettlement, [unpaidItem])
+    ).toBeNull();
+    expect(
+      getSessionSettlementStatusBadge({ feeType: "split_n", status: "canceled" }, baseSettlement, [unpaidItem])
+    ).toBeNull();
+    expect(
+      matchesSessionSettlementFilter("all", { feeType: "split_n", status: "canceled" }, baseSettlement, [unpaidItem])
+    ).toBe(true);
     expect(
       matchesSessionSettlementFilter("incomplete", { feeType: "split_n", status: "open" }, null, [])
     ).toBe(true);
@@ -1039,7 +1049,7 @@ describe("settlement engine", () => {
     ).toBe(false);
     expect(
       matchesSessionSettlementFilter("incomplete", { feeType: "split_n", status: "canceled" }, baseSettlement, [unpaidItem])
-    ).toBe(true);
+    ).toBe(false);
     expect(
       matchesSessionSettlementFilter("incomplete", { feeType: "split_n", status: "open" }, baseSettlement, [])
     ).toBe(true);
@@ -1053,7 +1063,19 @@ describe("settlement engine", () => {
     // Exact key filters
     expect(
       matchesSessionSettlementFilter("unsettled", { feeType: "split_n", status: "canceled" }, null, [])
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      matchesSessionSettlementFilter("in_progress", { feeType: "split_n", status: "canceled" }, baseSettlement, [unpaidItem])
+    ).toBe(false);
+    expect(
+      matchesSessionSettlementFilter("settled", { feeType: "split_n", status: "canceled" }, baseSettlement, [paidItem])
+    ).toBe(false);
+    expect(
+      matchesSessionSettlementFilter("pending", { feeType: "split_n", status: "canceled" }, baseSettlement, [])
+    ).toBe(false);
+    expect(
+      matchesSessionSettlementFilter("free", { feeType: "free", status: "canceled" }, null, [])
+    ).toBe(false);
     expect(
       matchesSessionSettlementFilter("in_progress", { feeType: "split_n", status: "open" }, baseSettlement, [unpaidItem])
     ).toBe(true);
@@ -1066,5 +1088,24 @@ describe("settlement engine", () => {
     expect(
       matchesSessionSettlementFilter("free", { feeType: "free", status: "open" }, null, [])
     ).toBe(true);
+
+    // upsertSettlementInSnapshot blocks canceled sessions
+    const fixture = loadFixture();
+    const canceledSnap = {
+      ...fixture,
+      sessions: fixture.sessions.map((s) =>
+        s.id === 1 ? { ...s, status: "canceled" as const } : s
+      ),
+    };
+    expect(() =>
+      upsertSettlementInSnapshot(canceledSnap, {
+        sessionId: 1,
+        breakdown: [{ label: "코트비", amount: 50000 }],
+        mode: "equal",
+        roundingUnit: 100,
+        roundingMode: "ceil",
+        bankInfo: "카카오뱅크 1234",
+      })
+    ).toThrow("취소된 모임은 정산을 생성하거나 수정할 수 없습니다.");
   });
 });

@@ -1427,6 +1427,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             },
           ].filter((b) => b.amount > 0)
         : [];
+      const existingSession = current.sessions.find((s) => s.id === sessionId);
+      const isExistingCanceled = existingSession?.status === "canceled";
       const existingSessionSettlement = current.settlements.find(
         (s) => s.sessionId === sessionId
       );
@@ -1438,6 +1440,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           ).length > 0
         : false;
       const shouldSyncSettlement =
+        !isExistingCanceled &&
         !hasBlockingPaidItems &&
         input.feeType === "split_n" &&
         Boolean(cfg) &&

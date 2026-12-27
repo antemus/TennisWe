@@ -263,6 +263,60 @@ describe("session-engine", () => {
     expect(expiredSnap.sessions.find((s) => s.id === session.id)?.status).toBe("completed");
   });
 
+  it("removes unpaid settlement on session cancel and blocks canceling when paid items exist", () => {
+    const initial = loadFixture();
+    const unpaidSnap = {
+      ...initial,
+      settlements: [
+        ...initial.settlements,
+        {
+          id: 77,
+          sessionId: 1,
+          clubId: 1,
+          totalAmount: 20000,
+          breakdown: [{ label: "코트비", amount: 20000 }],
+          roundingUnit: 100,
+          bankInfo: "카카오뱅크 1234",
+          status: "open" as const,
+        },
+      ],
+      settlementItems: [
+        ...initial.settlementItems,
+        {
+          id: 771,
+          settlementId: 77,
+          participantId: 101,
+          displayName: "회원A",
+          weight: 1,
+          amount: 20000,
+          isPaid: false,
+        },
+      ],
+    };
+
+    const canceledUnpaid = updateSessionStatusInSnapshot(
+      unpaidSnap,
+      1,
+      "canceled",
+      "우천"
+    );
+    expect(canceledUnpaid.sessions.find((s) => s.id === 1)?.status).toBe("canceled");
+    expect(canceledUnpaid.settlements.find((st) => st.id === 77)).toBeUndefined();
+    expect(
+      canceledUnpaid.settlementItems.filter((item) => item.settlementId === 77)
+    ).toHaveLength(0);
+
+    const paidSnap = {
+      ...unpaidSnap,
+      settlementItems: unpaidSnap.settlementItems.map((item) =>
+        item.id === 771 ? { ...item, isPaid: true } : item
+      ),
+    };
+    expect(() =>
+      updateSessionStatusInSnapshot(paidSnap, 1, "canceled", "우천")
+    ).toThrow("이미 입금 완료된 정산 내역이 있어 모임을 취소할 수 없습니다.");
+  });
+
   it("prevents duplicate guest requests for the same session and handles canceled reason", () => {
     const initial = loadFixture();
     const first = submitGuestRequestInSnapshot(initial, {

@@ -384,6 +384,31 @@ export function updateSessionStatusInSnapshot(
   const exists = snapshot.sessions.some((s) => s.id === sessionId);
   if (!exists) throw new Error("모임을 찾을 수 없습니다.");
 
+  let nextSettlements = snapshot.settlements;
+  let nextSettlementItems = snapshot.settlementItems;
+
+  if (status === "canceled") {
+    const targetSettlement = snapshot.settlements.find(
+      (st) => st.sessionId === sessionId
+    );
+    if (targetSettlement) {
+      const hasPaidItem = snapshot.settlementItems.some(
+        (item) => item.settlementId === targetSettlement.id && item.isPaid
+      );
+      if (hasPaidItem) {
+        throw new Error(
+          "이미 입금 완료된 정산 내역이 있어 모임을 취소할 수 없습니다. 환불 확인 후 해당 항목을 '미입금'으로 변경하거나 삭제한 뒤 다시 시도해 주세요."
+        );
+      }
+      nextSettlements = snapshot.settlements.filter(
+        (st) => st.id !== targetSettlement.id
+      );
+      nextSettlementItems = snapshot.settlementItems.filter(
+        (item) => item.settlementId !== targetSettlement.id
+      );
+    }
+  }
+
   const resolvedReason = status === "canceled" ? (cancelReason ?? "").trim() : "";
 
   return {
@@ -391,6 +416,8 @@ export function updateSessionStatusInSnapshot(
     sessions: snapshot.sessions.map((s) =>
       s.id === sessionId ? { ...s, status, cancelReason: resolvedReason } : s
     ),
+    settlements: nextSettlements,
+    settlementItems: nextSettlementItems,
   };
 }
 

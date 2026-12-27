@@ -404,6 +404,11 @@ export function SessionSettlementPanel({
     }
   }
 
+  const isSessionCanceled = session.status === "canceled";
+  if (isSessionCanceled && paidCount === 0) {
+    return null;
+  }
+
   if (!canViewSettlement) {
     return (
       <section className="rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm">
@@ -441,7 +446,7 @@ export function SessionSettlementPanel({
             </p>
           </div>
         </div>
-        {canManageSettlement && (
+        {canManageSettlement && !isSessionCanceled && (
           <button
             type="button"
             onClick={() => openCalculatorForSession()}
@@ -473,7 +478,7 @@ export function SessionSettlementPanel({
       )}
 
       {/* 1/N Calculator Drawer */}
-      {canManageSettlement && showCalculator && (
+      {canManageSettlement && !isSessionCanceled && showCalculator && (
         <form
           onSubmit={handleSaveSettlement}
           className="space-y-3 rounded-2xl border border-teal-300/80 bg-white p-4 shadow-sm"
@@ -684,6 +689,15 @@ export function SessionSettlementPanel({
             </span>
           </div>
 
+          {isSessionCanceled && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-900">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+              <span>
+                취소된 모임입니다. 남아 있는 입금 내역은 환불 확인 후 삭제해 주세요.
+              </span>
+            </div>
+          )}
+
           {/* Cost Breakdown */}
           <div className="mt-3 space-y-1.5 rounded-xl bg-slate-50 p-3 text-xs">
             {activeSettlement.breakdown.map((b) => (
@@ -793,7 +807,7 @@ export function SessionSettlementPanel({
           </div>
 
           <div className="mt-3 flex flex-col gap-2">
-            {isClubMemberRole(role) && (
+            {isClubMemberRole(role) && !isSessionCanceled && (
               <KakaoShareButton
                 title={`[${club.name}] ${session.title} 정산 안내`}
                 description={`${formatSessionDate(session.startsAt)} · 총비용 ${formatKRW(activeSettlement.totalAmount)}`}
@@ -812,7 +826,7 @@ export function SessionSettlementPanel({
               />
             )}
 
-            {canManageSettlement && unpaidItems.length > 0 && (
+            {canManageSettlement && !isSessionCanceled && unpaidItems.length > 0 && (
               <button
                 type="button"
                 onClick={() => setShowDepositMatcher((prev) => !prev)}
@@ -829,7 +843,7 @@ export function SessionSettlementPanel({
           </div>
 
           {/* Deposit Text Auto-Matcher Drawer */}
-          {canManageSettlement && showDepositMatcher && unpaidItems.length > 0 && (
+          {canManageSettlement && !isSessionCanceled && showDepositMatcher && unpaidItems.length > 0 && (
             <div className="mt-3 space-y-2.5 rounded-xl border border-teal-200 bg-teal-50/50 p-3 text-xs">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-teal-950">
@@ -970,6 +984,7 @@ export function SessionSettlementPanel({
                   showRealNames
                 );
                 const canRequestPayment =
+                  !isSessionCanceled &&
                   !item.isPaid &&
                   (!isParticipantCanceled || isPostCanceled) &&
                   (role === "member" ||

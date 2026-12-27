@@ -1054,7 +1054,8 @@ export default function ClubSessionsPage() {
                 ? getSettlementAmountSummary(sessionSettlement, sessionSettleItems)
                 : null;
             const showSettlementDiffBadge = Boolean(
-              settlementAmountSummary &&
+              session.status !== "canceled" &&
+                settlementAmountSummary &&
                 (settlementAmountSummary.isShortfall ||
                   settlementAmountSummary.diffAmount >=
                     (sessionSettlement?.roundingUnit || 100) *
@@ -1125,15 +1126,17 @@ export default function ClubSessionsPage() {
                     )}
                     {canViewSessionPrivateData(role, session.id, allowedSessionIds) && (
                       <>
-                        <Link
-                          href={`/c/${slug}/sessions/${session.id}#settlement`}
-                          className={cn(
-                            "whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold transition hover:opacity-85",
-                            settlementStatusBadge.cls
-                          )}
-                        >
-                          {settlementStatusBadge.text}
-                        </Link>
+                        {settlementStatusBadge && (
+                          <Link
+                            href={`/c/${slug}/sessions/${session.id}#settlement`}
+                            className={cn(
+                              "whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold transition hover:opacity-85",
+                              settlementStatusBadge.cls
+                            )}
+                          >
+                            {settlementStatusBadge.text}
+                          </Link>
+                        )}
                         {showSettlementDiffBadge && settlementAmountSummary && (
                           <Link
                             href={`/c/${slug}/sessions/${session.id}#settlement`}

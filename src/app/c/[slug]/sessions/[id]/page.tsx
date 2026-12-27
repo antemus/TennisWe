@@ -1005,7 +1005,9 @@ export default function SessionDetailPage() {
               NTRP {session.minNtrp != null ? formatNtrp(session.minNtrp) : "무관"} ~{" "}
               {session.maxNtrp != null ? formatNtrp(session.maxNtrp) : "무관"} ·{" "}
               {formatSessionFeeSummary(session, " / ", sessionSettlement)}
-              {totalCost > 0 ? ` · 총비용 ${formatKRW(totalCost)}` : ""}
+              {session.status !== "canceled" && totalCost > 0
+                ? ` · 총비용 ${formatKRW(totalCost)}`
+                : ""}
             </span>
           </p>
           {creatorLabel && (
@@ -1114,15 +1116,23 @@ export default function SessionDetailPage() {
                     type="button"
                     onClick={() => {
                       const clean = cancelReasonInput.trim() || "운영진 취소";
-                      void updateSessionStatus(slug, session.id, "canceled", clean).then(
-                        () => {
+                      void updateSessionStatus(slug, session.id, "canceled", clean)
+                        .then(() => {
                           setShowCancelPrompt(false);
                           setFeedback({
                             type: "info",
                             text: `🚫 모임이 취소 처리되었습니다. (사유: ${clean})`,
                           });
-                        }
-                      );
+                        })
+                        .catch((err) => {
+                          setFeedback({
+                            type: "error",
+                            text: getErrorMessage(
+                              err,
+                              "모임 취소 처리 중 오류가 발생했습니다."
+                            ),
+                          });
+                        });
                     }}
                     className="shrink-0 rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700"
                   >

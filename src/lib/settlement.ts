@@ -7,6 +7,7 @@ import type {
   LedgerEntryType,
   MembershipDue,
   SessionParticipant,
+  SessionStatus,
   Settlement,
   SettlementBreakdownItem,
   SettlementItem,
@@ -238,10 +239,13 @@ export type SessionSettlementFilterKey =
   | SessionSettlementStatusKey;
 
 export function getSessionSettlementStatusKey(
-  session: Pick<TennisSession, "feeType">,
+  session: Pick<TennisSession, "feeType"> & { status?: SessionStatus },
   settlement: Settlement | null | undefined,
   items: SettlementItem[]
-): SessionSettlementStatusKey {
+): SessionSettlementStatusKey | null {
+  if (session.status === "canceled") {
+    return null;
+  }
   if (session.feeType === "free") {
     return "free";
   }
@@ -269,21 +273,26 @@ export function matchesSessionSettlementFilter(
 ): boolean {
   if (filter === "all") return true;
   const statusKey = getSessionSettlementStatusKey(session, settlement, items);
+  if (statusKey === null) return false;
   if (filter === "incomplete") {
-    if (statusKey === "unsettled") {
-      return session.status !== "canceled";
-    }
-    return statusKey === "pending" || statusKey === "in_progress";
+    return (
+      statusKey === "unsettled" ||
+      statusKey === "pending" ||
+      statusKey === "in_progress"
+    );
   }
   return statusKey === filter;
 }
 
 export function getSessionSettlementStatusBadge(
-  session: Pick<TennisSession, "feeType">,
+  session: Pick<TennisSession, "feeType"> & { status?: SessionStatus },
   settlement: Settlement | null | undefined,
   items: SettlementItem[]
-): { text: string; cls: string } {
+): { text: string; cls: string } | null {
   const statusKey = getSessionSettlementStatusKey(session, settlement, items);
+  if (statusKey === null) {
+    return null;
+  }
   if (statusKey === "free") {
     return { text: "무료", cls: "bg-slate-100 text-slate-600" };
   }
@@ -358,6 +367,9 @@ export function upsertSettlementInSnapshot(
 ): { snapshot: ClubSnapshot; settlement: Settlement; items: SettlementItem[] } {
   const session = snapshot.sessions.find((s) => s.id === input.sessionId);
   if (!session) throw new Error("모임을 찾을 수 없습니다.");
+  if (session.status === "canceled") {
+    throw new Error("취소된 모임은 정산을 생성하거나 수정할 수 없습니다.");
+  }
 
   const targets = getSettlementTargetParticipants(
     snapshot.participants,
