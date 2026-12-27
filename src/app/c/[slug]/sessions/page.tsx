@@ -338,10 +338,7 @@ export default function ClubSessionsPage() {
   const settlementFilters: { key: SessionSettlementFilterKey; label: string }[] = [
     { key: "all", label: "전체" },
     { key: "incomplete", label: "미완료" },
-    { key: "unsettled", label: "미정산" },
-    { key: "pending", label: "정산대기" },
-    { key: "in_progress", label: "정산중" },
-    { key: "settled", label: "정산완료" },
+    { key: "settled", label: "완료" },
     { key: "free", label: "무료" },
   ];
 
