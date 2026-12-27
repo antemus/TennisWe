@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ChevronRight, Lock, Medal } from "lucide-react";
 import { useState } from "react";
+import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { computeMemberRankings } from "@/lib/demo-data";
 import { computeClubAttendanceSummaryMap } from "@/lib/elo";
 import {
+  canViewClubMemberCount,
   canViewRealName,
   formatMemberDisplayName,
   isClubMemberRole,
@@ -27,7 +29,9 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
 export default function RankingPage() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
-  const { getEffectiveRole, resolveSnapshot } = useDemo();
+  const { user } = useAuth();
+  const { getClubMode, getEffectiveRole, resolveSnapshot } = useDemo();
+  const mode = getClubMode(slug);
   const role = getEffectiveRole(slug);
   const canViewMemberDetails = isClubMemberRole(role);
   const [sortBy, setSortBy] = useState<SortKey>("elo");
@@ -42,6 +46,11 @@ export default function RankingPage() {
   }
 
   const showRealNames = canViewRealName(role, snapshot.club);
+  const showClubMemberCount = canViewClubMemberCount({
+    isAuthenticated: mode === "live" ? Boolean(user) : role !== "anonymous",
+    isPublic: snapshot.club.isPublic,
+    isJoinedMember: canViewMemberDetails,
+  });
 
   const rankings = computeMemberRankings(
     snapshot.members,
@@ -162,7 +171,9 @@ export default function RankingPage() {
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
           <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
             <Medal className="h-4 w-4 text-teal-700" />
-            전체 순위 ({rankings.length}명)
+            {showClubMemberCount
+              ? `전체 순위 (${rankings.length}명)`
+              : "전체 순위"}
           </span>
           <span className="text-[11px] text-slate-400">전적 · 승률 · ELO</span>
         </div>

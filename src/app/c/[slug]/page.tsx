@@ -21,6 +21,7 @@ import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { computeMemberRankings } from "@/lib/demo-data";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
+  canViewClubMemberCount,
   canViewRealName,
   canViewSessionPrivateData,
   formatMemberDisplayName,
@@ -56,6 +57,13 @@ export default function ClubHomePage() {
 
   const snapshot = resolveSnapshot(slug);
   const canViewPrivateClub = isClubMemberRole(role);
+  const showClubMemberCount = snapshot
+    ? canViewClubMemberCount({
+        isAuthenticated: mode === "live" ? Boolean(user) : role !== "anonymous",
+        isPublic: snapshot.club.isPublic,
+        isJoinedMember: canViewPrivateClub,
+      })
+    : false;
   const showRealNames = snapshot ? canViewRealName(role, snapshot.club) : false;
 
   if (!snapshot) {
@@ -452,11 +460,18 @@ export default function ClubHomePage() {
       )}
 
       {/* KPI Row */}
-      <section className="grid grid-cols-3 gap-2.5">
-        <div className="rounded-2xl border border-slate-300/80 bg-white p-3 text-center shadow-sm">
-          <p className="text-[11px] font-medium text-slate-500">활동 회원</p>
-          <p className="mt-1 text-lg font-bold text-slate-900">{activeMembers.length}명</p>
-        </div>
+      <section
+        className={cn(
+          "grid gap-2.5",
+          showClubMemberCount ? "grid-cols-3" : "grid-cols-2"
+        )}
+      >
+        {showClubMemberCount && (
+          <div className="rounded-2xl border border-slate-300/80 bg-white p-3 text-center shadow-sm">
+            <p className="text-[11px] font-medium text-slate-500">활동 회원</p>
+            <p className="mt-1 text-lg font-bold text-slate-900">{activeMembers.length}명</p>
+          </div>
+        )}
         <div className="rounded-2xl border border-slate-300/80 bg-white p-3 text-center shadow-sm">
           <p className="text-[11px] font-medium text-slate-500">예정 모임</p>
           <p className="mt-1 text-lg font-bold text-teal-700">{upcomingSessions.length}건</p>

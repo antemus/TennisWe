@@ -12,6 +12,16 @@ export function isClubMemberRole(role: DemoRole): boolean {
   return role === "admin" || role === "member";
 }
 
+export function canViewClubMemberCount(options: {
+  isAuthenticated: boolean;
+  isPublic: boolean;
+  isJoinedMember: boolean;
+}): boolean {
+  if (!options.isAuthenticated) return false;
+  if (!options.isPublic && !options.isJoinedMember) return false;
+  return true;
+}
+
 /**
  * Admins always see real names regardless of club visibility setting.
  * Regular members see real names only when `club.showRealName` is enabled.

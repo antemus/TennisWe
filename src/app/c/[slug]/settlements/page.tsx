@@ -4,17 +4,23 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { ArrowRight, Lock, Users, Wallet } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
+import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { ClubLedgerCard } from "@/components/settlement/club-ledger-card";
 import { ClubMembersTab } from "@/components/settlement/club-members-tab";
 import { DuesManagementSection } from "@/components/settlement/dues-management-section";
-import { canViewRealName, isClubMemberRole } from "@/lib/privacy";
+import {
+  canViewClubMemberCount,
+  canViewRealName,
+  isClubMemberRole,
+} from "@/lib/privacy";
 import { cn } from "@/lib/utils";
 
 function SettlementsContent() {
   const params = useParams<{ slug: string }>();
   const searchParams = useSearchParams();
   const slug = params.slug;
+  const { user } = useAuth();
   const { getClubMode, getMyMember, getEffectiveRole, resolveSnapshot } =
     useDemo();
   const role = getEffectiveRole(slug);
@@ -47,6 +53,11 @@ function SettlementsContent() {
 
   const { club, members, membershipDues, ledgerEntries = [] } = snapshot;
   const canViewMemberDetails = isClubMemberRole(role);
+  const showClubMemberCount = canViewClubMemberCount({
+    isAuthenticated: mode === "live" ? Boolean(user) : role !== "anonymous",
+    isPublic: club.isPublic,
+    isJoinedMember: canViewMemberDetails,
+  });
   const showRealNames = canViewRealName(role, club);
   const activeMembers = members.filter((m) => m.status === "active");
   const pendingMembers = members.filter((m) => m.status === "pending");
@@ -79,7 +90,9 @@ function SettlementsContent() {
           )}
         >
           <Users className="h-3.5 w-3.5" />
-          클럽 · 회원 ({activeMembers.length})
+          {showClubMemberCount
+            ? `클럽 · 회원 (${activeMembers.length})`
+            : "클럽 · 회원"}
           {pendingMembers.length > 0 && role === "admin" && (
             <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
               +{pendingMembers.length}

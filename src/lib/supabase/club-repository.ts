@@ -92,7 +92,7 @@ interface DirectoryClubRow {
   allow_join_without_invite?: boolean;
   is_recruiting_members?: boolean;
   recruitment_note?: string | null;
-  member_count: number;
+  member_count: number | null;
   my_role: ClubRole | null;
   my_status: "active" | "pending" | "inactive" | null;
   created_at?: string;
@@ -123,7 +123,8 @@ export async function fetchClubsLive(): Promise<Club[]> {
       allowJoinWithoutInvite: Boolean(row.allow_join_without_invite),
       isRecruitingMembers: Boolean(row.is_recruiting_members),
       recruitmentNote: row.recruitment_note ?? "",
-      memberCount: row.member_count ?? 0,
+      memberCount:
+        typeof row.member_count === "number" ? row.member_count : undefined,
       myRole: row.my_role ?? null,
       myMemberStatus: row.my_status ?? null,
       createdAt: row.created_at,

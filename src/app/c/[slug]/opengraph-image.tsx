@@ -50,7 +50,6 @@ export default async function ClubOpenGraphImage({
     }
   }
 
-  const memberCount = snapshot?.members.length ?? null;
   const openSessions = snapshot
     ? snapshot.sessions.filter((s) => s.status === "open").length
     : null;
@@ -131,33 +130,18 @@ export default async function ClubOpenGraphImage({
         </div>
 
         <div style={{ display: "flex", gap: "18px" }}>
-          {memberCount != null ? (
-            <div
-              style={{
-                display: "flex",
-                padding: "14px 24px",
-                borderRadius: "16px",
-                background: "rgba(255,255,255,0.12)",
-                fontSize: "24px",
-                fontWeight: 700,
-              }}
-            >
-              활동 회원 {memberCount}명
-            </div>
-          ) : (
-            <div
-              style={{
-                display: "flex",
-                padding: "14px 24px",
-                borderRadius: "16px",
-                background: "rgba(255,255,255,0.12)",
-                fontSize: "24px",
-                fontWeight: 700,
-              }}
-            >
-              테니스 클럽 · 오픈채팅방
-            </div>
-          )}
+          <div
+            style={{
+              display: "flex",
+              padding: "14px 24px",
+              borderRadius: "16px",
+              background: "rgba(255,255,255,0.12)",
+              fontSize: "24px",
+              fontWeight: 700,
+            }}
+          >
+            테니스 클럽 · 오픈채팅방
+          </div>
           {openSessions != null && (
             <div
               style={{

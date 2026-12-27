@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getDemoClubSnapshot, migrateLegacyDemoSnapshot } from "@/lib/demo-data";
 import {
+  canViewClubMemberCount,
   canViewRealName,
   canViewSessionPrivateData,
   formatMemberDisplayName,
@@ -243,5 +244,50 @@ describe("privacy helpers", () => {
         { showRealName: false, maskForNonMember: false }
       )
     ).toBeNull();
+  });
+
+  it("hides club member counts from anonymous users and non-members of private clubs", () => {
+    expect(
+      canViewClubMemberCount({
+        isAuthenticated: false,
+        isPublic: true,
+        isJoinedMember: false,
+      })
+    ).toBe(false);
+    expect(
+      canViewClubMemberCount({
+        isAuthenticated: false,
+        isPublic: false,
+        isJoinedMember: false,
+      })
+    ).toBe(false);
+    expect(
+      canViewClubMemberCount({
+        isAuthenticated: true,
+        isPublic: true,
+        isJoinedMember: false,
+      })
+    ).toBe(true);
+    expect(
+      canViewClubMemberCount({
+        isAuthenticated: true,
+        isPublic: true,
+        isJoinedMember: true,
+      })
+    ).toBe(true);
+    expect(
+      canViewClubMemberCount({
+        isAuthenticated: true,
+        isPublic: false,
+        isJoinedMember: true,
+      })
+    ).toBe(true);
+    expect(
+      canViewClubMemberCount({
+        isAuthenticated: true,
+        isPublic: false,
+        isJoinedMember: false,
+      })
+    ).toBe(false);
   });
 });

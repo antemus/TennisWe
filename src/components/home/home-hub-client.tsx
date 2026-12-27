@@ -70,6 +70,7 @@ import {
   EMPTY_MY_ACTIVITY,
   summarizeMyActivityCounts,
 } from "@/lib/my-activity";
+import { canViewClubMemberCount } from "@/lib/privacy";
 import {
   fetchClubGateInfoLive,
   fetchGuestRecruitSessionsLive,
@@ -879,7 +880,12 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                     ) : (
                       <div className="mt-2.5 space-y-2">
                         {myJoinedClubs.map((club) => (
-                          <ClubDirectoryCard key={`my-${club.id}`} club={club} highlight />
+                          <ClubDirectoryCard
+                            key={`my-${club.id}`}
+                            club={club}
+                            highlight
+                            isAuthenticated={Boolean(user)}
+                          />
                         ))}
                       </div>
                     )}
@@ -1348,7 +1354,11 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
                 ) : (
                   <div className="mt-2.5 space-y-2">
                     {sliceVisibleItems(filteredClubs, clubListVisibleCount).visibleItems.map((club) => (
-                      <ClubDirectoryCard key={club.id} club={club} />
+                      <ClubDirectoryCard
+                        key={club.id}
+                        club={club}
+                        isAuthenticated={Boolean(user)}
+                      />
                     ))}
                     <LoadMoreFooter
                       totalCount={filteredClubs.length}
@@ -1545,10 +1555,17 @@ export function HomeHubClient({ supabaseConfigured }: HomeHubClientProps) {
 function ClubDirectoryCard({
   club,
   highlight = false,
+  isAuthenticated,
 }: {
   club: Club;
   highlight?: boolean;
+  isAuthenticated: boolean;
 }) {
+  const showMemberCount = canViewClubMemberCount({
+    isAuthenticated,
+    isPublic: club.isPublic,
+    isJoinedMember: club.myMemberStatus === "active",
+  });
   const memberBadge =
     club.myMemberStatus === "pending"
       ? { label: "승인대기", cls: "bg-amber-100 text-amber-800" }
@@ -1607,7 +1624,9 @@ function ClubDirectoryCard({
           {club.isRecruitingMembers && club.recruitmentNote
             ? club.recruitmentNote
             : club.description || "오픈채팅방 테니스 클럽"}
-          {typeof club.memberCount === "number" && club.memberCount > 0
+          {showMemberCount &&
+          typeof club.memberCount === "number" &&
+          club.memberCount > 0
             ? ` · 회원 ${club.memberCount}명`
             : ""}
           {directoryHidden ? " · 모임 등록 시 홈 목록 복귀" : ""}
