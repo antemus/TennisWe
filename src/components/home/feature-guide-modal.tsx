@@ -19,6 +19,7 @@ export interface FeatureGuideItem {
   icon: LucideIcon;
   title: string;
   desc: string;
+  question: string;
   overview: string;
   highlights: string[];
   steps: string[];
@@ -30,6 +31,8 @@ export const TENNISWE_FEATURES: FeatureGuideItem[] = [
     icon: ShieldCheck,
     title: "오픈채팅방 · 클럽 관리",
     desc: "초대링크·가입 승인제·공지·운영진 권한·공개/비공개 설정 한 번에",
+    question:
+      "오픈채팅방 닉네임 규칙 안내, 가입 승인, 공지 관리까지 매번 수작업으로 하시나요?",
     overview:
       "카카오톡 오픈채팅방에 맞춰 닉네임 규칙 안내, 가입 승인제, 운영진 권한 위임, 클럽 공지 및 댓글, 공개/비공개 전환까지 클럽 운영의 모든 기본기를 통합 관리합니다.",
     highlights: [
@@ -49,6 +52,8 @@ export const TENNISWE_FEATURES: FeatureGuideItem[] = [
     icon: CalendarCheck2,
     title: "번개·정기모임 & 자동 대기열",
     desc: "선착순 마감, 취소 시 대기 1순위 자동 승격, 카톡 공지 원클릭 복사",
+    question:
+      "카톡 댓글로 참석자 세고, 취소자 생기면 대기자에게 일일이 연락하고 계신가요?",
     overview:
       "모임 제목만 입력해도 날짜·시간(분 단위 포함)·코트·위치가 자동 채워지며, 정원 마감 시 대기열과 취소 시 자동 승격, 카카오맵 위치 안내까지 매끄럽게 동작합니다.",
     highlights: [
@@ -68,6 +73,8 @@ export const TENNISWE_FEATURES: FeatureGuideItem[] = [
     icon: Trophy,
     title: "자동 대진표(KDK·한울) & 스코어",
     desc: "코트 현장 매치 생성 · 탭 한 번으로 점수 기록과 랭킹 즉시 반영",
+    question:
+      "코트 현장에서 지참·조퇴 인원 빼고 대진표 다시 짜느라 경기 시작이 늦어지나요?",
     overview:
       "출전 경기 수를 공정하게 맞추고 파트너 중복을 최소화하는 자동 대진표를 생성하며, 현장에서 지참·조퇴를 체크해 라운드별 가용 인원만 즉시 편성할 수 있습니다.",
     highlights: [
@@ -87,6 +94,8 @@ export const TENNISWE_FEATURES: FeatureGuideItem[] = [
     icon: Users,
     title: "회원·게스트 & 랭킹/ELO",
     desc: "NTRP·구력 관리부터 게스트 신청·승인, 베스트 파트너 통계까지",
+    question:
+      "게스트 모집·실력 확인부터 클럽 없이 참여할 모임 찾기까지 번거로우셨나요?",
     overview:
       "정회원별 NTRP·구력·주손 관리, 비회원/지인 게스트 모집과 승인 처리, 개인별 베스트 파트너·상대 전적·모임 참여 및 사후 지참/조퇴 이력을 한눈에 볼 수 있습니다.",
     highlights: [
@@ -106,6 +115,8 @@ export const TENNISWE_FEATURES: FeatureGuideItem[] = [
     icon: Wallet,
     title: "1/N 코트비 정산 & 회비판",
     desc: "코트비·볼비 자동 분할, 미입금자 안내 카톡 복사와 입금 체크",
+    question:
+      "모임 끝나고 코트비·볼비 1/N 계산하고, 입금자 대조하느라 매번 엑셀을 켜시나요?",
     overview:
       "코트비·볼비·조명료 등을 입력하면 모임 인원과 게스트 기준에 맞춰 1/N 금액이 자동 계산되며, 월별 정기 회비판과 클럽 회비 장부(수입/지출)까지 투명하게 관리합니다.",
     highlights: [
@@ -196,9 +207,17 @@ export function FeatureGuideModal({
         </div>
 
         <div className="max-h-[70vh] space-y-4 overflow-y-auto p-4 text-xs">
-          <p className="rounded-xl bg-teal-50/70 p-3 leading-relaxed text-slate-700">
-            {feature.overview}
-          </p>
+          <div className="space-y-2 rounded-xl border border-teal-100 bg-teal-50/75 p-3.5">
+            <p className="flex items-start gap-1.5 text-[13px] leading-snug font-extrabold text-teal-950">
+              <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-teal-700 text-[10px] font-black text-lime-200">
+                Q
+              </span>
+              <span>{feature.question}</span>
+            </p>
+            <p className="border-t border-teal-200/60 pt-2 leading-relaxed text-slate-700">
+              {feature.overview}
+            </p>
+          </div>
 
           <div>
             <h4 className="text-[11px] font-bold text-teal-900">주요 제공 기능</h4>
