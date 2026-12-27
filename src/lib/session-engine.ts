@@ -198,6 +198,19 @@ export function isSessionActiveOrUpcoming(
   return true;
 }
 
+export type SessionStatusFilter = "upcoming" | "ended" | "canceled" | "all";
+
+export function matchesSessionStatusFilter(
+  session: Pick<TennisSession, "status" | "endsAt">,
+  filter: SessionStatusFilter,
+  nowMs = Date.now()
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "canceled") return session.status === "canceled";
+  if (filter === "upcoming") return isSessionActiveOrUpcoming(session, nowMs);
+  return session.status !== "canceled" && !isSessionActiveOrUpcoming(session, nowMs);
+}
+
 export function sortClubSessions<
   T extends Pick<TennisSession, "id" | "status" | "startsAt" | "endsAt">,
 >(sessions: readonly T[], nowMs = Date.now()): T[] {

@@ -3,7 +3,17 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { CalendarDays, MapPin, Plus, Sparkles, User, Users, X } from "lucide-react";
+import {
+  CalendarDays,
+  ChevronDown,
+  MapPin,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  User,
+  Users,
+  X,
+} from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 
@@ -37,10 +47,11 @@ import {
 } from "@/lib/privacy";
 import { parseSessionTitle, type ParsedSessionTitle, insertWeekdayIntoSessionTitle } from "@/lib/session-title-parser";
 import {
-  isSessionActiveOrUpcoming,
   matchesSessionPeriodFilter,
+  matchesSessionStatusFilter,
   sortClubSessions,
   type SessionPeriodFilter,
+  type SessionStatusFilter,
 } from "@/lib/session-engine";
 import {
   getSessionSettlementStatusBadge,
@@ -65,7 +76,6 @@ import {
 } from "@/lib/utils";
 import type { SessionFeeType, SessionType, SettlementItem } from "@/types/domain";
 
-type StatusFilterKey = "all" | "upcoming" | "ended";
 type TypeFilterKey = "all" | SessionType;
 
 function addHoursToTimeStr(hhmm: string, hours = 2): string {
@@ -86,7 +96,7 @@ export default function ClubSessionsPage() {
   const mode = getClubMode(slug);
   const canCreateSession = role === "admin" || role === "member";
 
-  const [statusFilter, setStatusFilter] = useState<StatusFilterKey>("upcoming");
+  const [statusFilter, setStatusFilter] = useState<SessionStatusFilter>("upcoming");
   const [typeFilter, setTypeFilter] = useState<TypeFilterKey>("all");
   const [periodFilter, setPeriodFilter] = useState<SessionPeriodFilter>("this_month");
   const [settlementFilter, setSettlementFilter] =
@@ -264,10 +274,7 @@ export default function ClubSessionsPage() {
   const nowMs = Date.now();
   const filtered = sortClubSessions(
     sessions.filter((s) => {
-      if (statusFilter === "upcoming" && !isSessionActiveOrUpcoming(s, nowMs)) {
-        return false;
-      }
-      if (statusFilter === "ended" && isSessionActiveOrUpcoming(s, nowMs)) {
+      if (!matchesSessionStatusFilter(s, statusFilter, nowMs)) {
         return false;
       }
       if (typeFilter !== "all" && s.type !== typeFilter) {
@@ -300,26 +307,33 @@ export default function ClubSessionsPage() {
     nowMs
   );
 
-  const statusFilters: { key: StatusFilterKey; label: string }[] = [
-    { key: "all", label: "전체" },
+  const statusFilters: { key: SessionStatusFilter; label: string }[] = [
     { key: "upcoming", label: "진행/예정" },
     { key: "ended", label: "종료" },
+    { key: "canceled", label: "취소" },
+    { key: "all", label: "전체" },
   ];
 
   const typeFilters: { key: TypeFilterKey; label: string }[] = [
-    { key: "all", label: "전체 유형" },
+    { key: "all", label: "전체" },
     { key: "flash", label: "번개" },
     { key: "regular", label: "정기모임" },
     { key: "friendly", label: "친선전" },
   ];
 
   const periodFilters: { key: SessionPeriodFilter; label: string }[] = [
-    { key: "all", label: "전체 기간" },
+    { key: "all", label: "전체" },
     { key: "this_week", label: "이번 주" },
     { key: "this_month", label: "이번 달" },
     { key: "next_month", label: "다음 달" },
     { key: "custom", label: "직접 선택" },
   ];
+
+  const isCustomFilterActive =
+    statusFilter !== "upcoming" ||
+    periodFilter !== "this_month" ||
+    typeFilter !== "all" ||
+    settlementFilter !== "all";
 
   const settlementFilters: { key: SessionSettlementFilterKey; label: string }[] = [
     { key: "all", label: "전체" },
@@ -894,23 +908,27 @@ export default function ClubSessionsPage() {
         </form>
       )}
 
-      {/* Status, Period & Type Filter Controls */}
-      <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[11px] font-bold text-slate-500">상태</span>
+      {/* Status Segmented Bar + Compact Filter Row */}
+      <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-2xs">
+        <div className="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1">
           {statusFilters.map((item) => (
             <button
               key={item.key}
               type="button"
               onClick={() => {
                 setStatusFilter(item.key);
+                if (item.key === "canceled") {
+                  setSettlementFilter("all");
+                }
                 setVisibleSessionCount(10);
               }}
               className={cn(
-                "shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition",
+                "whitespace-nowrap rounded-lg py-1.5 text-xs font-bold transition",
                 statusFilter === item.key
-                  ? "bg-slate-900 text-white"
-                  : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                  ? item.key === "canceled"
+                    ? "bg-white text-rose-700 shadow-xs"
+                    : "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
               )}
             >
               {item.label}
@@ -918,26 +936,119 @@ export default function ClubSessionsPage() {
           ))}
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          <span className="mr-1 shrink-0 text-[11px] font-bold text-slate-500">기간</span>
-          {periodFilters.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => {
-                setPeriodFilter(item.key);
+        <div className="flex items-center gap-1.5">
+          <div className="relative min-w-0 flex-1">
+            <select
+              aria-label="기간 필터"
+              value={periodFilter}
+              onChange={(e) => {
+                setPeriodFilter(e.target.value as SessionPeriodFilter);
                 setVisibleSessionCount(10);
               }}
               className={cn(
-                "shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold transition",
-                periodFilter === item.key
-                  ? "bg-teal-700 text-white"
-                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                "w-full appearance-none truncate rounded-xl border py-1.5 pl-2.5 pr-6 text-[11px] font-semibold outline-none transition",
+                periodFilter !== "all"
+                  ? "border-teal-200 bg-teal-50/70 text-teal-800"
+                  : "border-slate-200 bg-slate-50 text-slate-700"
               )}
             >
-              {item.label}
+              {periodFilters.map((item) => (
+                <option key={item.key} value={item.key}>
+                  기간 · {item.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className={cn(
+                "pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2",
+                periodFilter !== "all" ? "text-teal-700" : "text-slate-400"
+              )}
+            />
+          </div>
+
+          <div className="relative min-w-0 flex-1">
+            <select
+              aria-label="유형 필터"
+              value={typeFilter}
+              onChange={(e) => {
+                setTypeFilter(e.target.value as TypeFilterKey);
+                setVisibleSessionCount(10);
+              }}
+              className={cn(
+                "w-full appearance-none truncate rounded-xl border py-1.5 pl-2.5 pr-6 text-[11px] font-semibold outline-none transition",
+                typeFilter !== "all"
+                  ? "border-teal-200 bg-teal-50/70 text-teal-800"
+                  : "border-slate-200 bg-slate-50 text-slate-700"
+              )}
+            >
+              {typeFilters.map((item) => (
+                <option key={item.key} value={item.key}>
+                  유형 · {item.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className={cn(
+                "pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2",
+                typeFilter !== "all" ? "text-teal-700" : "text-slate-400"
+              )}
+            />
+          </div>
+
+          {canFilterBySettlement && (
+            <div className="relative min-w-0 flex-1">
+              <select
+                aria-label="정산 상태 필터"
+                disabled={statusFilter === "canceled"}
+                value={settlementFilter}
+                onChange={(e) => {
+                  setSettlementFilter(
+                    e.target.value as SessionSettlementFilterKey
+                  );
+                  setVisibleSessionCount(10);
+                }}
+                className={cn(
+                  "w-full appearance-none truncate rounded-xl border py-1.5 pl-2.5 pr-6 text-[11px] font-semibold outline-none transition",
+                  settlementFilter !== "all"
+                    ? "border-teal-200 bg-teal-50/70 text-teal-800"
+                    : "border-slate-200 bg-slate-50 text-slate-700",
+                  statusFilter === "canceled" && "cursor-not-allowed opacity-50"
+                )}
+              >
+                {settlementFilters.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    정산 · {item.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className={cn(
+                  "pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2",
+                  settlementFilter !== "all" ? "text-teal-700" : "text-slate-400"
+                )}
+              />
+            </div>
+          )}
+
+          {isCustomFilterActive && (
+            <button
+              type="button"
+              aria-label="필터 초기화"
+              title="기본 필터로 초기화"
+              onClick={() => {
+                setStatusFilter("upcoming");
+                setPeriodFilter("this_month");
+                setTypeFilter("all");
+                setSettlementFilter("all");
+                setCustomFrom("");
+                setCustomTo("");
+                setVisibleSessionCount(10);
+              }}
+              className="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white p-1.5 text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
             </button>
-          ))}
+          )}
         </div>
 
         {periodFilter === "custom" && (
@@ -972,52 +1083,6 @@ export default function ClubSessionsPage() {
                 className="mt-0.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
               />
             </div>
-          </div>
-        )}
-
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          <span className="mr-1 shrink-0 text-[11px] font-bold text-slate-500">유형</span>
-          {typeFilters.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => {
-                setTypeFilter(item.key);
-                setVisibleSessionCount(10);
-              }}
-              className={cn(
-                "shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold transition",
-                typeFilter === item.key
-                  ? "bg-slate-800 text-white"
-                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        {canFilterBySettlement && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            <span className="mr-1 shrink-0 text-[11px] font-bold text-slate-500">정산</span>
-            {settlementFilters.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => {
-                  setSettlementFilter(item.key);
-                  setVisibleSessionCount(10);
-                }}
-                className={cn(
-                  "shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold transition",
-                  settlementFilter === item.key
-                    ? "bg-teal-700 text-white"
-                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
           </div>
         )}
       </div>

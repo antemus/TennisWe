@@ -7,6 +7,7 @@ import {
   isSessionActiveOrUpcoming,
   joinSessionInSnapshot,
   matchesSessionPeriodFilter,
+  matchesSessionStatusFilter,
   pickNextUpcomingSession,
   resolveAutoSessionStatus,
   reviewGuestRequestInSnapshot,
@@ -582,6 +583,35 @@ describe("session-engine", () => {
 
     expect(isSessionActiveOrUpcoming(items[3], nowMs)).toBe(true);
     expect(isSessionActiveOrUpcoming(items[0], nowMs)).toBe(false);
+
+    // Status filter separates upcoming, ended, and canceled mutually exclusively
+    const canceledItem = {
+      id: 14,
+      status: "canceled" as const,
+      startsAt: "2026-12-20T10:00:00+09:00",
+      endsAt: "2026-12-20T12:00:00+09:00",
+    };
+    const withCanceled = [...items, canceledItem];
+    expect(
+      withCanceled
+        .filter((s) => matchesSessionStatusFilter(s, "upcoming", nowMs))
+        .map((s) => s.id)
+    ).toEqual([11, 13]);
+    expect(
+      withCanceled
+        .filter((s) => matchesSessionStatusFilter(s, "ended", nowMs))
+        .map((s) => s.id)
+    ).toEqual([10, 12]);
+    expect(
+      withCanceled
+        .filter((s) => matchesSessionStatusFilter(s, "canceled", nowMs))
+        .map((s) => s.id)
+    ).toEqual([14]);
+    expect(
+      withCanceled
+        .filter((s) => matchesSessionStatusFilter(s, "all", nowMs))
+        .map((s) => s.id)
+    ).toEqual([10, 11, 12, 13, 14]);
 
     // Active/upcoming ascending (13 -> 11), then ended ascending (12 -> 10)
     const sorted = sortClubSessions(items, nowMs);
