@@ -536,11 +536,9 @@ export function HomeHubClient({
               테니스 게스트 모집 · 클럽 운영 올인원
             </span>
           </h1>
-          {!user && (
-            <p className="mt-1 text-[11px] leading-relaxed text-teal-50/90">
-              가입 없이 주변 게스트 모임 신청부터 클럽 대진표·랭킹·1/N 정산까지 한 번에.
-            </p>
-          )}
+          <p className="mt-1 text-[11px] leading-relaxed text-teal-50/90">
+            가입 없이 주변 게스트 모임 신청부터 클럽 대진표·랭킹·1/N 정산까지 한 번에.
+          </p>
         </div>
 
         <div className="relative mt-3 grid grid-cols-2 gap-2">
