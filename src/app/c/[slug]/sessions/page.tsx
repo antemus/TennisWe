@@ -801,6 +801,117 @@ export default function ClubSessionsPage() {
             </div>
           </div>
 
+          {/* Recurring Session Batch Creation */}
+          <div className="space-y-2.5 rounded-xl border border-teal-200/80 bg-teal-50/40 p-3">
+            <label className="flex cursor-pointer items-start gap-2 text-xs text-slate-800">
+              <input
+                type="checkbox"
+                checked={recurringEnabled}
+                onChange={(e) => {
+                  setRecurringEnabled(e.target.checked);
+                  setExcludedRecurringDates([]);
+                }}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700"
+              />
+              <span>
+                <strong>정기 반복 생성</strong>
+                <span className="mt-0.5 block text-[11px] text-slate-500">
+                  매주·격주 일정으로 여러 회차를 한 번에 등록합니다 (최대{" "}
+                  {MAX_RECURRING_SESSION_COUNT}회).
+                </span>
+              </span>
+            </label>
+
+            {recurringEnabled && (
+              <div className="space-y-2 border-t border-teal-200/60 pt-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600">
+                      반복 주기
+                    </label>
+                    <select
+                      aria-label="반복 주기"
+                      value={recurringInterval}
+                      onChange={(e) => {
+                        setRecurringInterval(Number(e.target.value) as 1 | 2);
+                        setExcludedRecurringDates([]);
+                      }}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-teal-600"
+                    >
+                      <option value={1}>매주</option>
+                      <option value={2}>격주</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600">
+                      생성 횟수
+                    </label>
+                    <select
+                      aria-label="생성 횟수"
+                      value={recurringCount}
+                      onChange={(e) => {
+                        setRecurringCount(Number(e.target.value));
+                        setExcludedRecurringDates([]);
+                      }}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-teal-600"
+                    >
+                      {[2, 3, 4, 5, 6, 7, 8].map((n) => (
+                        <option key={n} value={n}>
+                          {n}회
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <label className="flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={recurringRewriteTitle}
+                    onChange={(e) => setRecurringRewriteTitle(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700"
+                  />
+                  회차별 제목 날짜·요일 자동 변경
+                </label>
+
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-600">
+                    생성 예정일 미리보기 (눌러서 제외/포함) ·{" "}
+                    <span className="font-bold text-teal-800">
+                      총 {selectedRecurringDates.length}개 생성
+                    </span>
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {recurringCandidateDates.map((d) => {
+                      const excluded = excludedRecurringDates.includes(d);
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() =>
+                            setExcludedRecurringDates((prev) =>
+                              prev.includes(d)
+                                ? prev.filter((item) => item !== d)
+                                : [...prev, d]
+                            )
+                          }
+                          className={cn(
+                            "rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
+                            excluded
+                              ? "border-slate-200 bg-slate-100 text-slate-400 line-through"
+                              : "border-teal-300 bg-white text-teal-900 hover:bg-teal-50"
+                          )}
+                        >
+                          {formatShortYmdWithWeekday(d)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="space-y-1.5">
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -1096,117 +1207,6 @@ export default function ClubSessionsPage() {
               placeholder="예: KDK 4게임 노애드, 시작 10분 전 집결"
               className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-teal-600"
             />
-          </div>
-
-          {/* Recurring Session Batch Creation */}
-          <div className="space-y-2.5 rounded-xl border border-teal-200/80 bg-teal-50/40 p-3">
-            <label className="flex cursor-pointer items-start gap-2 text-xs text-slate-800">
-              <input
-                type="checkbox"
-                checked={recurringEnabled}
-                onChange={(e) => {
-                  setRecurringEnabled(e.target.checked);
-                  setExcludedRecurringDates([]);
-                }}
-                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700"
-              />
-              <span>
-                <strong>정기 반복 생성</strong>
-                <span className="mt-0.5 block text-[11px] text-slate-500">
-                  매주·격주 일정으로 여러 회차를 한 번에 등록합니다 (최대{" "}
-                  {MAX_RECURRING_SESSION_COUNT}회).
-                </span>
-              </span>
-            </label>
-
-            {recurringEnabled && (
-              <div className="space-y-2 border-t border-teal-200/60 pt-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600">
-                      반복 주기
-                    </label>
-                    <select
-                      aria-label="반복 주기"
-                      value={recurringInterval}
-                      onChange={(e) => {
-                        setRecurringInterval(Number(e.target.value) as 1 | 2);
-                        setExcludedRecurringDates([]);
-                      }}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-teal-600"
-                    >
-                      <option value={1}>매주</option>
-                      <option value={2}>격주</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600">
-                      생성 횟수
-                    </label>
-                    <select
-                      aria-label="생성 횟수"
-                      value={recurringCount}
-                      onChange={(e) => {
-                        setRecurringCount(Number(e.target.value));
-                        setExcludedRecurringDates([]);
-                      }}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-teal-600"
-                    >
-                      {[2, 3, 4, 5, 6, 7, 8].map((n) => (
-                        <option key={n} value={n}>
-                          {n}회
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <label className="flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={recurringRewriteTitle}
-                    onChange={(e) => setRecurringRewriteTitle(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700"
-                  />
-                  회차별 제목 날짜·요일 자동 변경
-                </label>
-
-                <div>
-                  <p className="text-[11px] font-semibold text-slate-600">
-                    생성 예정일 미리보기 (눌러서 제외/포함) ·{" "}
-                    <span className="font-bold text-teal-800">
-                      총 {selectedRecurringDates.length}개 생성
-                    </span>
-                  </p>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {recurringCandidateDates.map((d) => {
-                      const excluded = excludedRecurringDates.includes(d);
-                      return (
-                        <button
-                          key={d}
-                          type="button"
-                          onClick={() =>
-                            setExcludedRecurringDates((prev) =>
-                              prev.includes(d)
-                                ? prev.filter((item) => item !== d)
-                                : [...prev, d]
-                            )
-                          }
-                          className={cn(
-                            "rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
-                            excluded
-                              ? "border-slate-200 bg-slate-100 text-slate-400 line-through"
-                              : "border-teal-300 bg-white text-teal-900 hover:bg-teal-50"
-                          )}
-                        >
-                          {formatShortYmdWithWeekday(d)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
 
           {formError && (

@@ -452,15 +452,19 @@ export function DuesManagementSection({
                   {clubBankText}
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <KakaoPaySendButton
-                  link={club.kakaopayLink}
-                  label="페이 송금"
-                  compact
-                />
-                <CopyButton text={clubBankText} label="계좌 복사" />
-              </div>
+              <CopyButton text={clubBankText} label="계좌 복사" />
             </div>
+            {club.kakaopayLink ? (
+              <KakaoPaySendButton
+                link={club.kakaopayLink}
+                label="카카오페이 송금"
+                className="mt-2 w-full"
+              />
+            ) : role === "admin" ? (
+              <p className="mt-2 rounded-lg border border-dashed border-amber-300 bg-amber-50/70 px-2.5 py-1.5 text-[10px] font-medium text-amber-900">
+                💛 &apos;클럽 · 회원&apos; 탭의 클럽 설정에서 카카오페이 송금 링크를 등록하면 회원에게 송금 버튼이 표시됩니다.
+              </p>
+            ) : null}
           </div>
         )}
 

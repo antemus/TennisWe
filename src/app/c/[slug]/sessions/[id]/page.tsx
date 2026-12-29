@@ -1003,6 +1003,7 @@ export default function SessionDetailPage() {
           />
           <SessionWeatherBadge
             location={session.location}
+            region={club.region}
             courtInfo={session.courtInfo}
             title={session.title}
             locationLat={session.locationLat}

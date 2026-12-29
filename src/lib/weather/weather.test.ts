@@ -6,7 +6,7 @@ import {
   summarizeSessionWeather,
   type KmaForecastItem,
 } from "./kma-client";
-import { latLngToKmaGrid } from "./kma-grid";
+import { latLngToKmaGrid, resolveWeatherCoords } from "./kma-grid";
 
 describe("weather helpers", () => {
   it("converts known Korea coordinates to KMA grid coordinates accurately", () => {
@@ -123,5 +123,20 @@ describe("weather helpers", () => {
     expect(summary?.condition).toBe("rain");
     expect(summary?.rainWarning).toBe(true);
     expect(summary?.windWarning).toBe(false);
+  });
+
+  it("resolves fallback coordinates from court keywords and club region", () => {
+    expect(
+      resolveWeatherCoords({ lat: 37.5, lng: 127.0, location: "문수", region: "울산" })
+    ).toEqual({ lat: 37.5, lng: 127.0 });
+    expect(resolveWeatherCoords({ location: "울주실내테니스장" })).toEqual({
+      lat: 35.566,
+      lng: 129.124,
+    });
+    expect(resolveWeatherCoords({ location: "동네코트", region: "서울" })).toEqual({
+      lat: 37.5665,
+      lng: 126.978,
+    });
+    expect(resolveWeatherCoords({ location: "미정" })).toBeNull();
   });
 });

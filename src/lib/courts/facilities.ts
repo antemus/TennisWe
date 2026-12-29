@@ -186,6 +186,8 @@ export const FACILITIES: FacilityConfig[] = [
     openTime: "06:00",
     bookingWindowText: "매일 06:00 오픈 · 월요일 휴관 · 주말 17:30 마감",
     hasIndoorFilter: false,
+    lat: 35.566,
+    lng: 129.124,
     courts: ULJU_COURTS,
     sessions: ULJU_SESSIONS,
   },

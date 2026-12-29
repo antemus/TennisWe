@@ -184,6 +184,18 @@ export function SessionSettlementPanel({
     snapshot,
     { mode, role, userId: user?.id }
   );
+  const myUnpaidItem = unpaidItems.find((item) => {
+    const p = participantById.get(item.participantId);
+    if (!p) return false;
+    if (myMember && p.memberId === myMember.id) return true;
+    return myGuestParticipantIds.has(p.id);
+  });
+  const effectiveKakaoPayLink = activeSettlement
+    ? resolveEffectiveKakaoPayLink(
+        activeSettlement.kakaopayLink,
+        club.kakaopayLink
+      )
+    : "";
   const canViewSettlement = canViewSessionPrivateData(
     role,
     session.id,
@@ -822,18 +834,28 @@ export function SessionSettlementPanel({
                   {activeSettlement.bankInfo}
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <KakaoPaySendButton
-                  link={resolveEffectiveKakaoPayLink(
-                    activeSettlement.kakaopayLink,
-                    club.kakaopayLink
-                  )}
-                  label="페이 송금"
-                  compact
-                />
-                <CopyButton text={activeSettlement.bankInfo} label="계좌 복사" />
-              </div>
+              <CopyButton text={activeSettlement.bankInfo} label="계좌 복사" />
             </div>
+            {effectiveKakaoPayLink ? (
+              <KakaoPaySendButton
+                link={effectiveKakaoPayLink}
+                amount={myUnpaidItem?.amount}
+                label={
+                  myUnpaidItem
+                    ? `카카오페이 송금 (${formatKRW(myUnpaidItem.amount)} 자동 복사)`
+                    : "카카오페이 송금"
+                }
+                className="mt-2 w-full"
+              />
+            ) : canManageSettlement ? (
+              <button
+                type="button"
+                onClick={() => openCalculatorForSession({ scrollToTop: true })}
+                className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-amber-300 bg-amber-50/70 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100/80"
+              >
+                💛 카카오페이 송금 링크 미등록 · 정산 수정에서 등록하기
+              </button>
+            ) : null}
           </div>
 
           <div className="mt-3 flex flex-col gap-2">

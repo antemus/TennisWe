@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { detectCourtEnvironment } from "@/lib/weather/indoor";
+import { resolveWeatherCoords } from "@/lib/weather/kma-grid";
 import type {
   SessionWeatherSummary,
   WeatherApiResponse,
@@ -24,6 +25,7 @@ const MAX_FORECAST_AHEAD_MS = 96 * 60 * 60 * 1000;
 
 interface SessionWeatherBadgeProps {
   location: string;
+  region?: string;
   courtInfo?: string;
   title?: string;
   locationLat?: number | null;
@@ -61,6 +63,7 @@ function WeatherIcon({
 
 export function SessionWeatherBadge({
   location,
+  region,
   courtInfo,
   title,
   locationLat,
@@ -76,11 +79,13 @@ export function SessionWeatherBadge({
   const [expanded, setExpanded] = useState(false);
 
   const env = detectCourtEnvironment({ location, courtInfo, title });
-  const hasCoords =
-    locationLat != null &&
-    locationLng != null &&
-    Number.isFinite(locationLat) &&
-    Number.isFinite(locationLng);
+  const isIndoor = env === "indoor";
+  const resolvedCoords = resolveWeatherCoords({
+    lat: locationLat,
+    lng: locationLng,
+    location,
+    region,
+  });
   const startMs = Date.parse(startsAt);
   const endMs = Date.parse(endsAt);
   const inForecastRange =
@@ -91,19 +96,18 @@ export function SessionWeatherBadge({
   const shouldFetch =
     status !== "completed" &&
     status !== "canceled" &&
-    env !== "indoor" &&
-    hasCoords &&
+    resolvedCoords != null &&
     inForecastRange;
 
   useEffect(() => {
-    if (!shouldFetch) {
+    if (!shouldFetch || !resolvedCoords) {
       setSummary(null);
       return;
     }
     let cancelled = false;
     const params = new URLSearchParams({
-      lat: String(locationLat),
-      lng: String(locationLng),
+      lat: String(resolvedCoords.lat),
+      lng: String(resolvedCoords.lng),
       startsAt,
       endsAt,
     });
@@ -125,7 +129,7 @@ export function SessionWeatherBadge({
     return () => {
       cancelled = true;
     };
-  }, [endsAt, locationLat, locationLng, shouldFetch, startsAt]);
+  }, [endsAt, resolvedCoords, shouldFetch, startsAt]);
 
   if (!shouldFetch || !summary) return null;
 
@@ -148,6 +152,11 @@ export function SessionWeatherBadge({
       >
         <WeatherIcon condition={summary.condition} className="h-3.5 w-3.5 shrink-0" />
         <span>{summary.conditionLabel}</span>
+        {isIndoor && (
+          <span className="rounded bg-slate-200/80 px-1 py-0.5 text-[9px] font-bold text-slate-700">
+            실내
+          </span>
+        )}
         {tempLabel && <span className="text-slate-600">{tempLabel}</span>}
         <span className="inline-flex items-center gap-0.5 text-sky-700">
           <Droplets className="h-3 w-3" />
@@ -179,6 +188,11 @@ export function SessionWeatherBadge({
         >
           <WeatherIcon condition={summary.condition} className="h-4 w-4 shrink-0" />
           <span className="font-bold">{summary.conditionLabel}</span>
+          {isIndoor && (
+            <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+              실내
+            </span>
+          )}
           {tempLabel && <span className="font-semibold text-slate-700">{tempLabel}C</span>}
           <span className="inline-flex items-center gap-0.5 font-semibold text-sky-700">
             <Droplets className="h-3 w-3" />
@@ -207,7 +221,7 @@ export function SessionWeatherBadge({
         </button>
 
         <div className="flex items-center gap-1.5">
-          {summary.rainWarning && canManageCancel && onQuickRainCancel && (
+          {summary.rainWarning && !isIndoor && canManageCancel && onQuickRainCancel && (
             <button
               type="button"
               onClick={onQuickRainCancel}

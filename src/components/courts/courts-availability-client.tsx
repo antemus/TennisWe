@@ -900,9 +900,19 @@ export function CourtsAvailabilityClient({
           {activeTab === "all" ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                <h2 className="text-sm font-extrabold text-slate-900">
-                  {formatDateKo(selectedDate)} 전체 현황
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-extrabold text-slate-900">
+                    {formatDateKo(selectedDate)} 전체 현황
+                  </h2>
+                  <SessionWeatherBadge
+                    compact
+                    location="울산"
+                    locationLat={35.535}
+                    locationLng={129.259}
+                    startsAt={`${selectedDate}T09:00:00+09:00`}
+                    endsAt={`${selectedDate}T21:00:00+09:00`}
+                  />
+                </div>
                 <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-bold text-teal-800 ring-1 ring-teal-200">
                   총 빈자리 {overviewTotals.totalSlots}개 ·{" "}
                   {overviewTotals.totalAvailCourts}개 코트
