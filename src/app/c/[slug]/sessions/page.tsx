@@ -87,6 +87,12 @@ import type { SessionFeeType, SessionType, SettlementItem } from "@/types/domain
 
 type TypeFilterKey = "all" | SessionType;
 
+function getDefaultPeriodForStatus(
+  status: SessionStatusFilter
+): SessionPeriodFilter {
+  return status === "upcoming" ? "all" : "this_month";
+}
+
 function addHoursToTimeStr(hhmm: string, hours = 2): string {
   const [hStr, mStr] = hhmm.split(":");
   const total = Math.min(23 * 60 + 59, Number(hStr) * 60 + Number(mStr) + hours * 60);
@@ -113,7 +119,7 @@ export default function ClubSessionsPage() {
 
   const [statusFilter, setStatusFilter] = useState<SessionStatusFilter>("upcoming");
   const [typeFilter, setTypeFilter] = useState<TypeFilterKey>("all");
-  const [periodFilter, setPeriodFilter] = useState<SessionPeriodFilter>("this_month");
+  const [periodFilter, setPeriodFilter] = useState<SessionPeriodFilter>("all");
   const [settlementFilter, setSettlementFilter] =
     useState<SessionSettlementFilterKey>("all");
   const [customFrom, setCustomFrom] = useState("");
@@ -453,7 +459,7 @@ export default function ClubSessionsPage() {
 
   const isCustomFilterActive =
     statusFilter !== "upcoming" ||
-    periodFilter !== "this_month" ||
+    periodFilter !== "all" ||
     typeFilter !== "all" ||
     settlementFilter !== "all";
 
@@ -1254,6 +1260,9 @@ export default function ClubSessionsPage() {
               type="button"
               onClick={() => {
                 setStatusFilter(item.key);
+                setPeriodFilter(getDefaultPeriodForStatus(item.key));
+                setCustomFrom("");
+                setCustomTo("");
                 if (item.key === "canceled") {
                   setSettlementFilter("all");
                 }
@@ -1374,7 +1383,7 @@ export default function ClubSessionsPage() {
               title="기본 필터로 초기화"
               onClick={() => {
                 setStatusFilter("upcoming");
-                setPeriodFilter("this_month");
+                setPeriodFilter("all");
                 setTypeFilter("all");
                 setSettlementFilter("all");
                 setCustomFrom("");
