@@ -295,7 +295,7 @@ export async function fetchFacilityCalendar(
       const calendars = await mapWithConcurrency(
         facility.courts,
         4,
-        (court) => fetchUljuCalendar(facility, year, month, court)
+        (court) => fetchFacilityCalendar(facility.id, year, month, court.id)
       );
       return {
         facilityId: facility.id,
@@ -407,11 +407,11 @@ async function fetchUljuAvailability(
     4,
     async (court): Promise<CourtAvailabilityResult> => {
       const bookingUrl = buildFacilityViewUrl(facility.id, court, dateStr);
-      const cal = await fetchUljuCalendar(
-        facility,
+      const cal = await fetchFacilityCalendar(
+        facility.id,
         parts.year,
         parts.month,
-        court
+        court.id
       );
       const dayStatus: DayStatus = cal.days[dateStr] || "closed";
 
@@ -488,11 +488,11 @@ async function fetchNamguAvailability(
   const groupCalendars: Record<string, FacilityCalendarResult> = {};
   await Promise.all(
     uniqueGroups.map(async ({ groupKey, court }) => {
-      groupCalendars[groupKey] = await fetchNamguCalendar(
-        facility,
+      groupCalendars[groupKey] = await fetchFacilityCalendar(
+        facility.id,
         parts.year,
         parts.month,
-        court
+        court.id
       );
     })
   );
