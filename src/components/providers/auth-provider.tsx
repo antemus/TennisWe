@@ -61,6 +61,7 @@ const EMPTY_PROFILE: UserProfile = {
   region: "",
   phoneLast4: "",
   bankInfo: "",
+  kakaopayLink: "",
   ntrpOnboarded: false,
 };
 
@@ -109,6 +110,8 @@ function readCachedProfile(userId: string, fallbackNickname: string): UserProfil
           : legacyRegion,
       phoneLast4: typeof parsed.phoneLast4 === "string" ? parsed.phoneLast4 : "",
       bankInfo: typeof parsed.bankInfo === "string" ? parsed.bankInfo : "",
+      kakaopayLink:
+        typeof parsed.kakaopayLink === "string" ? parsed.kakaopayLink : "",
       ntrpOnboarded: Boolean(parsed.ntrpOnboarded),
     };
   } catch {
@@ -393,6 +396,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             region?: string | null;
             phone_last4?: string | null;
             bank_info?: string | null;
+            kakaopay_link?: string | null;
             ntrp_onboarded?: boolean | null;
           };
           const dbNtrp =
@@ -429,6 +433,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               typeof row.bank_info === "string" && row.bank_info.trim()
                 ? row.bank_info.trim()
                 : cached.bankInfo ?? "",
+            kakaopayLink:
+              typeof row.kakaopay_link === "string" && row.kakaopay_link.trim()
+                ? row.kakaopay_link.trim()
+                : cached.kakaopayLink ?? "",
             ntrpOnboarded:
               Boolean(row.ntrp_onboarded) ||
               cached.ntrpOnboarded ||
@@ -481,6 +489,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         bankInfo: (
           patch.bankInfo !== undefined ? patch.bankInfo : userProfile.bankInfo ?? ""
         ).trim(),
+        kakaopayLink: (
+          patch.kakaopayLink !== undefined
+            ? patch.kakaopayLink
+            : userProfile.kakaopayLink ?? ""
+        ).trim(),
       };
       setUserProfile(next);
 
@@ -516,15 +529,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         career_start_ym: next.careerStartYm,
         bank_info: next.bankInfo ?? "",
       };
+      const extendedWithPay = {
+        ...extendedFields,
+        kakaopay_link: next.kakaopayLink ?? "",
+      };
 
       try {
         let { data: updatedRows, error: updateErr } = await supabase
           .from("profiles")
-          .update(extendedFields)
+          .update(extendedWithPay)
           .eq("id", user.id)
           .select("id");
 
         let partialFallback = false;
+        let kakaopayMissing = false;
+        if (updateErr && updateErr.message.includes("kakaopay_link")) {
+          kakaopayMissing = true;
+          const retry = await supabase
+            .from("profiles")
+            .update(extendedFields)
+            .eq("id", user.id)
+            .select("id");
+          updatedRows = retry.data;
+          updateErr = retry.error;
+        }
         if (
           updateErr &&
           (updateErr.message.includes("career_start_ym") ||
@@ -567,10 +595,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!updatedRows || updatedRows.length === 0) {
           const insertPayload = partialFallback
             ? { id: user.id, ...coreFields }
-            : { id: user.id, ...extendedFields };
+            : kakaopayMissing
+              ? { id: user.id, ...extendedFields }
+              : { id: user.id, ...extendedWithPay };
           let { error: insertErr } = await supabase
             .from("profiles")
             .insert(insertPayload);
+          if (insertErr && insertErr.message.includes("kakaopay_link")) {
+            const retryInsert = await supabase
+              .from("profiles")
+              .insert({ id: user.id, ...extendedFields });
+            insertErr = retryInsert.error;
+          }
           if (
             insertErr &&
             (insertErr.message.includes("career_start_ym") ||

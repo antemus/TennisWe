@@ -8,6 +8,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { CopyButton } from "@/components/ui/copy-button";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { validateKakaoPayLink } from "@/lib/kakaopay";
 import {
   DEFAULT_PRE_NOTICE_AM_HOURS,
   DEFAULT_PRE_NOTICE_PM_HOURS,
@@ -63,6 +64,7 @@ export function ClubMembersTab({
   const [bankNameInput, setBankNameInput] = useState("");
   const [bankAccountInput, setBankAccountInput] = useState("");
   const [bankHolderInput, setBankHolderInput] = useState("");
+  const [kakaopayLinkInput, setKakaopayLinkInput] = useState("");
   const [nicknameRuleInput, setNicknameRuleInput] = useState("");
   const [requireApprovalInput, setRequireApprovalInput] = useState(false);
   const [isPublicInput, setIsPublicInput] = useState(true);
@@ -101,6 +103,7 @@ export function ClubMembersTab({
     setBankNameInput(club.bankName);
     setBankAccountInput(club.bankAccount);
     setBankHolderInput(club.bankHolder);
+    setKakaopayLinkInput(club.kakaopayLink ?? "");
     setNicknameRuleInput(club.nicknameRule ?? "");
     setRequireApprovalInput(Boolean(club.requireJoinApproval));
     setIsPublicInput(club.isPublic);
@@ -119,6 +122,7 @@ export function ClubMembersTab({
     club.bankName,
     club.bankAccount,
     club.bankHolder,
+    club.kakaopayLink,
     club.nicknameRule,
     club.requireJoinApproval,
     club.allowJoinWithoutInvite,
@@ -134,6 +138,10 @@ export function ClubMembersTab({
     setSavingClubSettings(true);
     setMemberFeedback(null);
     try {
+      const kakaopayValidation = validateKakaoPayLink(kakaopayLinkInput);
+      if (!kakaopayValidation.valid) {
+        throw new Error(kakaopayValidation.error);
+      }
       await updateClubSettings(slug, {
         name: clubNameInput.trim(),
         description: clubDescInput.trim(),
@@ -142,6 +150,7 @@ export function ClubMembersTab({
         bankName: bankNameInput.trim(),
         bankAccount: bankAccountInput.trim(),
         bankHolder: bankHolderInput.trim(),
+        kakaopayLink: kakaopayValidation.normalized,
         nicknameRule: nicknameRuleInput.trim(),
         requireJoinApproval: requireApprovalInput,
         allowJoinWithoutInvite: !isPublicInput ? allowJoinWithoutInviteInput : false,
@@ -427,6 +436,30 @@ export function ClubMembersTab({
                 className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600">
+              카카오페이 송금 링크 (선택)
+            </label>
+            <input
+              aria-label="카카오페이 송금 링크"
+              type="url"
+              value={kakaopayLinkInput}
+              onChange={(e) => setKakaopayLinkInput(e.target.value)}
+              placeholder="https://qr.kakaopay.com/..."
+              className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+            />
+            {kakaopayLinkInput.trim() &&
+            !validateKakaoPayLink(kakaopayLinkInput).valid ? (
+              <p className="mt-1 text-[10px] font-semibold text-rose-600">
+                {validateKakaoPayLink(kakaopayLinkInput).error}
+              </p>
+            ) : (
+              <p className="mt-1 text-[10px] text-slate-500">
+                카카오톡 &gt; 카카오페이 &gt; 송금코드 &gt; 링크 복사
+              </p>
+            )}
           </div>
           <div>
             <label className="block text-[11px] font-semibold text-slate-600">

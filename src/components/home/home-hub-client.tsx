@@ -81,6 +81,7 @@ import {
   type GuestFeeFilter,
   type GuestNtrpFilter,
 } from "@/lib/guest-recruit";
+import { validateKakaoPayLink } from "@/lib/kakaopay";
 import { canViewClubMemberCount } from "@/lib/privacy";
 import {
   fetchClubGateInfoLive,
@@ -147,6 +148,7 @@ export function HomeHubClient({
   const [showRealName, setShowRealName] = useState(false);
   const [clubDesc, setClubDesc] = useState("");
   const [bankAccount, setBankAccount] = useState("");
+  const [kakaopayLink, setKakaopayLink] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [inviteInput, setInviteInput] = useState("");
@@ -369,6 +371,10 @@ export function HomeHubClient({
     setCreating(true);
     setCreateError(null);
     try {
+      const kakaopayValidation = validateKakaoPayLink(kakaopayLink);
+      if (!kakaopayValidation.valid) {
+        throw new Error(kakaopayValidation.error);
+      }
       const { club } = await createClub({
         name: clubName,
         description: clubDesc,
@@ -382,6 +388,7 @@ export function HomeHubClient({
         recruitmentNote: isRecruitingMembers ? recruitmentNote.trim() : "",
         showRealName,
         bankAccount,
+        kakaopayLink: kakaopayValidation.normalized,
       });
       setClubName("");
       setClubRegion("");
@@ -395,6 +402,7 @@ export function HomeHubClient({
       setShowRealName(false);
       setClubDesc("");
       setBankAccount("");
+      setKakaopayLink("");
       setShowCreate(false);
       router.push(`/c/${club.slug}`);
     } catch (err) {
@@ -921,6 +929,22 @@ export function HomeHubClient({
                     placeholder="예: 3333-01-1234567"
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    카카오페이 송금 링크 (선택)
+                  </label>
+                  <input
+                    aria-label="카카오페이 송금 링크 (선택)"
+                    type="url"
+                    value={kakaopayLink}
+                    onChange={(e) => setKakaopayLink(e.target.value)}
+                    placeholder="https://qr.kakaopay.com/..."
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+                  />
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    카카오톡 &gt; 카카오페이 &gt; 송금코드 &gt; 링크 복사
+                  </p>
                 </div>
                 <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
                   <input

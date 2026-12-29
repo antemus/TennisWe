@@ -18,6 +18,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   notifySessionReminders: true,
   notifySessionCreated: true,
   notifyGuestRecruitAlerts: true,
+  notifyCourtAlerts: true,
   quietHoursEnabled: false,
   quietHoursStart: 22,
   quietHoursEnd: 8,
@@ -122,6 +123,9 @@ export function shouldSendPushForPreference(
       break;
     case "guest_recruit_match":
       categoryEnabled = pref.notifyGuestRecruitAlerts;
+      break;
+    case "court_slot_opened":
+      categoryEnabled = pref.notifyCourtAlerts;
       break;
   }
 
@@ -260,6 +264,11 @@ export function getNotificationMeta(type: NotificationType): NotificationMeta {
       return {
         label: "맞춤 게스트",
         badgeClassName: "bg-amber-100 text-amber-900",
+      };
+    case "court_slot_opened":
+      return {
+        label: "코트 빈자리",
+        badgeClassName: "bg-emerald-100 text-emerald-900",
       };
   }
 }

@@ -667,7 +667,8 @@ async function fetchMunsuAvailability(
 
 export async function fetchFacilityAvailability(
   facilityId: string,
-  dateStr: string
+  dateStr: string,
+  options?: { bypassCache?: boolean }
 ): Promise<FacilityAvailabilityResult> {
   const facility = FACILITY_BY_ID[facilityId];
   if (!facility) {
@@ -677,13 +678,7 @@ export async function fetchFacilityAvailability(
     throw new Error(`올바른 날짜 형식(YYYY-MM-DD)이 아닙니다: ${dateStr}`);
   }
 
-  const ttlMs =
-    facilityId === "uic-munsu"
-      ? AVAILABILITY_TTL_LONG_MS
-      : AVAILABILITY_TTL_SHORT_MS;
-  const cacheKey = `avail:${facilityId}:${dateStr}`;
-
-  return withTtlCache(cacheKey, ttlMs, () => {
+  const loader = () => {
     if (facility.engine === "ulju-crs") {
       return fetchUljuAvailability(facility, dateStr);
     }
@@ -694,7 +689,19 @@ export async function fetchFacilityAvailability(
       return fetchMunsuAvailability(facility, dateStr);
     }
     throw new Error(`지원하지 않는 시설 엔진입니다: ${facility.engine}`);
-  });
+  };
+
+  if (options?.bypassCache) {
+    return loader();
+  }
+
+  const ttlMs =
+    facilityId === "uic-munsu"
+      ? AVAILABILITY_TTL_LONG_MS
+      : AVAILABILITY_TTL_SHORT_MS;
+  const cacheKey = `avail:${facilityId}:${dateStr}`;
+
+  return withTtlCache(cacheKey, ttlMs, loader);
 }
 
 export async function fetchAllFacilitiesAvailability(

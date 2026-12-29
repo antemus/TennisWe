@@ -24,6 +24,7 @@ export interface UpsertSettlementInput {
   roundingUnit: 10 | 100 | 1000;
   roundingMode: SettlementRoundingMode;
   bankInfo: string;
+  kakaopayLink?: string;
   participantWeights?: Record<number, number>;
   guestFixedFee?: number;
   includedPostCanceledIds?: number[];
@@ -438,6 +439,10 @@ export function upsertSettlementInSnapshot(
     breakdown: cleanBreakdown,
     roundingUnit: input.roundingUnit,
     bankInfo: input.bankInfo.trim() || formatClubBankInfo(snapshot.club),
+    kakaopayLink:
+      input.kakaopayLink !== undefined
+        ? input.kakaopayLink.trim()
+        : (snapshot.club.kakaopayLink ?? ""),
     status: newItems.length > 0 ? computeSettlementStatus(newItems) : "open",
     mode: input.mode,
     guestFixedFee: resolvedGuestFixedFee,

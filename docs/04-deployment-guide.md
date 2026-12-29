@@ -138,5 +138,44 @@ TWA_SHA256_CERT_FINGERPRINTS=<Play 앱 서명 SHA-256>,<업로드 키 SHA-256>
 ```
 - `SUPABASE_SERVICE_ROLE_KEY`가 설정되어 있어야 앱 내 **내 프로필 → 계정 삭제 안내** 및 `/api/account/delete` 즉시 삭제가 정상 동작합니다.
 - Play Console 스토어 등록 아이콘 및 Android Adaptive Icon에는 모서리 여백이 없는 정사각형 `public/icons/icon-maskable-512.png`를 사용하세요.
+
+---
+
+## 8. 카카오페이 송금 · 실외 코트 날씨 · 코트 빈자리 알림 배포 설정
+
+### 8-1. Supabase 마이그레이션 실행
+Supabase Dashboard → **SQL Editor**에서 아래 파일을 순서대로 실행합니다:
+1. `supabase/migrations/202612300001_kakaopay_transfer_links.sql`
+   - `clubs`, `profiles`, `settlements` 테이블에 `kakaopay_link` 컬럼 및 `https://qr.kakaopay.com/...` 화이트리스트 CHECK 제약 추가
+   - `get_my_activity()` RPC가 정산·회비 항목에 `kakaopay_link`를 포함하도록 갱신
+2. `supabase/migrations/202612300002_court_availability_alerts.sql`
+   - `notifications.type`에 `'court_slot_opened'` 추가 및 `notification_preferences.notify_court_alerts` 컬럼 추가
+   - `public.court_alert_subscriptions` (권한자 전용 RLS, 사용자당 최대 5개), `public.court_availability_snapshots` (`service_role` 전용), `public.enqueue_court_alert_notifications()` RPC 등록
+
+### 8-2. 기상청 단기예보 API 키 등록 (실외 코트 날씨 표시)
+1. [공공데이터포털](https://www.data.go.kr/)에서 **기상청_단기예보 ((구)_동네예보) 조회서비스** 활용신청 후 인증키(Encoding 또는 Decoding 키)를 발급받습니다.
+2. Vercel → Project Settings → **Environment Variables**에 아래 값을 추가하고 재배포합니다 (`NEXT_PUBLIC_` 접두사 금지):
+```env
+KMA_SERVICE_KEY=<발급받은 기상청 단기예보 인증키>
+```
+
+### 8-3. 코트 빈자리(취소표) 5분 간격 감시 스케줄링 (Supabase `pg_cron`)
+Supabase SQL Editor에서 아래 SQL을 실행해 5분마다 `/api/cron/court-alerts`를 호출하도록 등록합니다 (새벽 00:15~05:44 KST는 자동 스킵됩니다):
+```sql
+select cron.schedule(
+  'tenniswe-court-vacancy-alerts',
+  '*/5 * * * *',
+  $$
+  select net.http_post(
+    url := 'https://your-domain.com/api/cron/court-alerts',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'Authorization', 'Bearer <YOUR_CRON_SECRET>'
+    ),
+    body := '{}'::jsonb
+  );
+  $$
+);
+```
 - Play Console **앱 액세스 권한**에는 해외 심사관이 카카오 로그인 없이 테스트할 수 있도록 홈 화면의 **데모 클럽 체험하기** 안내를 기재해 두세요.
 - Play Console **데이터 삭제 URL**에는 `https://tenniswe.irunda.co.kr/account-deletion`, **개인정보처리방침 URL**에는 `https://tenniswe.irunda.co.kr/privacy`를 등록하세요.

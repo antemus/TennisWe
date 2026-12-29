@@ -7,6 +7,7 @@ import { NtrpGuideHelper } from "@/components/profile/ntrp-guide-helper";
 import { useAuth } from "@/components/providers/auth-provider";
 import { CareerStartInput } from "@/components/ui/career-start-input";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { validateKakaoPayLink } from "@/lib/kakaopay";
 import {
   KOREA_REGIONS,
   careerMonthsToStartYm,
@@ -41,6 +42,8 @@ export function FirstLoginProfileModal() {
   const [phoneLast4, setPhoneLast4] = useState("");
   const [region, setRegion] = useState("");
   const [bankInfo, setBankInfo] = useState("");
+  const [kakaopayLink, setKakaopayLink] = useState("");
+  const [kakaopayError, setKakaopayError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -79,6 +82,8 @@ export function FirstLoginProfileModal() {
     setPhoneLast4(userProfile.phoneLast4 || "");
     setRegion(userProfile.region || "");
     setBankInfo(userProfile.bankInfo || "");
+    setKakaopayLink(userProfile.kakaopayLink || "");
+    setKakaopayError(null);
   }, [isOpen, displayName, user, userProfile]);
 
   // Escape closes the dialog (WCAG 2.1.2 / dialog pattern).
@@ -122,6 +127,12 @@ export function FirstLoginProfileModal() {
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
+    const kakaopayValidation = validateKakaoPayLink(kakaopayLink);
+    if (!kakaopayValidation.valid) {
+      setKakaopayError(kakaopayValidation.error ?? "올바른 카카오페이 링크를 입력해 주세요.");
+      return;
+    }
+    setKakaopayError(null);
     setSaving(true);
     try {
       await updateUserProfile({
@@ -134,6 +145,7 @@ export function FirstLoginProfileModal() {
         phoneLast4: phoneLast4.trim(),
         region,
         bankInfo: bankInfo.trim(),
+        kakaopayLink: kakaopayValidation.normalized,
         ntrpOnboarded: true,
       });
       if (profileModalOpen) {
@@ -304,6 +316,31 @@ export function FirstLoginProfileModal() {
               placeholder="예: 카카오뱅크 3333-01-1234567 홍길동"
               className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
             />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700">
+              내 카카오페이 송금 링크 (선택)
+            </label>
+            <input
+              aria-label="내 카카오페이 송금 링크"
+              type="url"
+              value={kakaopayLink}
+              onChange={(e) => {
+                setKakaopayLink(e.target.value);
+                if (kakaopayError) setKakaopayError(null);
+              }}
+              placeholder="https://qr.kakaopay.com/..."
+              className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-teal-600"
+            />
+            {kakaopayError ? (
+              <p className="mt-1 text-[10px] font-semibold text-rose-600">
+                {kakaopayError}
+              </p>
+            ) : (
+              <p className="mt-1 text-[10px] text-slate-500">
+                카카오톡 &gt; 카카오페이 &gt; 송금코드 &gt; 링크 복사
+              </p>
+            )}
           </div>
         </div>
 

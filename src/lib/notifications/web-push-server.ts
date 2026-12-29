@@ -57,6 +57,7 @@ interface RawPrefRow {
   notify_session_reminders: boolean;
   notify_session_created: boolean;
   notify_guest_recruit_alerts?: boolean | null;
+  notify_court_alerts?: boolean | null;
   quiet_hours_enabled: boolean;
   quiet_hours_start: number;
   quiet_hours_end: number;
@@ -100,6 +101,7 @@ function mapPrefRow(row?: RawPrefRow): NotificationPreferences {
     notifySessionReminders: Boolean(row.notify_session_reminders),
     notifySessionCreated: Boolean(row.notify_session_created),
     notifyGuestRecruitAlerts: Boolean(row.notify_guest_recruit_alerts ?? true),
+    notifyCourtAlerts: Boolean(row.notify_court_alerts ?? true),
     quietHoursEnabled: Boolean(row.quiet_hours_enabled),
     quietHoursStart: Number(row.quiet_hours_start ?? 22),
     quietHoursEnd: Number(row.quiet_hours_end ?? 8),
@@ -145,7 +147,7 @@ export async function dispatchNotificationsByIds(
     adminClient
       .from("notification_preferences")
       .select(
-        "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, notify_guest_recruit_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+        "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, notify_guest_recruit_alerts, notify_court_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
       )
       .in("user_id", userIds),
     adminClient
@@ -156,6 +158,18 @@ export async function dispatchNotificationsByIds(
   ]);
 
   let prefsRes = initialPrefsRes;
+  if (
+    prefsRes.error &&
+    (prefsRes.error.code === "42703" ||
+      prefsRes.error.message?.includes("notify_court_alerts"))
+  ) {
+    prefsRes = (await adminClient
+      .from("notification_preferences")
+      .select(
+        "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, notify_guest_recruit_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+      )
+      .in("user_id", userIds)) as typeof initialPrefsRes;
+  }
   if (
     prefsRes.error &&
     (prefsRes.error.code === "42703" ||

@@ -178,6 +178,7 @@ export interface CreateClubInput {
   bankName?: string;
   bankAccount?: string;
   bankHolder?: string;
+  kakaopayLink?: string;
 }
 
 export interface JoinClubProfileInput {
@@ -208,6 +209,7 @@ export interface UpdateClubSettingsInput {
   bankName: string;
   bankAccount: string;
   bankHolder: string;
+  kakaopayLink?: string;
   nicknameRule: string;
   requireJoinApproval: boolean;
   allowJoinWithoutInvite?: boolean;
@@ -265,6 +267,7 @@ interface DemoContextValue {
   ) => Promise<void>;
   resolveSnapshot: (slug: string) => ClubSnapshot | null;
   createSession: (slug: string, input: CreateSessionInput) => Promise<TennisSession>;
+  createSessionsBatch: (slug: string, inputs: CreateSessionInput[]) => Promise<TennisSession[]>;
   updateSession: (
     slug: string,
     sessionId: number,
@@ -857,6 +860,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         bankName: input.bankName?.trim() || "카카오뱅크",
         bankAccount: input.bankAccount?.trim() || "미등록",
         bankHolder: input.bankHolder?.trim() || "총무",
+        kakaopayLink: input.kakaopayLink?.trim() || "",
         nicknameRule: input.nicknameRule?.trim() || "",
         requireJoinApproval: Boolean(input.requireJoinApproval),
         allowJoinWithoutInvite: Boolean(input.allowJoinWithoutInvite),
@@ -998,6 +1002,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         bankName: input.bankName.trim(),
         bankAccount: input.bankAccount.trim(),
         bankHolder: input.bankHolder.trim(),
+        kakaopayLink:
+          input.kakaopayLink !== undefined
+            ? input.kakaopayLink.trim()
+            : current.club.kakaopayLink ?? "",
         nicknameRule: input.nicknameRule.trim(),
         requireJoinApproval: input.requireJoinApproval,
         allowJoinWithoutInvite:
@@ -1339,6 +1347,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             roundingUnit: cfg.roundingUnit ?? 100,
             roundingMode: "ceil",
             bankInfo: cfg.bankInfo ?? "",
+            kakaopayLink: cfg.kakaopayLink ?? current.club.kakaopayLink ?? "",
             guestFixedFee: normalizedInput.guestFee ?? 0,
           });
           await upsertSettlementDb(settlement, items);
@@ -1376,11 +1385,161 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           roundingUnit: cfg.roundingUnit ?? 100,
           roundingMode: "ceil",
           bankInfo: cfg.bankInfo ?? "",
+          kakaopayLink: cfg.kakaopayLink ?? current.club.kakaopayLink ?? "",
           guestFixedFee: normalizedInput.guestFee ?? 0,
         }).snapshot;
       }
       persistSnapshots({ ...snapshots, [slug]: nextSnapshot });
       return createdRes.session;
+    },
+    [
+      requireSnapshot,
+      getEffectiveRole,
+      getClubMode,
+      activeMemberId,
+      user?.id,
+      refreshClub,
+      snapshots,
+      persistSnapshots,
+    ]
+  );
+
+  const createSessionsBatch = useCallback(
+    async (slug: string, inputs: CreateSessionInput[]): Promise<TennisSession[]> => {
+      if (inputs.length === 0) return [];
+      const current = requireSnapshot(slug);
+      const effectiveRole = getEffectiveRole(slug);
+      if (effectiveRole !== "admin" && effectiveRole !== "member") {
+        throw new Error("정회원 이상만 모임을 개설할 수 있습니다.");
+      }
+
+      const demoCreatorTag =
+        effectiveRole === "admin"
+          ? "demo-admin"
+          : `demo-member-${activeMemberId}`;
+      const demoCreatorMember =
+        effectiveRole === "admin"
+          ? current.members.find((m) => m.role === "owner") ??
+            current.members.find((m) => m.role === "admin") ??
+            null
+          : current.members.find((m) => m.id === activeMemberId) ?? null;
+
+      const buildPreset = (input: CreateSessionInput) => {
+        const cfg = input.feeType === "split_n" ? input.settlementConfig : null;
+        const presetBreakdown = cfg
+          ? [
+              {
+                label: `코트 대관비 (${input.courtCount}면)`,
+                amount: Math.max(0, Math.floor(cfg.courtFee ?? 0)),
+              },
+              {
+                label: "새 테니스볼",
+                amount: Math.max(0, Math.floor(cfg.ballFee ?? 0)),
+              },
+              {
+                label: "야간 조명료",
+                amount: Math.max(0, Math.floor(cfg.lightFee ?? 0)),
+              },
+              {
+                label: "기타 비용",
+                amount: Math.max(0, Math.floor(cfg.extraFee ?? 0)),
+              },
+            ].filter((b) => b.amount > 0)
+          : [];
+        const shouldCreate =
+          input.feeType === "split_n" &&
+          Boolean(cfg) &&
+          (presetBreakdown.length > 0 ||
+            Boolean(cfg?.bankInfo?.trim()) ||
+            cfg?.splitMode === "guest_fixed" ||
+            (input.guestFee ?? 0) > 0);
+        return { cfg, presetBreakdown, shouldCreate };
+      };
+
+      if (getClubMode(slug) === "live") {
+        const createdIds: number[] = [];
+        for (const input of inputs) {
+          const { cfg, presetBreakdown, shouldCreate } = buildPreset(input);
+          const normalizedInput: CreateSessionInput = {
+            ...input,
+            type: effectiveRole === "member" ? "flash" : input.type,
+            settlementConfig: null,
+            createdBy: user?.id ?? null,
+          };
+          const newId = await createSessionDb(
+            current.club.id,
+            normalizedInput,
+            user?.id
+          );
+          createdIds.push(newId);
+          if (shouldCreate && cfg) {
+            const { session: tempSession, snapshot: tempSnap } =
+              createSessionInSnapshot(current, normalizedInput);
+            const snapForSettlement: ClubSnapshot = {
+              ...tempSnap,
+              sessions: tempSnap.sessions.map((s) =>
+                s.id === tempSession.id ? { ...tempSession, id: newId } : s
+              ),
+            };
+            const { settlement, items } = upsertSettlementInSnapshot(
+              snapForSettlement,
+              {
+                sessionId: newId,
+                breakdown: presetBreakdown,
+                mode:
+                  cfg.splitMode ??
+                  ((normalizedInput.guestFee ?? 0) > 0
+                    ? "guest_fixed"
+                    : "equal"),
+                roundingUnit: cfg.roundingUnit ?? 100,
+                roundingMode: "ceil",
+                bankInfo: cfg.bankInfo ?? "",
+                kakaopayLink:
+                  cfg.kakaopayLink ?? current.club.kakaopayLink ?? "",
+                guestFixedFee: normalizedInput.guestFee ?? 0,
+              }
+            );
+            await upsertSettlementDb(settlement, items);
+          }
+        }
+        const refreshed = await refreshClub(slug, { silent: true });
+        return createdIds
+          .map((id) => refreshed?.sessions.find((s) => s.id === id))
+          .filter((s): s is TennisSession => Boolean(s));
+      }
+
+      let nextSnapshot = current;
+      const createdSessions: TennisSession[] = [];
+      for (const input of inputs) {
+        const { cfg, presetBreakdown, shouldCreate } = buildPreset(input);
+        const normalizedInput: CreateSessionInput = {
+          ...input,
+          type: effectiveRole === "member" ? "flash" : input.type,
+          settlementConfig: null,
+          createdBy: user?.id ?? demoCreatorTag,
+          createdByMemberId: demoCreatorMember?.id ?? null,
+          createdByName: demoCreatorMember?.nickname ?? null,
+        };
+        const createdRes = createSessionInSnapshot(nextSnapshot, normalizedInput);
+        nextSnapshot = createdRes.snapshot;
+        if (shouldCreate && cfg) {
+          nextSnapshot = upsertSettlementInSnapshot(nextSnapshot, {
+            sessionId: createdRes.session.id,
+            breakdown: presetBreakdown,
+            mode:
+              cfg.splitMode ??
+              ((normalizedInput.guestFee ?? 0) > 0 ? "guest_fixed" : "equal"),
+            roundingUnit: cfg.roundingUnit ?? 100,
+            roundingMode: "ceil",
+            bankInfo: cfg.bankInfo ?? "",
+            kakaopayLink: cfg.kakaopayLink ?? current.club.kakaopayLink ?? "",
+            guestFixedFee: normalizedInput.guestFee ?? 0,
+          }).snapshot;
+        }
+        createdSessions.push(createdRes.session);
+      }
+      persistSnapshots({ ...snapshots, [slug]: nextSnapshot });
+      return createdSessions;
     },
     [
       requireSnapshot,
@@ -2715,6 +2874,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       setMemberStatus,
       resolveSnapshot,
       createSession,
+      createSessionsBatch,
       updateSession,
       updateSessionStatus,
       joinSession,
@@ -2782,6 +2942,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       setMemberStatus,
       resolveSnapshot,
       createSession,
+      createSessionsBatch,
       updateSession,
       updateSessionStatus,
       joinSession,

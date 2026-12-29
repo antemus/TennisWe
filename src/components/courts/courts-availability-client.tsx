@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {
   ArrowLeft,
+  BellRing,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
@@ -20,10 +21,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { CourtAlertManagerModal } from "@/components/courts/court-alert-manager-modal";
+import { SessionWeatherBadge } from "@/components/weather/session-weather-badge";
 import {
   buildMunsuTimelineCells,
   getMunsuHoursForPeriod,
 } from "@/lib/courts/parsers";
+import { fetchMyCourtAlertSubscriptionsLive } from "@/lib/supabase/notification-repository";
 import type {
   AllFacilitiesAvailabilityResult,
   CourtsMetaResponse,
@@ -39,6 +43,7 @@ import { cn } from "@/lib/utils";
 interface CourtsAvailabilityClientProps {
   initialMeta: CourtsMetaResponse;
   shareAccess?: { expiresAt: string; label: string } | null;
+  canManageAlerts?: boolean;
 }
 
 type PeriodFilter = "all" | SessionPeriod;
@@ -123,6 +128,7 @@ const PERIOD_OPTIONS: { value: PeriodFilter; label: string }[] = [
 export function CourtsAvailabilityClient({
   initialMeta,
   shareAccess = null,
+  canManageAlerts = false,
 }: CourtsAvailabilityClientProps) {
   const { facilities, kstToday, kstTomorrow } = initialMeta;
   const facilityById = useMemo(
@@ -152,6 +158,8 @@ export function CourtsAvailabilityClient({
     text: string;
   } | null>(null);
   const [autoRefreshSec, setAutoRefreshSec] = useState<number>(0);
+  const [alertModalOpen, setAlertModalOpen] = useState<boolean>(false);
+  const [activeAlertCount, setActiveAlertCount] = useState<number>(0);
 
   // Calendar modal state
   const [calOpen, setCalOpen] = useState<boolean>(false);
@@ -317,8 +325,38 @@ export function CourtsAvailabilityClient({
 
   // Initial load
   useEffect(() => {
-    void fetchAvailability("all", kstTomorrow);
-  }, [fetchAvailability, kstTomorrow]);
+    const params = new URLSearchParams(window.location.search);
+    const qsFacility = params.get("facility") ?? "";
+    const qsDate = params.get("date") ?? "";
+    const hasValidFacility = Boolean(qsFacility && facilityById[qsFacility]);
+    const hasValidDate = /^\d{4}-\d{2}-\d{2}$/.test(qsDate);
+    if (hasValidFacility) {
+      setActiveTab(qsFacility);
+    }
+    const targetDate = hasValidDate ? qsDate : kstTomorrow;
+    if (hasValidDate) {
+      selectedDateRef.current = qsDate;
+      setSelectedDate(qsDate);
+    }
+    void fetchAvailability("all", targetDate);
+  }, [facilityById, fetchAvailability, kstTomorrow]);
+
+  useEffect(() => {
+    if (!canManageAlerts) return;
+    let cancelled = false;
+    void fetchMyCourtAlertSubscriptionsLive()
+      .then((res) => {
+        if (!cancelled) {
+          setActiveAlertCount(res.items.filter((r) => r.isActive).length);
+        }
+      })
+      .catch(() => {
+        // Ignore silent badge load failures
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canManageAlerts]);
 
   // Auto-refresh interval with 15-minute idle guard
   useEffect(() => {
@@ -608,6 +646,21 @@ export function CourtsAvailabilityClient({
               <option value={60}>60초마다</option>
               <option value={120}>2분마다</option>
             </select>
+            {canManageAlerts && (
+              <button
+                type="button"
+                onClick={() => setAlertModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
+              >
+                <BellRing className="h-3.5 w-3.5" />
+                <span>빈자리 알림</span>
+                {activeAlertCount > 0 && (
+                  <span className="rounded-full bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                    {activeAlertCount}
+                  </span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               disabled={loading}
@@ -625,6 +678,15 @@ export function CourtsAvailabilityClient({
           </div>
         </div>
       </header>
+
+      {canManageAlerts && (
+        <CourtAlertManagerModal
+          open={alertModalOpen}
+          onClose={() => setAlertModalOpen(false)}
+          facilities={facilities}
+          onCountChange={setActiveAlertCount}
+        />
+      )}
 
       {/* Date Selector */}
       <section
@@ -1400,9 +1462,21 @@ function FacilityDetailView({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
         <div>
-          <h2 className="text-sm font-extrabold text-slate-900">
-            {facility.name} · {formatDateKo(selectedDate)}
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-extrabold text-slate-900">
+              {facility.name} · {formatDateKo(selectedDate)}
+            </h2>
+            {facility.lat != null && facility.lng != null && (
+              <SessionWeatherBadge
+                compact
+                location={facility.name}
+                locationLat={facility.lat}
+                locationLng={facility.lng}
+                startsAt={`${selectedDate}T09:00:00+09:00`}
+                endsAt={`${selectedDate}T21:00:00+09:00`}
+              />
+            )}
+          </div>
           <p className="mt-0.5 text-xs text-slate-500">
             {facility.bookingWindowText}
             {extraNote}

@@ -36,6 +36,7 @@ export default async function CourtsAvailabilityPage() {
           ? { expiresAt: access.shareExpiresAt, label: access.shareLabel }
           : null
       }
+      canManageAlerts={access.accessType === "member"}
     />
   );
 }

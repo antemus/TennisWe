@@ -1,5 +1,6 @@
 "use client";
 
+import { validateKakaoPayLink } from "@/lib/kakaopay";
 import { NumericInput } from "@/components/ui/numeric-input";
 import type { SettlementSplitMode } from "@/lib/settlement";
 import { formatKRW } from "@/lib/utils";
@@ -13,6 +14,7 @@ export interface SettlementFeeValues {
   guestFixedFee: number;
   roundingUnit: 10 | 100 | 1000;
   bankInfo: string;
+  kakaopayLink?: string;
 }
 
 interface SettlementFeeFieldsProps {
@@ -176,6 +178,30 @@ export function SettlementFeeFields({
           placeholder={bankPlaceholder}
           className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
         />
+      </div>
+
+      <div>
+        <label className="block text-[11px] font-semibold text-slate-600">
+          카카오페이 송금 링크 (선택)
+        </label>
+        <input
+          aria-label="카카오페이 송금 링크"
+          type="url"
+          value={values.kakaopayLink ?? ""}
+          onChange={(e) => onChange({ ...values, kakaopayLink: e.target.value })}
+          placeholder="https://qr.kakaopay.com/..."
+          className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+        />
+        {values.kakaopayLink?.trim() &&
+        !validateKakaoPayLink(values.kakaopayLink).valid ? (
+          <p className="mt-1 text-[10px] font-semibold text-rose-600">
+            {validateKakaoPayLink(values.kakaopayLink).error}
+          </p>
+        ) : (
+          <p className="mt-1 text-[10px] text-slate-500">
+            카카오톡 &gt; 카카오페이 &gt; 송금코드 &gt; 링크 복사
+          </p>
+        )}
       </div>
     </div>
   );

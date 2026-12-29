@@ -25,6 +25,7 @@ const PREF_TOGGLES: {
     NotificationPreferences,
     | "notifyGuestEvents"
     | "notifyGuestRecruitAlerts"
+    | "notifyCourtAlerts"
     | "notifyWaitlistPromoted"
     | "notifySessionChanges"
     | "notifySessionReminders"
@@ -42,6 +43,11 @@ const PREF_TOGGLES: {
     key: "notifyGuestRecruitAlerts",
     label: "맞춤 게스트 모집",
     description: "설정한 반경 · 지역 · 시간대에 맞는 게스트 모집 오픈 시",
+  },
+  {
+    key: "notifyCourtAlerts",
+    label: "코트 빈자리(취소표)",
+    description: "등록한 공공 코트에 취소표·빈자리가 열릴 때 (권한자 전용)",
   },
   {
     key: "notifyWaitlistPromoted",

@@ -19,9 +19,14 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
 import { CopyButton } from "@/components/ui/copy-button";
+import { KakaoPaySendButton } from "@/components/ui/kakaopay-send-button";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { formatSettlementNotice } from "@/lib/kakao-template";
+import {
+  resolveEffectiveKakaoPayLink,
+  validateKakaoPayLink,
+} from "@/lib/kakaopay";
 import {
   canViewRealName,
   canViewSessionPrivateData,
@@ -93,6 +98,7 @@ export function SessionSettlementPanel({
   const [roundingUnit, setRoundingUnit] = useState<10 | 100 | 1000>(100);
   const [guestFixedFee, setGuestFixedFee] = useState(0);
   const [bankInfoInput, setBankInfoInput] = useState("");
+  const [kakaopayLinkInput, setKakaopayLinkInput] = useState("");
   const [weights, setWeights] = useState<Record<number, number>>({});
   const [includedPostCanceledIds, setIncludedPostCanceledIds] = useState<number[]>([]);
 
@@ -212,6 +218,9 @@ export function SessionSettlementPanel({
           : 100
       );
       setBankInfoInput(activeSettlement.bankInfo || defaultBank);
+      setKakaopayLinkInput(
+        activeSettlement.kakaopayLink || club.kakaopayLink || ""
+      );
       setGuestFixedFee(
         activeSettlement.guestFixedFee ?? session.guestFee ?? 0
       );
@@ -239,6 +248,7 @@ export function SessionSettlementPanel({
           : 100
       );
       setBankInfoInput(cfg?.bankInfo || defaultBank);
+      setKakaopayLinkInput(cfg?.kakaopayLink || club.kakaopayLink || "");
       setGuestFixedFee(session.guestFee ?? 0);
       setWeights({});
       setIncludedPostCanceledIds([]);
@@ -274,6 +284,8 @@ export function SessionSettlementPanel({
         roundingUnit: unitVal,
         roundingMode: "ceil",
         bankInfo: activeSettlement.bankInfo || formatClubBankInfo(club),
+        kakaopayLink:
+          activeSettlement.kakaopayLink || club.kakaopayLink || "",
         guestFixedFee: activeSettlement.guestFixedFee ?? session.guestFee ?? 0,
       });
       setSettlementFeedback(
@@ -309,6 +321,11 @@ export function SessionSettlementPanel({
         return;
       }
 
+      const kakaopayValidation = validateKakaoPayLink(kakaopayLinkInput);
+      if (!kakaopayValidation.valid) {
+        throw new Error(kakaopayValidation.error);
+      }
+
       const res = await upsertSettlement(slug, {
         sessionId: session.id,
         breakdown,
@@ -316,6 +333,7 @@ export function SessionSettlementPanel({
         roundingUnit,
         roundingMode: "ceil",
         bankInfo: bankInfoInput.trim() || formatClubBankInfo(club),
+        kakaopayLink: kakaopayValidation.normalized,
         participantWeights: weights,
         guestFixedFee: splitMode === "guest_fixed" ? guestFixedFee : 0,
         includedPostCanceledIds,
@@ -494,6 +512,7 @@ export function SessionSettlementPanel({
               guestFixedFee,
               roundingUnit,
               bankInfo: bankInfoInput,
+              kakaopayLink: kakaopayLinkInput,
             }}
             onChange={(next) => {
               setCourtFee(next.courtFee);
@@ -504,6 +523,7 @@ export function SessionSettlementPanel({
               setGuestFixedFee(next.guestFixedFee);
               setRoundingUnit(next.roundingUnit);
               setBankInfoInput(next.bankInfo);
+              setKakaopayLinkInput(next.kakaopayLink ?? "");
             }}
             bankPlaceholder="예: 카카오뱅크 3333-01-1234567 조영진"
           />
@@ -802,7 +822,17 @@ export function SessionSettlementPanel({
                   {activeSettlement.bankInfo}
                 </p>
               </div>
-              <CopyButton text={activeSettlement.bankInfo} label="계좌 복사" />
+              <div className="flex shrink-0 items-center gap-1.5">
+                <KakaoPaySendButton
+                  link={resolveEffectiveKakaoPayLink(
+                    activeSettlement.kakaopayLink,
+                    club.kakaopayLink
+                  )}
+                  label="페이 송금"
+                  compact
+                />
+                <CopyButton text={activeSettlement.bankInfo} label="계좌 복사" />
+              </div>
             </div>
           </div>
 

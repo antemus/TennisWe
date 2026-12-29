@@ -1,4 +1,5 @@
 import { siteConfig } from "@/config/site";
+import { resolveEffectiveKakaoPayLink } from "@/lib/kakaopay";
 import { buildKakaoMapUrl } from "@/lib/map-utils";
 import type { AllUnpaidDuesSummary } from "@/lib/settlement";
 import {
@@ -122,8 +123,15 @@ export function formatSettlementNotice(
     ...settlement.breakdown.map((b) => `- ${b.label}: ${formatKRW(b.amount)}`),
     "",
     `🏦 입금 계좌: ${settlement.bankInfo}`,
-    `✅ 입금 완료: ${paidCount}/${items.length}명`,
   ];
+  const payLink = resolveEffectiveKakaoPayLink(
+    settlement.kakaopayLink,
+    club.kakaopayLink
+  );
+  if (payLink) {
+    lines.push(`💛 카카오페이 송금: ${payLink}`);
+  }
+  lines.push(`✅ 입금 완료: ${paidCount}/${items.length}명`);
 
   if (unpaid.length === 0) {
     lines.push("🎉 전원 입금 완료되었습니다! 감사합니다.");
@@ -204,6 +212,10 @@ export function formatDuesNotice(
     `💰 회비: ${amountText} · 납부 ${paidCount}/${periodDues.length}명`,
     `🏦 입금 계좌: ${formatClubBankInfo(club)}`,
   ];
+  const duesPayLink = resolveEffectiveKakaoPayLink(club.kakaopayLink);
+  if (duesPayLink) {
+    lines.push(`💛 카카오페이 송금: ${duesPayLink}`);
+  }
 
   if (unpaid.length === 0) {
     lines.push("🎉 전원 납부 완료되었습니다! 감사합니다.");
@@ -226,6 +238,10 @@ export function formatAllUnpaidDuesNotice(
     `💳 [${club.name}] 전체 누적 회비 미납 안내`,
     `🏦 입금 계좌: ${formatClubBankInfo(club)}`,
   ];
+  const allUnpaidPayLink = resolveEffectiveKakaoPayLink(club.kakaopayLink);
+  if (allUnpaidPayLink) {
+    lines.push(`💛 카카오페이 송금: ${allUnpaidPayLink}`);
+  }
 
   if (summary.totalUnpaidCount === 0) {
     lines.push("🎉 현재 누적 미납 회비가 없습니다! 감사합니다.");

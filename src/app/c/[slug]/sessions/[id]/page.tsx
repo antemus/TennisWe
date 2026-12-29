@@ -11,6 +11,7 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  Copy,
   Lock,
   MapPin,
   Pencil,
@@ -39,6 +40,7 @@ const CourtLocationPickerModal = dynamic(
 import { SessionCommentsSection } from "@/components/session/session-comments-section";
 import { SessionSettlementPanel } from "@/components/settlement/session-settlement-panel";
 import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fields";
+import { SessionWeatherBadge } from "@/components/weather/session-weather-badge";
 import { CareerStartInput } from "@/components/ui/career-start-input";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { NumericInput, NumericStringInput } from "@/components/ui/numeric-input";
@@ -999,6 +1001,21 @@ export default function SessionDetailPage() {
             courtInfo={session.courtInfo}
             courtCount={session.courtCount}
           />
+          <SessionWeatherBadge
+            location={session.location}
+            courtInfo={session.courtInfo}
+            title={session.title}
+            locationLat={session.locationLat}
+            locationLng={session.locationLng}
+            startsAt={session.startsAt}
+            endsAt={session.endsAt}
+            status={session.status}
+            canManageCancel={canManageSession}
+            onQuickRainCancel={() => {
+              setCancelReasonInput("우천");
+              setShowCancelPrompt(true);
+            }}
+          />
           <p className="flex items-center gap-1.5">
             <Clock className="h-4 w-4 text-teal-700" />
             <span>
@@ -1069,14 +1086,25 @@ export default function SessionDetailPage() {
                   ))}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={openEditForm}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-              >
-                <Pencil className="h-3 w-3 text-teal-700" />
-                <span>{showEditForm ? "수정 닫기" : "모임 수정"}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                {(role === "admin" || role === "member") && (
+                  <Link
+                    href={`/c/${slug}/sessions?copyFrom=${session.id}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Copy className="h-3 w-3 text-teal-700" />
+                    <span>모임 복사</span>
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={openEditForm}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  <Pencil className="h-3 w-3 text-teal-700" />
+                  <span>{showEditForm ? "수정 닫기" : "모임 수정"}</span>
+                </button>
+              </div>
             </div>
 
             {showCancelPrompt && (

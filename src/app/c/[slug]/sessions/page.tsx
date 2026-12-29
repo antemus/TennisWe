@@ -38,6 +38,15 @@ import {
   extractRecentClubLocations,
   type SelectedCourtLocation,
 } from "@/lib/map-utils";
+import { validateKakaoPayLink } from "@/lib/kakaopay";
+import {
+  MAX_RECURRING_SESSION_COUNT,
+  buildRecurringSessionInputs,
+  computeCopiedSessionDateStr,
+  formatShortYmdWithWeekday,
+  generateRecurringDates,
+  rewriteSessionTitleDate,
+} from "@/lib/session-recurrence";
 import {
   canViewRealName,
   canViewSessionPrivateData,
@@ -91,7 +100,13 @@ export default function ClubSessionsPage() {
   const router = useRouter();
   const slug = params.slug;
   const { user, userProfile, updateUserProfile } = useAuth();
-  const { getClubMode, getEffectiveRole, resolveSnapshot, createSession } = useDemo();
+  const {
+    getClubMode,
+    getEffectiveRole,
+    resolveSnapshot,
+    createSession,
+    createSessionsBatch,
+  } = useDemo();
   const role = getEffectiveRole(slug);
   const mode = getClubMode(slug);
   const canCreateSession = role === "admin" || role === "member";
@@ -149,9 +164,20 @@ export default function ClubSessionsPage() {
   const [roundingUnit, setRoundingUnit] = useState<10 | 100 | 1000>(100);
   const [bankInfo, setBankInfo] = useState("");
   const [bankInfoManual, setBankInfoManual] = useState(false);
+  const [kakaopayLink, setKakaopayLink] = useState("");
+  const [kakaopayLinkManual, setKakaopayLinkManual] = useState(false);
   const [guestRecruit, setGuestRecruit] = useState(false);
   const [guestSlots, setGuestSlots] = useState("");
   const [notice, setNotice] = useState("");
+  const [copiedFromTitle, setCopiedFromTitle] = useState<string | null>(null);
+  const [appliedCopyFromId, setAppliedCopyFromId] = useState<number | null>(null);
+  const [recurringEnabled, setRecurringEnabled] = useState(false);
+  const [recurringInterval, setRecurringInterval] = useState<1 | 2>(1);
+  const [recurringCount, setRecurringCount] = useState<number>(4);
+  const [recurringRewriteTitle, setRecurringRewriteTitle] = useState(true);
+  const [excludedRecurringDates, setExcludedRecurringDates] = useState<string[]>([]);
+  const [batchFeedback, setBatchFeedback] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const snapshot = resolveSnapshot(slug);
 
@@ -165,6 +191,102 @@ export default function ClubSessionsPage() {
       )
     );
   }, [bankInfoManual, sessionType, snapshot, userProfile.bankInfo]);
+
+  useEffect(() => {
+    if (!snapshot || kakaopayLinkManual) return;
+    const defaultPay =
+      sessionType === "regular"
+        ? (snapshot.club.kakaopayLink ?? "")
+        : (userProfile.kakaopayLink || snapshot.club.kakaopayLink || "");
+    setKakaopayLink(defaultPay);
+  }, [kakaopayLinkManual, sessionType, snapshot, userProfile.kakaopayLink]);
+
+  useEffect(() => {
+    if (!canCreateSession || !snapshot) return;
+    const rawCopy = new URLSearchParams(window.location.search).get("copyFrom");
+    const copyId = rawCopy ? Number(rawCopy) : NaN;
+    if (!Number.isInteger(copyId) || copyId <= 0 || appliedCopyFromId === copyId) {
+      return;
+    }
+    const source = snapshot.sessions.find((s) => s.id === copyId);
+    if (!source) return;
+
+    const nextDate = computeCopiedSessionDateStr(source.startsAt);
+    const startTimeParts = (() => {
+      const d = new Date(source.startsAt);
+      const e = new Date(source.endsAt);
+      const fmt = (dt: Date) =>
+        new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Seoul",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).format(dt);
+      return {
+        start: Number.isNaN(d.getTime()) ? "19:30" : fmt(d),
+        end: Number.isNaN(e.getTime()) ? "22:00" : fmt(e),
+      };
+    })();
+
+    setShowCreateForm(true);
+    setSessionType(role === "member" ? "flash" : source.type);
+    setTitle(rewriteSessionTitleDate(source.title, nextDate));
+    setDateStr(nextDate);
+    setStartTime(startTimeParts.start);
+    setEndTime(startTimeParts.end);
+    setLocation(source.location);
+    setLocationAddress(source.locationAddress ?? "");
+    setLocationLat(source.locationLat ?? null);
+    setLocationLng(source.locationLng ?? null);
+    setLocationMapUrl(source.locationMapUrl ?? "");
+    setCourtInfo(source.courtInfo ?? "");
+    setCourtCount(source.courtCount || 2);
+    setCapacity(source.capacity || 8);
+    setMinNtrp(source.minNtrp != null ? String(source.minNtrp) : "");
+    setMaxNtrp(source.maxNtrp != null ? String(source.maxNtrp) : "");
+    setFeeType(source.feeType ?? "split_n");
+    setMemberFee(source.memberFee ?? 0);
+    setGuestFee(source.guestFee ?? 0);
+    setGuestRecruit(Boolean(source.guestRecruit));
+    setGuestSlots(source.guestSlots != null ? String(source.guestSlots) : "");
+    setNotice(source.notice ?? "");
+    const sourceSettlement = snapshot.settlements.find(
+      (st) => st.sessionId === source.id
+    );
+    const cfg = source.settlementConfig;
+    const findAmt = (kw: string) =>
+      sourceSettlement?.breakdown.find((b) => b.label.includes(kw))?.amount ?? 0;
+    setCourtFee(cfg?.courtFee ?? (sourceSettlement ? findAmt("코트") : 0));
+    setBallFee(cfg?.ballFee ?? (sourceSettlement ? findAmt("볼") : 0));
+    setLightFee(cfg?.lightFee ?? (sourceSettlement ? findAmt("조명") : 0));
+    setExtraFee(cfg?.extraFee ?? (sourceSettlement ? findAmt("기타") : 0));
+    setSplitMode(
+      cfg?.splitMode ??
+        sourceSettlement?.mode ??
+        ((source.guestFee ?? 0) > 0 ? "guest_fixed" : "equal")
+    );
+    const ru = cfg?.roundingUnit ?? sourceSettlement?.roundingUnit;
+    setRoundingUnit(ru === 10 || ru === 1000 ? ru : 100);
+    if (cfg?.bankInfo || sourceSettlement?.bankInfo) {
+      setBankInfo(cfg?.bankInfo ?? sourceSettlement?.bankInfo ?? "");
+      setBankInfoManual(true);
+    }
+    if (cfg?.kakaopayLink || sourceSettlement?.kakaopayLink) {
+      setKakaopayLink(
+        cfg?.kakaopayLink ?? sourceSettlement?.kakaopayLink ?? ""
+      );
+      setKakaopayLinkManual(true);
+    }
+    setManualFields({
+      date: true,
+      time: true,
+      location: true,
+      courtInfo: true,
+      courtCount: true,
+    });
+    setCopiedFromTitle(source.title);
+    setAppliedCopyFromId(copyId);
+  }, [appliedCopyFromId, canCreateSession, role, snapshot]);
   if (!snapshot) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-600">
@@ -342,9 +464,17 @@ export default function ClubSessionsPage() {
     { key: "free", label: "무료" },
   ];
 
+  const recurringCandidateDates = recurringEnabled
+    ? generateRecurringDates(dateStr, recurringInterval, recurringCount)
+    : [];
+  const selectedRecurringDates = recurringCandidateDates.filter(
+    (d) => !excludedRecurringDates.includes(d)
+  );
+
   async function handleCreateSession(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
+    setBatchFeedback(null);
     if (!title.trim()) {
       setFormError("모임 제목을 입력해 주세요.");
       return;
@@ -357,6 +487,18 @@ export default function ClubSessionsPage() {
       setFormError("모임 날짜와 시작·종료 시간을 모두 입력해 주세요.");
       return;
     }
+    if (feeType === "split_n" && kakaopayLink.trim()) {
+      const check = validateKakaoPayLink(kakaopayLink);
+      if (!check.valid) {
+        setFormError(check.error ?? "올바른 카카오페이 송금 링크를 입력해 주세요.");
+        return;
+      }
+    }
+    if (recurringEnabled && selectedRecurringDates.length === 0) {
+      setFormError("반복 생성할 날짜를 최소 1개 이상 선택해 주세요.");
+      return;
+    }
+    setSubmitting(true);
     try {
       const startsAt = `${dateStr}T${startTime}:00+09:00`;
       const endsAt = `${dateStr}T${endTime}:00+09:00`;
@@ -364,6 +506,7 @@ export default function ClubSessionsPage() {
       const effectiveType = role === "member" ? ("flash" as const) : sessionType;
       const clubBank = formatClubBankInfo(club);
       const trimmedBank = bankInfo.trim();
+      const trimmedKakaoPay = kakaopayLink.trim();
 
       const formattedTitle = insertWeekdayIntoSessionTitle(title);
       const input = {
@@ -403,11 +546,11 @@ export default function ClubSessionsPage() {
                 splitMode,
                 roundingUnit,
                 bankInfo: trimmedBank,
+                kakaopayLink: trimmedKakaoPay,
               }
             : null,
         notice,
       };
-      const created = await createSession(slug, input);
       if (
         user &&
         effectiveType !== "regular" &&
@@ -418,10 +561,48 @@ export default function ClubSessionsPage() {
       ) {
         void updateUserProfile({ bankInfo: trimmedBank });
       }
+      if (
+        user &&
+        effectiveType !== "regular" &&
+        feeType === "split_n" &&
+        trimmedKakaoPay &&
+        !userProfile.kakaopayLink?.trim() &&
+        trimmedKakaoPay !== (club.kakaopayLink ?? "")
+      ) {
+        void updateUserProfile({ kakaopayLink: trimmedKakaoPay });
+      }
+
+      if (recurringEnabled && selectedRecurringDates.length > 1) {
+        const batchInputs = buildRecurringSessionInputs(
+          input,
+          selectedRecurringDates,
+          { rewriteTitleDates: recurringRewriteTitle }
+        );
+        const createdList = await createSessionsBatch(slug, batchInputs);
+        setShowCreateForm(false);
+        setRecurringEnabled(false);
+        setExcludedRecurringDates([]);
+        setCopiedFromTitle(null);
+        setBatchFeedback(
+          `✅ 정기 반복 모임 ${createdList.length}건이 등록되었습니다.`
+        );
+        return;
+      }
+
+      const singleInput =
+        recurringEnabled && selectedRecurringDates.length === 1
+          ? buildRecurringSessionInputs(input, selectedRecurringDates, {
+              rewriteTitleDates: recurringRewriteTitle,
+            })[0]
+          : input;
+      const created = await createSession(slug, singleInput);
       setShowCreateForm(false);
+      setCopiedFromTitle(null);
       router.push(`/c/${slug}/sessions/${created.id}`);
     } catch (err) {
       setFormError(getErrorMessage(err, "모임 생성 중 오류가 발생했습니다."));
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -472,6 +653,31 @@ export default function ClubSessionsPage() {
               즉시 모집 시작
             </span>
           </div>
+
+          {copiedFromTitle && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/75 px-3 py-2 text-[11px] text-teal-900">
+              <span className="truncate">
+                원본 모임 <strong>&quot;{copiedFromTitle}&quot;</strong> 설정을 불러왔습니다.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setCopiedFromTitle(null);
+                  setTitle("");
+                  setManualFields({
+                    date: false,
+                    time: false,
+                    location: false,
+                    courtInfo: false,
+                    courtCount: false,
+                  });
+                }}
+                className="shrink-0 font-bold text-teal-700 hover:underline"
+              >
+                초기화
+              </button>
+            </div>
+          )}
 
           {role === "admin" ? (
             <div className="grid grid-cols-3 gap-1.5">
@@ -769,6 +975,7 @@ export default function ClubSessionsPage() {
                     guestFixedFee: guestFee,
                     roundingUnit,
                     bankInfo,
+                    kakaopayLink,
                   }}
                   onChange={(next) => {
                     setCourtFee(next.courtFee);
@@ -782,6 +989,10 @@ export default function ClubSessionsPage() {
                       setBankInfoManual(true);
                     }
                     setBankInfo(next.bankInfo);
+                    if ((next.kakaopayLink ?? "") !== kakaopayLink) {
+                      setKakaopayLinkManual(true);
+                    }
+                    setKakaopayLink(next.kakaopayLink ?? "");
                   }}
                 />
                 {(role === "member" ? "flash" : sessionType) !== "regular" &&
@@ -887,6 +1098,117 @@ export default function ClubSessionsPage() {
             />
           </div>
 
+          {/* Recurring Session Batch Creation */}
+          <div className="space-y-2.5 rounded-xl border border-teal-200/80 bg-teal-50/40 p-3">
+            <label className="flex cursor-pointer items-start gap-2 text-xs text-slate-800">
+              <input
+                type="checkbox"
+                checked={recurringEnabled}
+                onChange={(e) => {
+                  setRecurringEnabled(e.target.checked);
+                  setExcludedRecurringDates([]);
+                }}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700"
+              />
+              <span>
+                <strong>정기 반복 생성</strong>
+                <span className="mt-0.5 block text-[11px] text-slate-500">
+                  매주·격주 일정으로 여러 회차를 한 번에 등록합니다 (최대{" "}
+                  {MAX_RECURRING_SESSION_COUNT}회).
+                </span>
+              </span>
+            </label>
+
+            {recurringEnabled && (
+              <div className="space-y-2 border-t border-teal-200/60 pt-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600">
+                      반복 주기
+                    </label>
+                    <select
+                      aria-label="반복 주기"
+                      value={recurringInterval}
+                      onChange={(e) => {
+                        setRecurringInterval(Number(e.target.value) as 1 | 2);
+                        setExcludedRecurringDates([]);
+                      }}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-teal-600"
+                    >
+                      <option value={1}>매주</option>
+                      <option value={2}>격주</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600">
+                      생성 횟수
+                    </label>
+                    <select
+                      aria-label="생성 횟수"
+                      value={recurringCount}
+                      onChange={(e) => {
+                        setRecurringCount(Number(e.target.value));
+                        setExcludedRecurringDates([]);
+                      }}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-teal-600"
+                    >
+                      {[2, 3, 4, 5, 6, 7, 8].map((n) => (
+                        <option key={n} value={n}>
+                          {n}회
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <label className="flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={recurringRewriteTitle}
+                    onChange={(e) => setRecurringRewriteTitle(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700"
+                  />
+                  회차별 제목 날짜·요일 자동 변경
+                </label>
+
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-600">
+                    생성 예정일 미리보기 (눌러서 제외/포함) ·{" "}
+                    <span className="font-bold text-teal-800">
+                      총 {selectedRecurringDates.length}개 생성
+                    </span>
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {recurringCandidateDates.map((d) => {
+                      const excluded = excludedRecurringDates.includes(d);
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() =>
+                            setExcludedRecurringDates((prev) =>
+                              prev.includes(d)
+                                ? prev.filter((item) => item !== d)
+                                : [...prev, d]
+                            )
+                          }
+                          className={cn(
+                            "rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
+                            excluded
+                              ? "border-slate-200 bg-slate-100 text-slate-400 line-through"
+                              : "border-teal-300 bg-white text-teal-900 hover:bg-teal-50"
+                          )}
+                        >
+                          {formatShortYmdWithWeekday(d)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           {formError && (
             <p
               role="alert"
@@ -898,11 +1220,29 @@ export default function ClubSessionsPage() {
 
           <button
             type="submit"
-            className="w-full rounded-xl bg-teal-700 py-2.5 text-xs font-bold text-white transition hover:bg-teal-800"
+            disabled={submitting}
+            className="w-full rounded-xl bg-teal-700 py-2.5 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
           >
-            모임 등록하고 공지 페이지로 이동
+            {submitting
+              ? "등록 중..."
+              : recurringEnabled && selectedRecurringDates.length > 1
+                ? `${selectedRecurringDates.length}개 모임 한 번에 등록`
+                : "모임 등록하고 공지 페이지로 이동"}
           </button>
         </form>
+      )}
+
+      {batchFeedback && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-900">
+          <span>{batchFeedback}</span>
+          <button
+            type="button"
+            onClick={() => setBatchFeedback(null)}
+            className="shrink-0 text-[11px] font-bold text-emerald-700 hover:underline"
+          >
+            닫기
+          </button>
+        </div>
       )}
 
       {/* Status Segmented Bar + Compact Filter Row */}

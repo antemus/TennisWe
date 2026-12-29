@@ -84,6 +84,7 @@ interface RawMySettlementItemRow {
   is_paid: boolean;
   payment_requested?: boolean | null;
   bank_info?: string | null;
+  kakaopay_link?: string | null;
   is_guest: boolean;
 }
 
@@ -98,6 +99,7 @@ interface RawMyDueRow {
   payment_requested?: boolean | null;
   note?: string | null;
   bank_info?: string | null;
+  kakaopay_link?: string | null;
 }
 
 interface RawMyCreatedSessionRow {
@@ -249,6 +251,7 @@ function mapRpcPayload(raw: RawMyActivityPayload): MyActivitySummary {
       isPaid: Boolean(row.is_paid),
       paymentRequested: Boolean(row.payment_requested),
       bankInfo: row.bank_info ?? "",
+      kakaopayLink: row.kakaopay_link ?? "",
       isGuest: Boolean(row.is_guest),
     })
   );
@@ -264,6 +267,7 @@ function mapRpcPayload(raw: RawMyActivityPayload): MyActivitySummary {
     paymentRequested: Boolean(row.payment_requested),
     note: row.note ?? "",
     bankInfo: row.bank_info ?? "",
+    kakaopayLink: row.kakaopay_link ?? "",
   }));
 
   return {
@@ -285,6 +289,7 @@ interface FallbackClubRow {
   bank_name?: string | null;
   bank_account?: string | null;
   bank_holder?: string | null;
+  kakaopay_link?: string | null;
 }
 
 interface FallbackMemberRow {
@@ -336,6 +341,7 @@ interface FallbackSettlementRow {
   session_id: number;
   club_id: number;
   bank_info?: string | null;
+  kakaopay_link?: string | null;
 }
 
 interface FallbackSettlementItemRow {
@@ -543,10 +549,18 @@ async function fetchMyActivityFallback(userId: string): Promise<MyActivitySummar
   );
 
   if (allClubIds.length > 0) {
-    const { data: clubRows } = await supabase
+    const clubRes = await supabase
       .from("clubs")
-      .select("id, slug, name, region, is_public, bank_name, bank_account, bank_holder")
+      .select("id, slug, name, region, is_public, bank_name, bank_account, bank_holder, kakaopay_link")
       .in("id", allClubIds);
+    let clubRows = clubRes.data;
+    if (clubRes.error && isMissingSchemaError(clubRes.error, "kakaopay_link")) {
+      const retry = await supabase
+        .from("clubs")
+        .select("id, slug, name, region, is_public, bank_name, bank_account, bank_holder")
+        .in("id", allClubIds);
+      clubRows = retry.data as typeof clubRows;
+    }
     for (const row of (clubRows ?? []) as FallbackClubRow[]) {
       clubMap.set(row.id, row);
     }
@@ -602,10 +616,19 @@ async function fetchMyActivityFallback(userId: string): Promise<MyActivitySummar
           .in("participant_id", participantIds)
       : Promise.resolve({ data: [] }),
     sessionIds.length > 0
-      ? supabase
-          .from("settlements")
-          .select("id, session_id, club_id, bank_info")
-          .in("session_id", sessionIds)
+      ? (async () => {
+          const res = await supabase
+            .from("settlements")
+            .select("id, session_id, club_id, bank_info, kakaopay_link")
+            .in("session_id", sessionIds);
+          if (res.error && isMissingSchemaError(res.error, "kakaopay_link")) {
+            return supabase
+              .from("settlements")
+              .select("id, session_id, club_id, bank_info")
+              .in("session_id", sessionIds);
+          }
+          return res;
+        })()
       : Promise.resolve({ data: [] }),
     activeMemberIds.length > 0
       ? supabase
@@ -728,6 +751,7 @@ async function fetchMyActivityFallback(userId: string): Promise<MyActivitySummar
         isPaid: Boolean(si.is_paid),
         paymentRequested: Boolean(si.payment_requested),
         bankInfo: st.bank_info ?? "",
+        kakaopayLink: st.kakaopay_link || c?.kakaopay_link || "",
         isGuest: Boolean(part && part.guest_request_id != null && part.member_id == null),
       };
     })
@@ -755,6 +779,7 @@ async function fetchMyActivityFallback(userId: string): Promise<MyActivitySummar
       paymentRequested: Boolean(d.payment_requested),
       note: d.note ?? "",
       bankInfo,
+      kakaopayLink: c?.kakaopay_link ?? "",
     };
   });
 

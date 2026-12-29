@@ -28,6 +28,7 @@ export interface Club {
   bankName: string;
   bankAccount: string;
   bankHolder: string;
+  kakaopayLink?: string;
   nicknameRule?: string;
   requireJoinApproval?: boolean;
   allowJoinWithoutInvite?: boolean;
@@ -107,6 +108,7 @@ export interface SessionSettlementConfig {
   splitMode?: "equal" | "guest_fixed";
   roundingUnit?: 10 | 100 | 1000;
   bankInfo?: string;
+  kakaopayLink?: string;
 }
 
 export interface UserProfile {
@@ -119,6 +121,7 @@ export interface UserProfile {
   region: string;
   phoneLast4: string;
   bankInfo?: string;
+  kakaopayLink?: string;
   ntrpOnboarded: boolean;
 }
 
@@ -244,6 +247,7 @@ export interface Settlement {
   breakdown: SettlementBreakdownItem[];
   roundingUnit: number;
   bankInfo: string;
+  kakaopayLink?: string;
   status: "open" | "settled";
   mode?: "equal" | "guest_fixed";
   guestFixedFee?: number;
@@ -403,6 +407,7 @@ export interface MySettlementActivity {
   isPaid: boolean;
   paymentRequested: boolean;
   bankInfo: string;
+  kakaopayLink?: string;
   isGuest: boolean;
 }
 
@@ -417,6 +422,7 @@ export interface MyDueActivity {
   paymentRequested: boolean;
   note: string;
   bankInfo: string;
+  kakaopayLink?: string;
 }
 
 export interface MyCreatedSessionActivity {
@@ -462,7 +468,8 @@ export type NotificationType =
   | "session_created"
   | "session_pre_cancel_reminder"
   | "post_cancel_notice"
-  | "guest_recruit_match";
+  | "guest_recruit_match"
+  | "court_slot_opened";
 
 export interface AppNotification {
   id: number;
@@ -486,6 +493,7 @@ export interface NotificationPreferences {
   notifySessionReminders: boolean;
   notifySessionCreated: boolean;
   notifyGuestRecruitAlerts: boolean;
+  notifyCourtAlerts: boolean;
   quietHoursEnabled: boolean;
   quietHoursStart: number;
   quietHoursEnd: number;
@@ -517,3 +525,20 @@ export type PushEnvironment =
   | "kakao_inapp"
   | "ios_safari_tab"
   | "unsupported";
+
+export type CourtAlertPeriod = "morning" | "afternoon" | "evening";
+
+export interface CourtAlertSubscription {
+  id: number;
+  userId: string;
+  label: string;
+  isActive: boolean;
+  facilityIds: string[];
+  indoorOnly: boolean;
+  targetDates: string[];
+  daysOfWeek: number[];
+  lookaheadDays: number;
+  periods: CourtAlertPeriod[];
+  createdAt: string;
+  updatedAt: string;
+}

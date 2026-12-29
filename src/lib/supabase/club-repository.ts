@@ -3,6 +3,7 @@ import {
   sortDirectoryClubs,
 } from "@/lib/club-directory";
 import { ntrpToInitialElo } from "@/lib/elo";
+import { normalizeKakaoPayLink } from "@/lib/kakaopay";
 import type {
   CreateSessionInput,
   SubmitGuestRequestInput,
@@ -504,6 +505,7 @@ export async function createClubLive(
     bankName?: string;
     bankAccount?: string;
     bankHolder?: string;
+    kakaopayLink?: string;
     nicknameRule?: string;
     requireJoinApproval?: boolean;
     allowJoinWithoutInvite?: boolean;
@@ -554,16 +556,32 @@ export async function createClubLive(
     created_by: userId,
   };
 
+  const extendedClubInsert = {
+    ...baseInsertPayload,
+    allow_join_without_invite: Boolean(input.allowJoinWithoutInvite),
+    is_recruiting_members: Boolean(input.isRecruitingMembers),
+    recruitment_note: input.recruitmentNote?.trim() || "",
+  };
+  const normalizedKakaopay = normalizeKakaoPayLink(input.kakaopayLink);
+
   let { data: clubData, error: clubErr } = await supabase
     .from("clubs")
     .insert({
-      ...baseInsertPayload,
-      allow_join_without_invite: Boolean(input.allowJoinWithoutInvite),
-      is_recruiting_members: Boolean(input.isRecruitingMembers),
-      recruitment_note: input.recruitmentNote?.trim() || "",
+      ...extendedClubInsert,
+      kakaopay_link: normalizedKakaopay,
     })
     .select("*")
     .single();
+
+  if (clubErr && isMissingSchemaError(clubErr, "kakaopay_link")) {
+    const retryRes = await supabase
+      .from("clubs")
+      .insert(extendedClubInsert)
+      .select("*")
+      .single();
+    clubData = retryRes.data;
+    clubErr = retryRes.error;
+  }
 
   if (
     clubErr &&
@@ -692,6 +710,7 @@ export async function updateClubSettingsDb(
     bankName: string;
     bankAccount: string;
     bankHolder: string;
+    kakaopayLink?: string;
     nicknameRule: string;
     requireJoinApproval: boolean;
     allowJoinWithoutInvite?: boolean;
@@ -739,15 +758,30 @@ export async function updateClubSettingsDb(
     is_recruiting_members: Boolean(input.isRecruitingMembers),
     recruitment_note: input.recruitmentNote?.trim() ?? "",
   };
+  const extendedWithPreNotice = {
+    ...extendedWithoutPreNotice,
+    pre_notice_am_hours: amHours,
+    pre_notice_pm_hours: pmHours,
+  };
+  const hasKakaopayPatch = input.kakaopayLink !== undefined;
+  const normalizedKakaopay = normalizeKakaoPayLink(input.kakaopayLink);
 
   let { error } = await supabase
     .from("clubs")
-    .update({
-      ...extendedWithoutPreNotice,
-      pre_notice_am_hours: amHours,
-      pre_notice_pm_hours: pmHours,
-    })
+    .update(
+      hasKakaopayPatch
+        ? { ...extendedWithPreNotice, kakaopay_link: normalizedKakaopay }
+        : extendedWithPreNotice
+    )
     .eq("id", clubId);
+
+  if (error && isMissingSchemaError(error, "kakaopay_link")) {
+    const retryRes = await supabase
+      .from("clubs")
+      .update(extendedWithPreNotice)
+      .eq("id", clubId);
+    error = retryRes.error;
+  }
 
   if (
     error &&
@@ -1900,18 +1934,34 @@ export async function upsertSettlementDb(
     updated_at: new Date().toISOString(),
   };
 
+  const splitPayload = {
+    ...corePayload,
+    split_mode: settlement.mode ?? "equal",
+    guest_fixed_fee: settlement.guestFixedFee ?? 0,
+  };
+  const normalizedKakaopay = normalizeKakaoPayLink(settlement.kakaopayLink);
+
   let { data: saved, error: sErr } = await supabase
     .from("settlements")
     .upsert(
       {
-        ...corePayload,
-        split_mode: settlement.mode ?? "equal",
-        guest_fixed_fee: settlement.guestFixedFee ?? 0,
+        ...splitPayload,
+        kakaopay_link: normalizedKakaopay,
       },
       { onConflict: "session_id" }
     )
     .select("id")
     .single();
+
+  if (sErr && isMissingSchemaError(sErr, "kakaopay_link")) {
+    const retry = await supabase
+      .from("settlements")
+      .upsert(splitPayload, { onConflict: "session_id" })
+      .select("id")
+      .single();
+    saved = retry.data;
+    sErr = retry.error;
+  }
 
   if (
     sErr &&

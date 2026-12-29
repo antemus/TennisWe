@@ -10,6 +10,7 @@ import {
 import { useState, type FormEvent } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
 import { CopyButton } from "@/components/ui/copy-button";
+import { KakaoPaySendButton } from "@/components/ui/kakaopay-send-button";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { NumericInput } from "@/components/ui/numeric-input";
 import {
@@ -451,7 +452,14 @@ export function DuesManagementSection({
                   {clubBankText}
                 </p>
               </div>
-              <CopyButton text={clubBankText} label="계좌 복사" />
+              <div className="flex shrink-0 items-center gap-1.5">
+                <KakaoPaySendButton
+                  link={club.kakaopayLink}
+                  label="페이 송금"
+                  compact
+                />
+                <CopyButton text={clubBankText} label="계좌 복사" />
+              </div>
             </div>
           </div>
         )}

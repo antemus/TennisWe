@@ -1,4 +1,5 @@
 import { sortClubNotices } from "@/lib/community";
+import { normalizeKakaoPayLink } from "@/lib/kakaopay";
 import { resolveAutoSessionStatus } from "@/lib/session-engine";
 import { resolveEffectiveCareerMonths } from "@/lib/utils";
 import type {
@@ -44,6 +45,7 @@ export interface DbClubRow {
   bank_name: string | null;
   bank_account: string | null;
   bank_holder: string | null;
+  kakaopay_link?: string | null;
   nickname_rule?: string | null;
   require_join_approval?: boolean | null;
   allow_join_without_invite?: boolean | null;
@@ -164,6 +166,7 @@ export interface DbSettlementRow {
   breakdown_json: SettlementBreakdownItem[] | null;
   rounding_unit: number;
   bank_info: string | null;
+  kakaopay_link?: string | null;
   status: "open" | "settled";
   split_mode?: "equal" | "guest_fixed" | null;
   guest_fixed_fee?: number | null;
@@ -264,6 +267,7 @@ export function mapDbClub(row: DbClubRow): Club {
     bankName: row.bank_name ?? "",
     bankAccount: row.bank_account ?? "",
     bankHolder: row.bank_holder ?? "",
+    kakaopayLink: normalizeKakaoPayLink(row.kakaopay_link),
     nicknameRule: row.nickname_rule ?? "",
     requireJoinApproval: Boolean(row.require_join_approval),
     allowJoinWithoutInvite: Boolean(row.allow_join_without_invite),
@@ -514,6 +518,7 @@ export function mapDbSnapshot(bundle: RawClubBundle): ClubSnapshot {
     breakdown: Array.isArray(row.breakdown_json) ? row.breakdown_json : [],
     roundingUnit: row.rounding_unit,
     bankInfo: row.bank_info ?? "",
+    kakaopayLink: normalizeKakaoPayLink(row.kakaopay_link),
     status: row.status,
     mode: row.split_mode ?? undefined,
     guestFixedFee: row.guest_fixed_fee ?? undefined,

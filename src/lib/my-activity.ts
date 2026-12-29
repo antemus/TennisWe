@@ -254,6 +254,7 @@ export function buildDemoMyActivity(
           isPaid: item.isPaid,
           paymentRequested: Boolean(item.paymentRequested),
           bankInfo: st.bankInfo || bankInfo,
+          kakaopayLink: st.kakaopayLink || club.kakaopayLink || "",
           isGuest: true,
         };
       })
@@ -347,6 +348,7 @@ export function buildDemoMyActivity(
         isPaid: item.isPaid,
         paymentRequested: Boolean(item.paymentRequested),
         bankInfo: st.bankInfo || bankInfo,
+        kakaopayLink: st.kakaopayLink || club.kakaopayLink || "",
         isGuest: false,
       };
     })
@@ -365,6 +367,7 @@ export function buildDemoMyActivity(
       paymentRequested: Boolean(d.paymentRequested),
       note: d.note ?? "",
       bankInfo,
+      kakaopayLink: club.kakaopayLink || "",
     }));
 
   const createdSessions: MyCreatedSessionActivity[] = sessions

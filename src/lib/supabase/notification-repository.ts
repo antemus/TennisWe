@@ -1,3 +1,4 @@
+import type { CourtAlertRuleInput } from "@/lib/courts/alerts";
 import type { GuestAlertRuleInput } from "@/lib/notifications/guest-alerts";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "@/lib/notifications/logic";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
@@ -8,6 +9,8 @@ import {
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import type {
   AppNotification,
+  CourtAlertPeriod,
+  CourtAlertSubscription,
   GuestAlertSubscription,
   GuestAlertTimeSlot,
   NotificationPreferences,
@@ -37,6 +40,7 @@ interface DbNotificationPrefRow {
   notify_session_reminders: boolean;
   notify_session_created: boolean;
   notify_guest_recruit_alerts?: boolean | null;
+  notify_court_alerts?: boolean | null;
   quiet_hours_enabled: boolean;
   quiet_hours_start: number;
   quiet_hours_end: number;
@@ -70,6 +74,7 @@ function mapDbNotificationPrefRow(
     notifySessionReminders: Boolean(row.notify_session_reminders),
     notifySessionCreated: Boolean(row.notify_session_created),
     notifyGuestRecruitAlerts: Boolean(row.notify_guest_recruit_alerts ?? true),
+    notifyCourtAlerts: Boolean(row.notify_court_alerts ?? true),
     quietHoursEnabled: Boolean(row.quiet_hours_enabled),
     quietHoursStart: Number(row.quiet_hours_start ?? 22),
     quietHoursEnd: Number(row.quiet_hours_end ?? 8),
@@ -151,10 +156,22 @@ export async function fetchNotificationPreferencesLive(
   let { data, error } = await supabase
     .from("notification_preferences")
     .select(
-      "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, notify_guest_recruit_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+      "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, notify_guest_recruit_alerts, notify_court_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
     )
     .eq("user_id", userId)
     .maybeSingle();
+
+  if (error && isMissingSchemaError(error, "notify_court_alerts")) {
+    const retry = await supabase
+      .from("notification_preferences")
+      .select(
+        "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, notify_guest_recruit_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+      )
+      .eq("user_id", userId)
+      .maybeSingle();
+    data = retry.data as typeof data;
+    error = retry.error;
+  }
 
   if (error && isMissingSchemaError(error, "notify_guest_recruit_alerts")) {
     const retry = await supabase
@@ -200,13 +217,32 @@ export async function upsertNotificationPreferencesLive(
   let { data, error } = await supabase
     .from("notification_preferences")
     .upsert(
-      { ...basePayload, notify_guest_recruit_alerts: next.notifyGuestRecruitAlerts },
+      {
+        ...basePayload,
+        notify_guest_recruit_alerts: next.notifyGuestRecruitAlerts,
+        notify_court_alerts: next.notifyCourtAlerts,
+      },
       { onConflict: "user_id" }
     )
     .select(
-      "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, notify_guest_recruit_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+      "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, notify_guest_recruit_alerts, notify_court_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
     )
     .single();
+
+  if (error && isMissingSchemaError(error, "notify_court_alerts")) {
+    const retry = await supabase
+      .from("notification_preferences")
+      .upsert(
+        { ...basePayload, notify_guest_recruit_alerts: next.notifyGuestRecruitAlerts },
+        { onConflict: "user_id" }
+      )
+      .select(
+        "user_id, push_enabled, notify_guest_events, notify_waitlist_promoted, notify_session_changes, notify_session_reminders, notify_session_created, notify_guest_recruit_alerts, quiet_hours_enabled, quiet_hours_start, quiet_hours_end"
+      )
+      .single();
+    data = retry.data as typeof data;
+    error = retry.error;
+  }
 
   if (error && isMissingSchemaError(error, "notify_guest_recruit_alerts")) {
     const retry = await supabase
@@ -475,6 +511,152 @@ export async function deleteGuestAlertSubscriptionLive(id: number): Promise<void
   const supabase = getSupabaseClientOrThrow();
   const { error } = await supabase
     .from("guest_alert_subscriptions")
+    .delete()
+    .eq("id", id);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Court vacancy (cancellation) alert subscriptions
+// ---------------------------------------------------------------------------
+
+interface DbCourtAlertRow {
+  id: number;
+  user_id: string;
+  label: string | null;
+  is_active: boolean;
+  facility_ids: string[] | null;
+  indoor_only: boolean;
+  target_dates: string[] | null;
+  days_of_week: number[] | null;
+  lookahead_days: number;
+  periods: CourtAlertPeriod[] | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapDbCourtAlertRow(row: DbCourtAlertRow): CourtAlertSubscription {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    label: row.label ?? "",
+    isActive: Boolean(row.is_active),
+    facilityIds: Array.isArray(row.facility_ids) ? row.facility_ids : [],
+    indoorOnly: Boolean(row.indoor_only),
+    targetDates: Array.isArray(row.target_dates) ? row.target_dates : [],
+    daysOfWeek: Array.isArray(row.days_of_week) ? row.days_of_week : [],
+    lookaheadDays: Number(row.lookahead_days ?? 7),
+    periods:
+      Array.isArray(row.periods) && row.periods.length > 0
+        ? row.periods
+        : ["morning", "afternoon", "evening"],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function fetchMyCourtAlertSubscriptionsLive(): Promise<{
+  items: CourtAlertSubscription[];
+  schemaMissing: boolean;
+}> {
+  if (!isSupabaseConfigured()) return { items: [], schemaMissing: false };
+  const supabase = createBrowserSupabaseClient();
+  if (!supabase) return { items: [], schemaMissing: false };
+
+  const { data, error } = await supabase
+    .from("court_alert_subscriptions")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    if (isMissingSchemaError(error, "court_alert_subscriptions")) {
+      return { items: [], schemaMissing: true };
+    }
+    throw new Error(error.message);
+  }
+
+  return {
+    items: ((data ?? []) as DbCourtAlertRow[]).map(mapDbCourtAlertRow),
+    schemaMissing: false,
+  };
+}
+
+export async function createCourtAlertSubscriptionLive(
+  userId: string,
+  input: CourtAlertRuleInput
+): Promise<CourtAlertSubscription> {
+  const supabase = getSupabaseClientOrThrow();
+  const { data, error } = await supabase
+    .from("court_alert_subscriptions")
+    .insert({
+      user_id: userId,
+      label: input.label.trim(),
+      is_active: Boolean(input.isActive),
+      facility_ids: input.facilityIds,
+      indoor_only: Boolean(input.indoorOnly),
+      target_dates: input.targetDates,
+      days_of_week: input.daysOfWeek,
+      lookahead_days: Math.max(1, Math.min(14, Math.round(input.lookaheadDays))),
+      periods: input.periods,
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    if (isMissingSchemaError(error, "court_alert_subscriptions")) {
+      throw new Error(
+        "코트 빈자리 알림 테이블이 아직 없습니다. 202612300002_court_availability_alerts.sql을 실행해 주세요."
+      );
+    }
+    throw new Error(error?.message ?? "코트 빈자리 알림 조건 등록에 실패했습니다.");
+  }
+
+  return mapDbCourtAlertRow(data as DbCourtAlertRow);
+}
+
+export async function updateCourtAlertSubscriptionLive(
+  id: number,
+  patch: Partial<CourtAlertRuleInput>
+): Promise<CourtAlertSubscription> {
+  const supabase = getSupabaseClientOrThrow();
+  const updatePayload: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  };
+  if (patch.label !== undefined) updatePayload.label = patch.label.trim();
+  if (patch.isActive !== undefined) updatePayload.is_active = Boolean(patch.isActive);
+  if (patch.facilityIds !== undefined) updatePayload.facility_ids = patch.facilityIds;
+  if (patch.indoorOnly !== undefined) updatePayload.indoor_only = Boolean(patch.indoorOnly);
+  if (patch.targetDates !== undefined) updatePayload.target_dates = patch.targetDates;
+  if (patch.daysOfWeek !== undefined) updatePayload.days_of_week = patch.daysOfWeek;
+  if (patch.lookaheadDays !== undefined) {
+    updatePayload.lookahead_days = Math.max(
+      1,
+      Math.min(14, Math.round(patch.lookaheadDays))
+    );
+  }
+  if (patch.periods !== undefined) updatePayload.periods = patch.periods;
+
+  const { data, error } = await supabase
+    .from("court_alert_subscriptions")
+    .update(updatePayload)
+    .eq("id", id)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "코트 빈자리 알림 조건 수정에 실패했습니다.");
+  }
+
+  return mapDbCourtAlertRow(data as DbCourtAlertRow);
+}
+
+export async function deleteCourtAlertSubscriptionLive(id: number): Promise<void> {
+  const supabase = getSupabaseClientOrThrow();
+  const { error } = await supabase
+    .from("court_alert_subscriptions")
     .delete()
     .eq("id", id);
 

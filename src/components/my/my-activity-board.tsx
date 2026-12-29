@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
+import { KakaoPaySendButton } from "@/components/ui/kakaopay-send-button";
 import { LoadMoreFooter } from "@/components/ui/load-more-footer";
 import {
   getNextVisibleCount,
@@ -997,6 +998,14 @@ export function MyActivityBoard({
                       </button>
                     </div>
                   )}
+                  {!item.isPaid && item.kakaopayLink && (
+                    <KakaoPaySendButton
+                      link={item.kakaopayLink}
+                      amount={item.amount}
+                      label="카카오페이 송금 (금액 자동 복사)"
+                      className="w-full"
+                    />
+                  )}
 
                   <div className="flex items-center justify-between gap-2 pt-0.5">
                     <Link
@@ -1153,6 +1162,14 @@ export function MyActivityBoard({
                         )}
                       </button>
                     </div>
+                  )}
+                  {!due.isPaid && due.kakaopayLink && (
+                    <KakaoPaySendButton
+                      link={due.kakaopayLink}
+                      amount={due.amount}
+                      label="카카오페이 송금 (금액 자동 복사)"
+                      className="w-full"
+                    />
                   )}
 
                   <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -1766,6 +1783,14 @@ export function MyActivityBoard({
                   </p>
                   <p className="mt-0.5 font-bold text-slate-900">
                     {userProfile.bankInfo?.trim() || "미등록"}
+                  </p>
+                </div>
+                <div className="col-span-2 rounded-xl bg-slate-50 p-2.5">
+                  <p className="text-[10px] text-slate-500">
+                    내 카카오페이 송금 링크
+                  </p>
+                  <p className="mt-0.5 break-all font-bold text-slate-900">
+                    {userProfile.kakaopayLink?.trim() || "미등록"}
                   </p>
                 </div>
               </div>

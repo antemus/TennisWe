@@ -44,6 +44,8 @@ export interface FacilityConfig {
   openTime: string;
   bookingWindowText: string;
   hasIndoorFilter: boolean;
+  lat?: number;
+  lng?: number;
   courts: CourtConfig[];
   sessions: SessionConfig[];
 }
