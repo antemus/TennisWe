@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import { useDemo } from "@/components/providers/demo-provider";
 import { KakaoPaySendButton } from "@/components/ui/kakaopay-send-button";
 import { LoadMoreFooter } from "@/components/ui/load-more-footer";
+import { SessionWeatherBadge } from "@/components/weather/session-weather-badge";
 import {
   getNextVisibleCount,
   sliceVisibleItems,
@@ -441,6 +442,19 @@ export function MyActivityBoard({
                           {item.courtInfo ? ` · ${item.courtInfo}` : ""}
                         </span>
                       </p>
+                      <div className="mt-1">
+                        <SessionWeatherBadge
+                          compact
+                          location={item.location}
+                          courtInfo={item.courtInfo}
+                          title={item.sessionTitle}
+                          locationLat={item.locationLat}
+                          locationLng={item.locationLng}
+                          startsAt={item.startsAt}
+                          endsAt={item.endsAt}
+                          status={item.sessionStatus}
+                        />
+                      </div>
                       <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-teal-200/50 pt-1.5 text-[11px]">
                         <span className="font-semibold text-slate-700">
                           참석 확정 {item.confirmedCount}/{item.capacity}명
@@ -706,6 +720,19 @@ export function MyActivityBoard({
                         {item.courtInfo ? ` · ${item.courtInfo}` : ""}
                       </span>
                     </p>
+                    <div className="mt-1">
+                      <SessionWeatherBadge
+                        compact
+                        location={item.location}
+                        courtInfo={item.courtInfo}
+                        title={item.sessionTitle}
+                        locationLat={item.locationLat}
+                        locationLng={item.locationLng}
+                        startsAt={item.startsAt}
+                        endsAt={item.endsAt}
+                        status={item.sessionStatus}
+                      />
+                    </div>
                   </Link>
                 ))}
                 <LoadMoreFooter

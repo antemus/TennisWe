@@ -22,6 +22,53 @@ import { cn } from "@/lib/utils";
 import type { SessionStatus } from "@/types/domain";
 
 const MAX_FORECAST_AHEAD_MS = 96 * 60 * 60 * 1000;
+const CLIENT_CACHE_TTL_MS = 15 * 60 * 1000;
+
+const clientWeatherCache = new Map<
+  string,
+  { summary: SessionWeatherSummary | null; expiresAt: number }
+>();
+const clientInFlight = new Map<string, Promise<SessionWeatherSummary | null>>();
+
+function fetchClientWeather(
+  lat: number,
+  lng: number,
+  startsAt: string,
+  endsAt: string
+): Promise<SessionWeatherSummary | null> {
+  const key = `${lat.toFixed(3)}|${lng.toFixed(3)}|${startsAt}|${endsAt}`;
+  const cached = clientWeatherCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return Promise.resolve(cached.summary);
+  }
+  const pending = clientInFlight.get(key);
+  if (pending) return pending;
+
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lng: String(lng),
+    startsAt,
+    endsAt,
+  });
+
+  const promise = fetch(`/api/weather?${params.toString()}`)
+    .then((res) => (res.ok ? (res.json() as Promise<WeatherApiResponse>) : null))
+    .then((data) => {
+      const summary = data && data.ok && data.available ? data.summary : null;
+      clientWeatherCache.set(key, {
+        summary,
+        expiresAt: Date.now() + CLIENT_CACHE_TTL_MS,
+      });
+      return summary;
+    })
+    .catch(() => null)
+    .finally(() => {
+      clientInFlight.delete(key);
+    });
+
+  clientInFlight.set(key, promise);
+  return promise;
+}
 
 interface SessionWeatherBadgeProps {
   location: string;
@@ -86,6 +133,8 @@ export function SessionWeatherBadge({
     location,
     region,
   });
+  const resolvedLat = resolvedCoords?.lat ?? null;
+  const resolvedLng = resolvedCoords?.lng ?? null;
   const startMs = Date.parse(startsAt);
   const endMs = Date.parse(endsAt);
   const inForecastRange =
@@ -96,40 +145,31 @@ export function SessionWeatherBadge({
   const shouldFetch =
     status !== "completed" &&
     status !== "canceled" &&
-    resolvedCoords != null &&
+    resolvedLat != null &&
+    resolvedLng != null &&
     inForecastRange;
 
   useEffect(() => {
-    if (!shouldFetch || !resolvedCoords) {
+    if (!shouldFetch || resolvedLat == null || resolvedLng == null) {
       setSummary(null);
       return;
     }
     let cancelled = false;
-    const params = new URLSearchParams({
-      lat: String(resolvedCoords.lat),
-      lng: String(resolvedCoords.lng),
+    void fetchClientWeather(
+      resolvedLat,
+      resolvedLng,
       startsAt,
-      endsAt,
+      endsAt
+    ).then((result) => {
+      if (!cancelled) {
+        setSummary(result);
+      }
     });
-
-    void fetch(`/api/weather?${params.toString()}`)
-      .then((res) => (res.ok ? (res.json() as Promise<WeatherApiResponse>) : null))
-      .then((data) => {
-        if (cancelled) return;
-        if (data && data.ok && data.available) {
-          setSummary(data.summary);
-        } else {
-          setSummary(null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setSummary(null);
-      });
 
     return () => {
       cancelled = true;
     };
-  }, [endsAt, resolvedCoords, shouldFetch, startsAt]);
+  }, [endsAt, resolvedLat, resolvedLng, shouldFetch, startsAt]);
 
   if (!shouldFetch || !summary) return null;
 

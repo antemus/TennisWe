@@ -29,6 +29,7 @@ import { SettlementFeeFields } from "@/components/settlement/settlement-fee-fiel
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
 import { LoadMoreFooter } from "@/components/ui/load-more-footer";
 import { NumericInput, NumericStringInput } from "@/components/ui/numeric-input";
+import { SessionWeatherBadge } from "@/components/weather/session-weather-badge";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
   getNextVisibleCount,
@@ -1589,6 +1590,21 @@ export default function ClubSessionsPage() {
                       {session.location} · {session.courtInfo}
                     </span>
                   </p>
+                  {session.status !== "completed" &&
+                    session.status !== "canceled" && (
+                      <SessionWeatherBadge
+                        compact
+                        location={session.location}
+                        region={club.region}
+                        courtInfo={session.courtInfo}
+                        title={session.title}
+                        locationLat={session.locationLat}
+                        locationLng={session.locationLng}
+                        startsAt={session.startsAt}
+                        endsAt={session.endsAt}
+                        status={session.status}
+                      />
+                    )}
                   <p className="flex items-center gap-1.5">
                     <Users className="h-3.5 w-3.5 text-slate-400" />
                     <span>

@@ -18,6 +18,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useDemo } from "@/components/providers/demo-provider";
 import { CopyButton } from "@/components/ui/copy-button";
 import { KakaoShareButton } from "@/components/ui/kakao-share-button";
+import { SessionWeatherBadge } from "@/components/weather/session-weather-badge";
 import { computeMemberRankings } from "@/lib/demo-data";
 import { formatSessionNotice } from "@/lib/kakao-template";
 import {
@@ -327,6 +328,18 @@ export default function ClubHomePage() {
                   {nextSession.location} · {nextSession.courtInfo}
                 </span>
               </p>
+              <SessionWeatherBadge
+                compact
+                location={nextSession.location}
+                region={club.region}
+                courtInfo={nextSession.courtInfo}
+                title={nextSession.title}
+                locationLat={nextSession.locationLat}
+                locationLng={nextSession.locationLng}
+                startsAt={nextSession.startsAt}
+                endsAt={nextSession.endsAt}
+                status={nextSession.status}
+              />
               <p>
                 🎯 NTRP{" "}
                 {nextSession.minNtrp != null ? formatNtrp(nextSession.minNtrp) : "무관"} ~{" "}
